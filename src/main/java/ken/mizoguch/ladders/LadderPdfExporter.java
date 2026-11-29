@@ -8,7 +8,11 @@ package ken.mizoguch.ladders;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -58,23 +62,68 @@ class LadderPdfExporter {
         return commentMap_.get(index).get(address);
     }
 
-    private static String sanitizePdfText(String text) {
+    private static String sanitizeForFont(PDFont font, String text) {
         if (text == null) {
             return "";
         }
         StringBuilder sb = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if ((ch == '\r') || (ch == '\n') || (ch == '\t')) {
+        for (int offset = 0; offset < text.length(); ) {
+            int cp = text.codePointAt(offset);
+            int count = Character.charCount(cp);
+            if ((cp == '\r') || (cp == '\n') || (cp == '\t')) {
                 sb.append(' ');
-            } else if (!Character.isISOControl(ch)) {
-                sb.append(ch);
+            } else if (!Character.isISOControl(cp)) {
+                String cpStr = text.substring(offset, offset + count);
+                if (font == null) {
+                    sb.append(cpStr);
+                } else {
+                    try {
+                        font.encode(cpStr);
+                        sb.append(cpStr);
+                    } catch (IllegalArgumentException | IOException ex) {
+                        sb.append('?');
+                    }
+                }
             }
+            offset += count;
         }
         return sb.toString();
     }
 
-    private static String formatBlockFunction(LadderJsonBlock jsonBlock, int index) {
+    private static float measureTextWidth(PDFont font, float fontSize, String text) throws IOException {
+        if ((text == null) || text.isEmpty()) {
+            return 0f;
+        }
+        return font.getStringWidth(text) / 1000f * fontSize;
+    }
+
+    private static String truncateToWidth(PDFont font, float fontSize, String text, float maxWidth)
+            throws IOException {
+        if ((text == null) || text.isEmpty() || (maxWidth <= 0f)) {
+            return "";
+        }
+        if (measureTextWidth(font, fontSize, text) <= maxWidth) {
+            return text;
+        }
+        StringBuilder sb = new StringBuilder(text.length());
+        float width = 0f;
+        for (int offset = 0; offset < text.length(); ) {
+            int cp = text.codePointAt(offset);
+            int count = Character.charCount(cp);
+            String ch = text.substring(offset, offset + count);
+            float chWidth = measureTextWidth(font, fontSize, ch);
+            if ((width + chWidth) > maxWidth) {
+                break;
+            }
+            sb.append(ch);
+            width += chWidth;
+            offset += count;
+        }
+        return sb.toString();
+    }
+
+    private static String formatBlockFunction(PDFont font, float fontSize, float maxWidth,
+            LadderJsonBlock jsonBlock, int index) throws IOException {
         List<LadderJsonBlock.JsonBlockFunction> functions = jsonBlock.getBlockFunctions();
         if ((functions == null) || (index < 0) || (index >= functions.size())) {
             return "";
@@ -84,12 +133,35 @@ class LadderPdfExporter {
             return "";
         }
         if (fn.address() != null) {
-            return sanitizePdfText(fn.address());
+            return truncateToWidth(font, fontSize, sanitizeForFont(font, fn.address()), maxWidth);
         }
         if ((fn.value() != null) && (fn.radix() != null)) {
-            return sanitizePdfText(LadderNumber.format(fn.value(), fn.radix()));
+            return truncateToWidth(font, fontSize,
+                    sanitizeForFont(font, LadderNumber.format(fn.value(), fn.radix())), maxWidth);
         }
         return "";
+    }
+
+    private void drawLadderPageHeader(PDPageContentStream contentStream, PDRectangle rectangle, PDFont font,
+            float fontSize, float pageShowMinWidth, float pageShowMaxWidth, float pageShowMaxHeight,
+            float fontHeight, float gridWidth, float gridSize, float gridSize2, int columnCount,
+            String headerText, float gridHeight) throws IOException {
+        String fittedHeader = truncateToWidth(font, fontSize, headerText, pageShowMaxWidth - pageShowMinWidth);
+        float headerWidth = measureTextWidth(font, fontSize, fittedHeader);
+        contentStream.beginText();
+        contentStream.newLineAtOffset((rectangle.getWidth() - headerWidth) / 2f, pageShowMaxHeight - fontHeight);
+        contentStream.showText(fittedHeader);
+        contentStream.endText();
+
+        for (int col = 1; col <= columnCount; col++) {
+            String colLabel = String.valueOf(col);
+            float colLabelWidth = measureTextWidth(font, fontSize, colLabel);
+            contentStream.beginText();
+            contentStream.newLineAtOffset(gridWidth + (gridSize * (col - 1)) + gridSize2 - (colLabelWidth / 2f),
+                    gridHeight);
+            contentStream.showText(colLabel);
+            contentStream.endText();
+        }
     }
 
     private PDPage pdfNewPage(PDDocument doc, PDRectangle rectangle) {
@@ -128,7 +200,7 @@ class LadderPdfExporter {
                 PDPage page;
                 PDPageContentStream contentStream = null;
                 PDFont font = PDType0Font.load(doc, ttc.getFontByName("MyricaMM"), true);
-                float margin = 20f * 25.4f / 72f;
+                float margin = 20f * 72f / 25.4f;
                 float fontSize = 7.54f;
                 float textWidth, textHeight;
                 float gridWidth, gridHeight;
@@ -140,22 +212,17 @@ class LadderPdfExporter {
                 float pageShowMaxHeight = rectangle.getHeight() - margin;
                 float lineWidth = 1f;
                 float contentsSize = font.getFontDescriptor().getFontBoundingBox().getWidth() / 1000f * fontSize * 4f;
-                float gridSize = (rectangle.getWidth() - (pageShowMinWidth * 2f) - contentsSize) / 10f;
-                float gridSize2 = gridSize / 2f;
-                float gridSize3 = gridSize / 3f;
-                float gridSize4 = gridSize / 4f;
-                float gridSize6 = gridSize / 6f;
-                float gridSize12 = gridSize / 12f;
 
                 // the json of the ladders is given to the constructor of the exporter
                 List<LadderJsonLadder> jsonLadders = ladderJson_.getLadders();
 
-                String name, address, comment, line, content, c;
-                int index, size, index2, size2, column, row, i;
-                String fileNameHeader = (ladderFileName_ != null) ? sanitizePdfText(ladderFileName_) : null;
+                String name, address, comment, line, content;
+                int index, size, index2, size2, column, row;
+                String fileNameHeader = (ladderFileName_ != null) ? sanitizeForFont(font, ladderFileName_) : null;
 
                 size = (jsonLadders == null) ? 0 : jsonLadders.size();
-                List<LadderJsonBlock> jsonBlocks;
+                List<LadderJsonBlock> rawBlocks;
+                List<LadderJsonBlock> sortedBlocks;
                 LadderJsonBlock jsonBlock;
                 try {
                     for (index = 0; index < size; index++) {
@@ -163,59 +230,69 @@ class LadderPdfExporter {
                         if (jsonLadder == null) {
                             continue;
                         }
+                        int ladderRow = (jsonLadder.getRow() != null) ? jsonLadder.getRow() : 0;
+                        int maxAllowedRow = Math.max(1000, ladderRow);
+                        rawBlocks = jsonLadder.getBlocks();
+                        sortedBlocks = new ArrayList<>();
+                        int maxBlockCol = 0;
+                        if (rawBlocks != null) {
+                            for (LadderJsonBlock candidate : rawBlocks) {
+                                if ((candidate == null) || (candidate.getBlock() == null)
+                                        || (candidate.getColumnIndex() == null)
+                                        || (candidate.getRowIndex() == null)) {
+                                    continue;
+                                }
+                                int colIdx = candidate.getColumnIndex();
+                                int rowIdx = candidate.getRowIndex();
+                                if ((colIdx <= 0) || (colIdx > 256) || (rowIdx <= 0) || (rowIdx > maxAllowedRow)) {
+                                    continue;
+                                }
+                                try {
+                                    LadderBlock.valueOf(candidate.getBlock());
+                                } catch (IllegalArgumentException ex) {
+                                    continue;
+                                }
+                                if (colIdx > maxBlockCol) {
+                                    maxBlockCol = colIdx;
+                                }
+                                sortedBlocks.add(candidate);
+                            }
+                        }
+                        int ladderCols = (jsonLadder.getColumn() != null) ? (jsonLadder.getColumn() - 1) : 0;
+                        int columnCount = Math.min(256, Math.max(LadderDefaults.LADDER_DEFAULT_GRID_COLUMN - 1,
+                                Math.max(ladderCols, maxBlockCol)));
+                        sortedBlocks.removeIf(b -> b.getColumnIndex() > columnCount);
+                        sortedBlocks.sort((a, b) -> {
+                            int cmp = Integer.compare(a.getRowIndex(), b.getRowIndex());
+                            return (cmp != 0) ? cmp : Integer.compare(a.getColumnIndex(), b.getColumnIndex());
+                        });
+
+                        float gridSize = (rectangle.getWidth() - (pageShowMinWidth * 2f) - contentsSize)
+                                / Math.max(10f, columnCount + 1);
+                        float gridSize2 = gridSize / 2f;
+                        float gridSize3 = gridSize / 3f;
+                        float gridSize4 = gridSize / 4f;
+                        float gridSize6 = gridSize / 6f;
+                        float gridSize12 = gridSize / 12f;
+
                         column = 0;
                         row = 0;
-                        name = sanitizePdfText(jsonLadder.getName());
+                        name = sanitizeForFont(font, jsonLadder.getName());
+                        String headerText = (fileNameHeader == null) ? name : (name + " [" + fileNameHeader + "]");
                         page = pdfNewPage(doc, rectangle);
                         gridWidth = pageShowMinWidth + contentsSize;
                         gridHeight = rectangle.getHeight() - pageShowMinHeight - contentsSize;
                         contentStream = pdfPageBeginGrid(doc, page, font, fontSize, lineWidth, pageShowMinWidth,
                                 pageShowMinHeight);
-                        if (fileNameHeader == null) {
-                            // page header name & title
-                            contentStream.beginText();
-                            contentStream.newLineAtOffset(
-                                    ((pageShowMaxWidth - (font.getStringWidth(name) / 1000f * fontSize)) / 2f)
-                                            + pageShowMinWidth + fontWidth,
-                                    pageShowMaxHeight - fontHeight);
-                            contentStream.showText(name);
-                            contentStream.endText();
-                            gridHeight += fontHeight;
-                        } else {
-                            // page header name
-                            String header = name + " [" + fileNameHeader + "]";
-                            contentStream.beginText();
-                            contentStream.newLineAtOffset(((pageShowMaxWidth
-                                    - (font.getStringWidth(header) / 1000f * fontSize)) / 2f)
-                                    + pageShowMinWidth + fontWidth, pageShowMaxHeight - fontHeight);
-                            contentStream.showText(header);
-                            contentStream.endText();
-                            gridHeight += fontHeight;
-                        }
+                        drawLadderPageHeader(contentStream, rectangle, font, fontSize, pageShowMinWidth,
+                                pageShowMaxWidth, pageShowMaxHeight, fontHeight, gridWidth, gridSize, gridSize2,
+                                columnCount, headerText, gridHeight);
 
-                        for (i = 1; i < LadderDefaults.LADDER_DEFAULT_GRID_COLUMN; i++) {
-                            contentStream.beginText();
-                            content = String.valueOf(i);
-                            contentStream.newLineAtOffset(gridWidth + (gridSize * (i - 1)) + gridSize2
-                                    + ((font.getStringWidth(content) / 1000f * fontSize) / 2f), gridHeight);
-                            contentStream.showText(content);
-                            contentStream.endText();
-                        }
-
-                        jsonBlocks = jsonLadder.getBlocks();
-                        size2 = (jsonBlocks == null) ? 0 : jsonBlocks.size();
+                        int commentLadderIdx = (jsonLadder.getIdx() != null) ? jsonLadder.getIdx() : (index + 1);
+                        size2 = sortedBlocks.size();
                         for (index2 = 0; index2 < size2; index2++) {
-                            jsonBlock = jsonBlocks.get(index2);
-                            if ((jsonBlock == null) || (jsonBlock.getBlock() == null)
-                                    || (jsonBlock.getColumnIndex() == null) || (jsonBlock.getRowIndex() == null)) {
-                                continue;
-                            }
-                            LadderBlock blockType;
-                            try {
-                                blockType = LadderBlock.valueOf(jsonBlock.getBlock());
-                            } catch (IllegalArgumentException ex) {
-                                continue;
-                            }
+                            jsonBlock = sortedBlocks.get(index2);
+                            LadderBlock blockType = LadderBlock.valueOf(jsonBlock.getBlock());
                             if (row < jsonBlock.getRowIndex()) {
                                 gridWidth = pageShowMinWidth + contentsSize;
                                 column = 0;
@@ -230,23 +307,16 @@ class LadderPdfExporter {
                                         contentStream = pdfPageBeginGrid(doc, page, font, fontSize, lineWidth,
                                                 pageShowMinWidth, pageShowMinHeight);
                                         gridHeight = rectangle.getHeight() - pageShowMinHeight - contentsSize;
-
-                                        for (i = 1; i < LadderDefaults.LADDER_DEFAULT_GRID_COLUMN; i++) {
-                                            contentStream.beginText();
-                                            content = String.valueOf(i);
-                                            contentStream.newLineAtOffset(
-                                                    gridWidth + (gridSize * (i - 1)) + gridSize2
-                                                            + ((font.getStringWidth(content) / 1000f * fontSize) / 2f),
-                                                    gridHeight);
-                                            contentStream.showText(content);
-                                            contentStream.endText();
-                                        }
+                                        drawLadderPageHeader(contentStream, rectangle, font, fontSize, pageShowMinWidth,
+                                                pageShowMaxWidth, pageShowMaxHeight, fontHeight, gridWidth, gridSize,
+                                                gridSize2, columnCount, headerText, gridHeight);
                                     }
 
-                                    contentStream.beginText();
                                     content = String.valueOf(row + 1);
-                                    contentStream.newLineAtOffset(gridWidth
-                                            + ((-contentsSize + (font.getStringWidth(content) / 1000f * fontSize)) / 2f),
+                                    float rowLabelWidth = measureTextWidth(font, fontSize, content);
+                                    contentStream.beginText();
+                                    contentStream.newLineAtOffset(
+                                            pageShowMinWidth + ((contentsSize - rowLabelWidth) / 2f),
                                             gridHeight - gridSize2);
                                     contentStream.showText(content);
                                     contentStream.endText();
@@ -266,14 +336,17 @@ class LadderPdfExporter {
                                 address = "";
                             } else {
                                 if (address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                    comment = getComment(index + 1, address);
+                                    comment = getComment(commentLadderIdx, address);
                                 } else {
                                     comment = getComment(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address);
                                 }
-                                address = sanitizePdfText(address);
+                                address = truncateToWidth(font, fontSize, sanitizeForFont(font, address), gridSize);
                             }
                             if (comment != null) {
-                                comment = sanitizePdfText(comment);
+                                comment = sanitizeForFont(font, comment);
+                                if (blockType != LadderBlock.BLOCK_COMMENT) {
+                                    comment = truncateToWidth(font, fontSize, comment, gridSize);
+                                }
                             }
                             if (Boolean.TRUE.equals(jsonBlock.isVertical())) {
                                 contentStream.moveTo(gridWidth, gridHeight - gridSize2);
@@ -293,18 +366,22 @@ class LadderPdfExporter {
 
                                     contentStream.beginText();
                                     contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize6);
-                                    for (i = 0; i < comment.length(); i++) {
-                                        c = comment.substring(i, i + 1);
-                                        textWidth += font.getStringWidth(c) / 1000 * fontSize;
+                                    for (int offset = 0; offset < comment.length(); ) {
+                                        int cp = comment.codePointAt(offset);
+                                        int count = Character.charCount(cp);
+                                        String ch = comment.substring(offset, offset + count);
+                                        offset += count;
+                                        float charWidth = measureTextWidth(font, fontSize, ch);
+                                        textWidth += charWidth;
                                         if (textWidth > (gridWidth + gridSize - fontWidth)) {
                                             textHeight += fontHeight;
                                             if (textHeight > (gridHeight + gridSize - fontHeight)) {
                                                 break;
                                             }
                                             contentStream.newLine();
-                                            textWidth = gridWidth;
+                                            textWidth = gridWidth + charWidth;
                                         }
-                                        contentStream.showText(c);
+                                        contentStream.showText(ch);
                                     }
                                     contentStream.endText();
                                 }
@@ -771,7 +848,8 @@ class LadderPdfExporter {
                                 // address
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                contentStream.showText(formatBlockFunction(jsonBlock, 0));
+                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
+                                        jsonBlock, 0));
                                 contentStream.endText();
                                 // -
                                 contentStream.moveTo(gridWidth, gridHeight - gridSize2);
@@ -792,7 +870,7 @@ class LadderPdfExporter {
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6,
                                         gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(LadderBlock.valueOf(jsonBlock.getBlock()).toCommand());
+                                contentStream.showText(blockType.toCommand());
                                 contentStream.endText();
                                 break;
                             case SET:
@@ -826,7 +904,7 @@ class LadderPdfExporter {
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6,
                                         gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(LadderBlock.valueOf(jsonBlock.getBlock()).toCommand());
+                                contentStream.showText(blockType.toCommand());
                                 contentStream.endText();
                                 break;
                             case NOT_BITS:
@@ -848,7 +926,8 @@ class LadderPdfExporter {
                                 // address
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                contentStream.showText(formatBlockFunction(jsonBlock, 0));
+                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
+                                        jsonBlock, 0));
                                 contentStream.endText();
                                 // -
                                 contentStream.moveTo(gridWidth, gridHeight - gridSize2);
@@ -886,7 +965,8 @@ class LadderPdfExporter {
                                 // address
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                contentStream.showText(formatBlockFunction(jsonBlock, 0));
+                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
+                                        jsonBlock, 0));
                                 contentStream.endText();
                                 // -
                                 contentStream.moveTo(gridWidth, gridHeight - gridSize2);
@@ -899,16 +979,12 @@ class LadderPdfExporter {
                                         gridHeight - gridSize2 + gridSize4);
                                 contentStream.lineTo(gridWidth + gridSize - gridSize6,
                                         gridHeight - gridSize2 - gridSize4);
-                                // -|/|
-                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
                                 contentStream.stroke();
                                 // command
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6,
                                         gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(LadderBlock.valueOf(jsonBlock.getBlock()).toCommand());
+                                contentStream.showText(blockType.toCommand());
                                 contentStream.endText();
                                 break;
                             case AND_BITS:
@@ -937,13 +1013,15 @@ class LadderPdfExporter {
                                 // address
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                contentStream.showText(formatBlockFunction(jsonBlock, 0));
+                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
+                                        jsonBlock, 0));
                                 contentStream.endText();
                                 // address
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6,
                                         gridHeight - gridSize2 - gridSize6);
-                                contentStream.showText(formatBlockFunction(jsonBlock, 1));
+                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
+                                        jsonBlock, 1));
                                 contentStream.endText();
                                 // -
                                 contentStream.moveTo(gridWidth, gridHeight - gridSize2);
@@ -961,7 +1039,7 @@ class LadderPdfExporter {
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6,
                                         gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(LadderBlock.valueOf(jsonBlock.getBlock()).toCommand());
+                                contentStream.showText(blockType.toCommand());
                                 contentStream.endText();
                                 break;
                             case SCRIPT:
@@ -979,9 +1057,12 @@ class LadderPdfExporter {
                                 }
                                 // script
                                 if (jsonBlock.getBlockScript() != null) {
+                                    String fittedScript = truncateToWidth(font, fontSize,
+                                            sanitizeForFont(font, jsonBlock.getBlockScript()),
+                                            gridSize - gridSize6);
                                     contentStream.beginText();
                                     contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                    contentStream.showText(sanitizePdfText(jsonBlock.getBlockScript()));
+                                    contentStream.showText(fittedScript);
                                     contentStream.endText();
                                 }
                                 // -
@@ -1000,7 +1081,7 @@ class LadderPdfExporter {
                                 contentStream.beginText();
                                 contentStream.newLineAtOffset(gridWidth + gridSize6,
                                         gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(LadderBlock.valueOf(jsonBlock.getBlock()).toCommand());
+                                contentStream.showText(blockType.toCommand());
                                 contentStream.endText();
                                 break;
                             default:
@@ -1014,22 +1095,50 @@ class LadderPdfExporter {
                 // page footer count
                 for (index = 0; index < doc.getNumberOfPages(); index++) {
                     line = (index + 1) + " / " + doc.getNumberOfPages();
+                    float footerWidth = measureTextWidth(font, fontSize, line);
                     contentStream = pdfPageBeginGrid(doc, doc.getPage(index), font, fontSize, lineWidth,
                             pageShowMinWidth, pageShowMinHeight);
                     contentStream.beginText();
-                    contentStream
-                            .newLineAtOffset(((pageShowMaxWidth - (font.getStringWidth(line) / 1000f * fontSize)) / 2f)
-                                    + pageShowMinWidth + fontWidth, pageShowMinHeight);
+                    contentStream.newLineAtOffset((rectangle.getWidth() - footerWidth) / 2f, pageShowMinHeight);
                     contentStream.showText(line);
                     contentStream.endText();
                     pdfPageEndGrid(contentStream);
                     contentStream = null;
                 }
 
-                doc.save(file.toFile());
-                return file;
+                Path target = file.toAbsolutePath().normalize();
+                Path parent = target.getParent();
+                if ((parent == null) || !Files.isDirectory(parent)) {
+                    return null;
+                }
+                Path tmp = null;
+                try {
+                    tmp = Files.createTempFile(parent, ".ladder-", ".pdf.tmp");
+                    doc.save(tmp.toFile());
+                    try {
+                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.ATOMIC_MOVE);
+                    } catch (AtomicMoveNotSupportedException ex) {
+                        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    tmp = null;
+                    return file;
                 } finally {
-                    pdfPageEndGrid(contentStream);
+                    if (tmp != null) {
+                        try {
+                            Files.deleteIfExists(tmp);
+                        } catch (IOException ignored) {
+                        }
+                    }
+                }
+                } finally {
+                    if (contentStream != null) {
+                        try {
+                            pdfPageEndGrid(contentStream);
+                        } catch (IOException ex) {
+                            Console.writeStackTrace(LadderPdfExporter.class.getName(), ex);
+                        }
+                    }
                 }
             } catch (IOException ex) {
                 Console.writeStackTrace(LadderPdfExporter.class.getName(), ex);

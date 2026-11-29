@@ -10,9 +10,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -69,6 +71,8 @@ public class DesignWebController implements Initializable {
     private Path currentPath_, webPath_, logPath_;
     private WebViewer webViewer_;
     private final AtomicBoolean cleaningUp_ = new AtomicBoolean(false);
+    private final Object propertiesLock_ = new Object();
+    private ShutdownHook shutdownHook_;
     private Consumer<Locale> languageListener_;
 
     /**
@@ -104,8 +108,8 @@ public class DesignWebController implements Initializable {
         }
 
         private volatile boolean bExit;
-        private boolean stageMaximized;
-        private double stageWidth, stageHeight;
+        private volatile boolean stageMaximized;
+        private volatile double stageWidth, stageHeight;
 
         public boolean isExit() {
             return bExit;
@@ -199,8 +203,8 @@ public class DesignWebController implements Initializable {
                     if (newValue != null) {
                         stageSettings_.setStageMaximized(newValue, false);
                         if (!newValue) {
-                            stageSettings_.setStageWidth(stageSettings_.getStageWidth(), false);
-                            stageSettings_.setStageHeight(stageSettings_.getStageHeight(), false);
+                            stageSettings_.setStageWidth(stageSettings_.getStageWidth(), true);
+                            stageSettings_.setStageHeight(stageSettings_.getStageHeight(), true);
                         }
                     }
                 });
@@ -266,13 +270,14 @@ public class DesignWebController implements Initializable {
                     I18n.setLanguage(I18n.LANG_AUTO);
                 }
 
-                // stage
-                stageSettings_.setStageMaximized(
-                        (Boolean.parseBoolean(properties.getProperty("STAGE_MAXIMIZED", "false"))), true);
+                // stage : apply non-maximized bounds before maximized state so unmaximizing restores them
+                stageSettings_.setStageMaximized(false, false);
                 stageSettings_.setStageWidth(
                         parseDoubleProperty(properties, "STAGE_WIDTH", DEFAULT_STAGE_WIDTH), true);
                 stageSettings_.setStageHeight(
                         parseDoubleProperty(properties, "STAGE_HEIGHT", DEFAULT_STAGE_HEIGHT), true);
+                stageSettings_.setStageMaximized(
+                        Boolean.parseBoolean(properties.getProperty("STAGE_MAXIMIZED", "false")), true);
 
                 return true;
             } catch (IOException ex) {
@@ -281,18 +286,28 @@ public class DesignWebController implements Initializable {
         }
         I18n.setLanguage(I18n.LANG_AUTO);
         // stage
-        stageSettings_.setStageMaximized(stageSettings_.isStageMaximized(), true);
+        boolean targetMaximized = stageSettings_.isStageMaximized();
+        stageSettings_.setStageMaximized(false, false);
         stageSettings_.setStageWidth(stageSettings_.getStageWidth(), true);
         stageSettings_.setStageHeight(stageSettings_.getStageHeight(), true);
+        stageSettings_.setStageMaximized(targetMaximized, true);
         return false;
     }
 
     private boolean saveProperties(Path propertyFile) {
-        try {
-            if (!Files.exists(propertyFile)) {
-                Files.createFile(propertyFile);
-            }
-            if (Files.isWritable(propertyFile)) {
+        if (propertyFile == null) {
+            return false;
+        }
+        synchronized (propertiesLock_) {
+            Path tempFile = null;
+            try {
+                Path parent = propertyFile.toAbsolutePath().getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                }
+                if (Files.exists(propertyFile) && !Files.isWritable(propertyFile)) {
+                    return false;
+                }
                 Properties properties = new Properties();
 
                 // language
@@ -303,15 +318,30 @@ public class DesignWebController implements Initializable {
                 properties.setProperty("STAGE_WIDTH", Double.toString(stageSettings_.getStageWidth()));
                 properties.setProperty("STAGE_HEIGHT", Double.toString(stageSettings_.getStageHeight()));
 
-                try (OutputStream outputStream = Files.newOutputStream(propertyFile)) {
+                tempFile = Files.createTempFile(parent, ".properties-", ".tmp");
+                try (OutputStream outputStream = Files.newOutputStream(tempFile)) {
                     properties.storeToXML(outputStream, JavaLibrary.getClassName());
                 }
+                try {
+                    Files.move(tempFile, propertyFile, StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException ex) {
+                    Files.move(tempFile, propertyFile, StandardCopyOption.REPLACE_EXISTING);
+                }
+                tempFile = null;
                 return true;
+            } catch (IOException ex) {
+                Console.writeStackTrace(DesignWebController.class.getName(), ex);
+            } finally {
+                if (tempFile != null) {
+                    try {
+                        Files.deleteIfExists(tempFile);
+                    } catch (IOException ignored) {
+                    }
+                }
             }
-        } catch (IOException ex) {
-            Console.writeStackTrace(DesignWebController.class.getName(), ex);
+            return false;
         }
-        return false;
     }
 
     /**
@@ -351,7 +381,7 @@ public class DesignWebController implements Initializable {
         // log path
         logPath_ = currentPath_.resolve("log");
         // If the log path exists, the log file will be output
-        if (Files.exists(logPath_)) {
+        if (Files.isDirectory(logPath_)) {
             SimpleDateFormat sdfFile = new SimpleDateFormat("yyyyMMddHHmmss");
             Console.setPrintStream(logPath_.resolve("Console_" + sdfFile.format(new Date()) + ".txt"));
         }
@@ -384,7 +414,7 @@ public class DesignWebController implements Initializable {
             Parent root = (Parent) loader.load();
             DesignLaddersController laddersController = (DesignLaddersController) loader.getController();
             stageLadder.setScene(new Scene(root));
-            if (!icons_.isEmpty()) {
+            if ((icons_ != null) && !icons_.isEmpty()) {
                 stageLadder.getIcons().addAll(icons_);
             }
             laddersController.startUp(stageLadder, icons_, currentPath_);
@@ -402,19 +432,22 @@ public class DesignWebController implements Initializable {
         webViewer_.load(indexPath.toUri().toString());
     }
 
+    public boolean isExit() {
+        return (stageSettings_ != null) && stageSettings_.isExit();
+    }
+
     /**
      *
      * @return
      */
     public boolean cleanUp() {
-        if (stageSettings_.isExit() || !cleaningUp_.compareAndSet(false, true)) {
+        if (stageSettings_.isExit()) {
             return true;
         }
+        if (!cleaningUp_.compareAndSet(false, true)) {
+            return false;
+        }
         try {
-            if (languageListener_ != null) {
-                I18n.removeListener(languageListener_);
-                languageListener_ = null;
-            }
             // ladder
             if (ladders_ != null) {
                 if (!ladders_.getDesignController().cleanUp()) {
@@ -424,6 +457,11 @@ public class DesignWebController implements Initializable {
                 if ((ladderStage != null) && ladderStage.isShowing()) {
                     ladderStage.close();
                 }
+            }
+
+            if (languageListener_ != null) {
+                I18n.removeListener(languageListener_);
+                languageListener_ = null;
             }
 
             // wait the end of the ladder cycle before to clean up the plugins
@@ -448,10 +486,58 @@ public class DesignWebController implements Initializable {
 
             // exit
             stageSettings_.setExit(true);
+            removeShutdownHookSafe();
             return true;
         } finally {
             if (!stageSettings_.isExit()) {
                 cleaningUp_.set(false);
+            }
+        }
+    }
+
+    /**
+     * Non-UI fallback cleanup invoked from {@link ShutdownHook} if the JavaFX toolkit
+     * has already exited without firing the stage close handler.
+     */
+    public void cleanUpNonUi() {
+        if (stageSettings_.isExit() || !cleaningUp_.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            if (languageListener_ != null) {
+                I18n.removeListener(languageListener_);
+                languageListener_ = null;
+            }
+            if (ladders_ != null) {
+                ladders_.stopLadder();
+                if (!ladders_.awaitCycleStop(2000L)) {
+                    Console.write(DesignWebController.class.getName(),
+                            I18n.get("log.web.ladderCycleRunning"), true);
+                }
+            }
+            if (webViewer_ != null) {
+                webViewer_.cleanUpNonUi();
+                webViewer_ = null;
+            }
+            if (currentPath_ != null) {
+                saveProperties(currentPath_.resolve("properties.xml"));
+            }
+            Console.close();
+            stageSettings_.setExit(true);
+        } finally {
+            if (!stageSettings_.isExit()) {
+                cleaningUp_.set(false);
+            }
+        }
+    }
+
+    private void removeShutdownHookSafe() {
+        ShutdownHook hook = shutdownHook_;
+        shutdownHook_ = null;
+        if (hook != null) {
+            try {
+                Runtime.getRuntime().removeShutdownHook(hook);
+            } catch (IllegalStateException ignored) {
             }
         }
     }
@@ -461,7 +547,8 @@ public class DesignWebController implements Initializable {
         stageSettings_ = new StageSettings();
         webViewer_ = new WebViewer(webView);
 
-        Runtime.getRuntime().addShutdownHook(new ShutdownHook(this));
+        shutdownHook_ = new ShutdownHook(this);
+        Runtime.getRuntime().addShutdownHook(shutdownHook_);
 
         stageSettings_.setExit(false);
     }

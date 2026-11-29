@@ -1,10 +1,13 @@
 package ken.mizoguch.ladders;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -92,5 +95,49 @@ class LadderPdfExporterTest {
 
         assertSame(file, exporter.export(file));
         assertTrue(Files.exists(file));
+    }
+
+    @Test
+    void nonBmpEmojiAndRareUnicodeExportSafely(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("unicode.pdf");
+        LadderJson json = ladderJson("ladder\uD83D\uDE00");
+        json.getLadders().get(0).addBlock(new LadderJsonBlock(1, 1, LadderBlock.BLOCK_COMMENT.toString(),
+                false, false, null, "\uD83D\uDE00\uD83D\uDE80 \u65E5\u672C\u8A9E \uD842\uDFB7", null, null));
+        LadderPdfExporter exporter = new LadderPdfExporter(json, "emoji\uD83D\uDE00.json",
+                new CopyOnWriteArrayList<>());
+
+        assertSame(file, exporter.export(file));
+        assertTrue(Files.exists(file));
+        try (PDDocument doc = Loader.loadPDF(file.toFile())) {
+            assertEquals(1, doc.getNumberOfPages());
+        }
+    }
+
+    @Test
+    void multiPageAndOutOfOrderBlocksExportWithConsistentMargin(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("multipage.pdf");
+        LadderJson json = new LadderJson();
+        LadderJsonLadder ladder = new LadderJsonLadder(1, "multipage", 10, 40);
+        ladder.addBlock(new LadderJsonBlock(9, 35, LadderBlock.OUT.toString(),
+                false, false, "Y35", "last", null, null));
+        ladder.addBlock(new LadderJsonBlock(5, 2, LadderBlock.TIMER_NOT.toString(),
+                false, false, "TN2", "tnot", null, null));
+        ladder.addBlock(new LadderJsonBlock(5, 18, LadderBlock.COUNTER_NOT.toString(),
+                false, false, "CN18", "cnot", null, null));
+        ladder.addBlock(new LadderJsonBlock(1, 18, LadderBlock.BLOCK_COMMENT.toString(),
+                false, false, null, "comment row 18", null, null));
+        json.addLadder(ladder);
+
+        LadderPdfExporter exporter = new LadderPdfExporter(json, "multipage.json", new CopyOnWriteArrayList<>());
+        assertSame(file, exporter.export(file));
+        assertTrue(Files.exists(file));
+
+        try (PDDocument doc = Loader.loadPDF(file.toFile())) {
+            assertTrue(doc.getNumberOfPages() >= 2);
+            try (InputStream is = doc.getPage(0).getContents()) {
+                String content = new String(is.readAllBytes(), StandardCharsets.ISO_8859_1);
+                assertTrue(content.contains("56.69"), "Expected 20mm margin (56.69pt) in content stream");
+            }
+        }
     }
 }

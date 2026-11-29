@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LadderTelemetryTest {
@@ -269,5 +270,77 @@ class LadderTelemetryTest {
         assertTrue(errObj.has("causedBySeq"));
         assertEquals("inf-99", errObj.get("causedByInferenceId").getAsString());
         assertEquals("inf-99", errObj.get("inferenceId").getAsString());
+    }
+
+    @Test
+    void clearWritableBoundsEmptiesAllowlistAndBlocksSubsequentAction() {
+        LadderTelemetry telemetry = new LadderTelemetry();
+        telemetry.setWritableBounds("{\"Y0\":{\"min\":0.0,\"max\":10.0}}");
+        assertEquals(1, JsonParser.parseString(telemetry.getWritableBoundsJson()).getAsJsonObject().size());
+
+        telemetry.clearWritableBounds();
+        assertEquals("{}", telemetry.getWritableBoundsJson());
+
+        Map<String, Double> written = new LinkedHashMap<>();
+        JsonObject res = JsonParser.parseString(
+                telemetry.applySafeAction("{\"inferenceId\":\"inf-cleared\",\"writes\":{\"Y0\":1.0}}",
+                        written::put))
+                .getAsJsonObject();
+        assertFalse(res.get("applied").getAsBoolean());
+        assertTrue(res.get("rejected").getAsBoolean());
+        assertTrue(written.isEmpty());
+    }
+
+    @Test
+    void nonFiniteTransitionEmitsNullValueAndNonFiniteTag() {
+        LadderTelemetry telemetry = new LadderTelemetry();
+        LadderIoStore store = newStoreWithGlobals();
+
+        telemetry.startTrace("{\"maxEntries\":16,\"minIntervalMs\":0}");
+        assertNotNull(telemetry.onCycleComplete(store, 100_000L));
+
+        store.io(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, "Y0").setValue(Double.NaN);
+        String ev = telemetry.onCycleComplete(store, 100_000L);
+        assertNotNull(ev);
+
+        JsonArray peeked = JsonParser.parseString(telemetry.traceJson(10)).getAsJsonArray();
+        assertEquals(2, peeked.size());
+        JsonObject y0Change = peeked.get(1).getAsJsonObject()
+                .getAsJsonObject("changes")
+                .getAsJsonObject("Y0");
+        assertTrue(y0Change.get("value").isJsonNull());
+        assertEquals("NaN", y0Change.get("nonFinite").getAsString());
+
+        JsonArray drained = JsonParser.parseString(telemetry.drainTraceJson(10)).getAsJsonArray();
+        assertEquals(2, drained.size());
+        assertEquals("[]", telemetry.drainTraceJson(10));
+    }
+
+    @Test
+    void setValuesAndApplySafeActionRejectWhitespaceAndNumericGlobalAddresses() {
+        LadderTelemetry telemetry = new LadderTelemetry();
+        telemetry.setWritableBounds("{\"Y0\":{\"min\":0.0,\"max\":10.0}}");
+        Map<String, Double> written = new LinkedHashMap<>();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> telemetry.setValues("{\"A B\":1.0}", written::put));
+        assertThrows(IllegalArgumentException.class,
+                () -> telemetry.setValues("{\"123\":1.0}", written::put));
+        assertThrows(IllegalArgumentException.class,
+                () -> telemetry.setValues("{\"0x10\":1.0}", written::put));
+        assertTrue(written.isEmpty());
+
+        JsonObject whitespaceReject = JsonParser.parseString(
+                telemetry.applySafeAction("{\"inferenceId\":\"inf-ws\",\"writes\":{\"A B\":1.0}}", written::put))
+                .getAsJsonObject();
+        assertFalse(whitespaceReject.get("applied").getAsBoolean());
+        assertTrue(whitespaceReject.get("rejected").getAsBoolean());
+
+        JsonObject numericReject = JsonParser.parseString(
+                telemetry.applySafeAction("{\"inferenceId\":\"inf-num\",\"writes\":{\"123\":1.0}}", written::put))
+                .getAsJsonObject();
+        assertFalse(numericReject.get("applied").getAsBoolean());
+        assertTrue(numericReject.get("rejected").getAsBoolean());
+        assertTrue(written.isEmpty());
     }
 }

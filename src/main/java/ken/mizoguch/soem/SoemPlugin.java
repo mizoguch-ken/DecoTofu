@@ -47,6 +47,177 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
     private volatile Worker.State state_;
 
     private final Soem soem_;
+    private final JsApi jsApi_ = new JsApi();
+
+    public final class JsApi {
+
+        private JsApi() {
+        }
+
+        public Boolean load(String libraryPath) {
+            return SoemPlugin.this.load(libraryPath);
+        }
+
+        public Boolean init(int size) {
+            return SoemPlugin.this.init(size);
+        }
+
+        public Boolean po2so(int slave, long eep_man, long eep_id, String func) {
+            return SoemPlugin.this.po2so(slave, eep_man, eep_id, func);
+        }
+
+        public Boolean start(String ifname, long cycletime) {
+            return SoemPlugin.this.start(ifname, cycletime);
+        }
+
+        public Boolean start_redundant(String ifname, String ifname2, long cycletime) {
+            return SoemPlugin.this.start_redundant(ifname, ifname2, cycletime);
+        }
+
+        public void setNotifyErrorSafeOpError(String func) {
+            SoemPlugin.this.setNotifyErrorSafeOpError(func);
+        }
+
+        public void setNotifyErrorLost(String func) {
+            SoemPlugin.this.setNotifyErrorLost(func);
+        }
+
+        public void setNotifyWarningSafeOp(String func) {
+            SoemPlugin.this.setNotifyWarningSafeOp(func);
+        }
+
+        public void setNotifyMessageReconfigured(String func) {
+            SoemPlugin.this.setNotifyMessageReconfigured(func);
+        }
+
+        public void setNotifyMessageRecovered(String func) {
+            SoemPlugin.this.setNotifyMessageRecovered(func);
+        }
+
+        public void setNotifyMessageFound(String func) {
+            SoemPlugin.this.setNotifyMessageFound(func);
+        }
+
+        public void setNotifyMessageAllSlavesResumedOperational(String func) {
+            SoemPlugin.this.setNotifyMessageAllSlavesResumedOperational(func);
+        }
+
+        public Boolean isLoaded() {
+            return SoemPlugin.this.isLoaded();
+        }
+
+        public Boolean isRunning() {
+            return SoemPlugin.this.isRunning();
+        }
+
+        public String version() {
+            return SoemPlugin.this.version();
+        }
+
+        public Boolean stop() {
+            return SoemPlugin.this.stop();
+        }
+
+        public Boolean setOverlappedMode(boolean enable) {
+            return SoemPlugin.this.setOverlappedMode(enable);
+        }
+
+        public Boolean isOverlappedMode() {
+            return SoemPlugin.this.isOverlappedMode();
+        }
+
+        public Boolean setPackedMode(boolean enable) {
+            return SoemPlugin.this.setPackedMode(enable);
+        }
+
+        public Boolean isPackedMode() {
+            return SoemPlugin.this.isPackedMode();
+        }
+
+        public Boolean enableCyclicMailbox(int slave) {
+            return SoemPlugin.this.enableCyclicMailbox(slave);
+        }
+
+        public Boolean dcsync0(int slave, boolean act, long cyclTime, int cyclShift) {
+            return SoemPlugin.this.dcsync0(slave, act, cyclTime, cyclShift);
+        }
+
+        public Boolean dcsync01(int slave, boolean act, long cyclTime0, long cyclTime1, int cyclShift) {
+            return SoemPlugin.this.dcsync01(slave, act, cyclTime0, cyclTime1, cyclShift);
+        }
+
+        public Integer wkc() {
+            return SoemPlugin.this.wkc();
+        }
+
+        public Integer expectedWkc() {
+            return SoemPlugin.this.expectedWkc();
+        }
+
+        public Long dcTime() {
+            return SoemPlugin.this.dcTime();
+        }
+
+        public Boolean isError() {
+            return SoemPlugin.this.isError();
+        }
+
+        public String popError() {
+            return SoemPlugin.this.popError();
+        }
+
+        public Integer slavecount() {
+            return SoemPlugin.this.slavecount();
+        }
+
+        public Integer state(int slave) {
+            return SoemPlugin.this.state(slave);
+        }
+
+        public Boolean islost(int slave) {
+            return SoemPlugin.this.islost(slave);
+        }
+
+        public Boolean docheckstate() {
+            return SoemPlugin.this.docheckstate();
+        }
+
+        public Byte[] sdoRead(int slave, int index, int subIndex, int byteSize) {
+            return SoemPlugin.this.sdoRead(slave, index, subIndex, byteSize);
+        }
+
+        public Byte[] sdoReadCA(int slave, int index, int subIndex, int byteSize) {
+            return SoemPlugin.this.sdoReadCA(slave, index, subIndex, byteSize);
+        }
+
+        public Integer sdoWrite(int slave, int index, int subIndex, int byteSize, Object value) {
+            return SoemPlugin.this.sdoWrite(slave, index, subIndex, byteSize, value);
+        }
+
+        public Integer sdoWriteCA(int slave, int index, int subIndex, int byteSize, Object value) {
+            return SoemPlugin.this.sdoWriteCA(slave, index, subIndex, byteSize, value);
+        }
+
+        public Long in(int slave, long bitsOffset, long bitsMask) {
+            return SoemPlugin.this.in(slave, bitsOffset, bitsMask);
+        }
+
+        public Long outs(int slave, long bitsOffset, long bitsMask) {
+            return SoemPlugin.this.outs(slave, bitsOffset, bitsMask);
+        }
+
+        public Long out(int slave, long bitsOffset, long bitsMask, long value) {
+            return SoemPlugin.this.out(slave, bitsOffset, bitsMask, value);
+        }
+
+        public String find_adapters() {
+            return SoemPlugin.this.find_adapters();
+        }
+
+        public String slaveinfo(boolean printSDO, boolean printMAP) {
+            return SoemPlugin.this.slaveinfo(printSDO, printMAP);
+        }
+    }
 
     /**
      * the notification of the monitor task of the ecat that the web page may be
@@ -109,7 +280,7 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
             write(FUNCTION_NAME, I18n.get("log.soem.incorrectLibraryPath", libraryPath), true);
             return false;
         }
-        if (!Files.exists(path)) {
+        if (!Files.isRegularFile(path)) {
             write(FUNCTION_NAME, I18n.get("log.soem.libraryNotFound", libraryPath, PathResolver.userPath(),
                     PathResolver.applicationDirectory(SoemPlugin.class)), true);
             return false;
@@ -166,7 +337,11 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
      * @return
      */
     public Boolean start(String ifname, long cycletime) {
-        return soem_.start(ifname, null, cycletime, this);
+        Boolean result = soem_.start(ifname, null, cycletime, this);
+        if (Boolean.TRUE.equals(result)) {
+            soem_.setNotifyCheck(!func_.isEmpty());
+        }
+        return result;
     }
 
     /**
@@ -177,7 +352,11 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
      * @return
      */
     public Boolean start_redundant(String ifname, String ifname2, long cycletime) {
-        return soem_.start(ifname, ifname2, cycletime, this);
+        Boolean result = soem_.start(ifname, ifname2, cycletime, this);
+        if (Boolean.TRUE.equals(result)) {
+            soem_.setNotifyCheck(!func_.isEmpty());
+        }
+        return result;
     }
 
     /**
@@ -397,33 +576,37 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
         return null;
     }
 
-    private static byte[] toSdoBytes(int byteSize, Object value) {
+    static final int MAX_SDO_BYTES = 65536;
+
+    static byte[] toSdoBytes(int byteSize, Object value) {
         if (value instanceof Number number) {
+            long raw = number.longValue();
             return switch (byteSize) {
                 case 1 -> ByteBuffer.allocate(byteSize).order(ByteOrder.LITTLE_ENDIAN)
-                        .put(number.byteValue()).array();
+                        .put((byte) raw).array();
                 case 2 -> ByteBuffer.allocate(byteSize).order(ByteOrder.LITTLE_ENDIAN)
-                        .putShort(number.shortValue()).array();
+                        .putShort((short) raw).array();
                 case 4 -> ByteBuffer.allocate(byteSize).order(ByteOrder.LITTLE_ENDIAN)
-                        .putInt(number.intValue()).array();
+                        .putInt((int) raw).array();
                 case 8 -> ByteBuffer.allocate(byteSize).order(ByteOrder.LITTLE_ENDIAN)
-                        .putLong(number.longValue()).array();
+                        .putLong(raw).array();
                 default -> null;
             };
         }
         if (value instanceof byte[] rawBytes) {
-            return (rawBytes.length > 0) ? rawBytes : null;
+            return ((rawBytes.length > 0) && (rawBytes.length <= MAX_SDO_BYTES)) ? rawBytes : null;
         }
         if (value instanceof JSObject object) {
             Object length = object.getMember("length");
 
             if (length instanceof Number lengthNumber) {
-                int len = lengthNumber.intValue();
-                if (len > 0) {
+                long rawLen = lengthNumber.longValue();
+                if ((rawLen > 0) && (rawLen <= MAX_SDO_BYTES)) {
+                    int len = (byteSize > 0) ? Math.min((int) rawLen, byteSize) : (int) rawLen;
                     byte[] bytes = new byte[len];
                     for (int i = 0; i < bytes.length; i++) {
                         if (object.getSlot(i) instanceof Number slot) {
-                            bytes[i] = slot.byteValue();
+                            bytes[i] = (byte) slot.longValue();
                         }
                     }
                     return bytes;
@@ -535,15 +718,23 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
             }
             return;
         }
-        Platform.runLater(() -> {
-            if (state_ == Worker.State.SUCCEEDED) {
-                try {
-                    webEngine_.executeScript(func + args);
-                } catch (JSException | NullPointerException ex) {
-                    Console.writeStackTrace(SoemPlugin.class.getName(), ex);
+        try {
+            Platform.runLater(() -> {
+                if (state_ == Worker.State.SUCCEEDED) {
+                    try {
+                        webEngine_.executeScript(func + args);
+                    } catch (JSException | NullPointerException ex) {
+                        Console.writeStackTrace(SoemPlugin.class.getName(), ex);
+                    }
                 }
-            }
-        });
+            });
+        } catch (IllegalStateException ignored) {
+        }
+    }
+
+    @Override
+    public Object jsApi() {
+        return jsApi_;
     }
 
     /**

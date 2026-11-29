@@ -5,6 +5,8 @@
  */
 package ken.mizoguch.ladders;
 
+import java.util.Map;
+
 /**
  *
  * @author mizoguch-ken
@@ -14,6 +16,7 @@ public class LadderHistory {
     private final LadderCommandType command;
     private LadderJsonLadder original;
     private LadderJsonLadder revised;
+    private Map<String, String> comments;
 
     /**
      *
@@ -23,6 +26,7 @@ public class LadderHistory {
         this.command = command;
         this.original = null;
         this.revised = null;
+        this.comments = null;
     }
 
     /**
@@ -63,5 +67,21 @@ public class LadderHistory {
      */
     public void setRevised(LadderJsonLadder jsonLadder) {
         revised = jsonLadder;
+    }
+
+    /**
+     *
+     * @return
+     */
+    public Map<String, String> getComments() {
+        return comments;
+    }
+
+    /**
+     *
+     * @param comments
+     */
+    public void setComments(Map<String, String> comments) {
+        this.comments = comments;
     }
 }

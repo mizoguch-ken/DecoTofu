@@ -1,9 +1,20 @@
 package ken.mizoguch.decotofu;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.InputStream;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -102,10 +113,88 @@ class JavaLibraryTest {
     }
 
     @Test
-    void platformChecksMatchWindowsHost() {
-        assertTrue(JavaLibrary.isWindows());
-        assertTrue(JavaLibrary.is64Bit());
-        assertFalse(JavaLibrary.isLinux());
-        assertFalse(JavaLibrary.isMac());
+    void extractResourceZipRejectsZipSlipEntriesAndExtractsValidFiles(@TempDir Path dir) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+            zos.putNextEntry(new ZipEntry("../evil-escape.txt"));
+            zos.write("bad".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("."));
+            zos.write("dot".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("nested/ok.txt"));
+            zos.write("good".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        byte[] zipBytes = baos.toByteArray();
+        String zipBase = "zip-slip-test-" + System.nanoTime();
+        String resourceName = zipBase + ".zip";
+        URL dummyUrl;
+        try {
+            dummyUrl = dir.toUri().toURL();
+        } catch (MalformedURLException ex) {
+            throw new AssertionError(ex);
+        }
+        ClassLoader loader = new ClassLoader(JavaLibraryTest.class.getClassLoader()) {
+            @Override
+            public URL getResource(String name) {
+                return resourceName.equals(name) ? dummyUrl : super.getResource(name);
+            }
+
+            @Override
+            public InputStream getResourceAsStream(String name) {
+                return resourceName.equals(name)
+                        ? new ByteArrayInputStream(zipBytes)
+                        : super.getResourceAsStream(name);
+            }
+        };
+
+        assertTrue(JavaLibrary.extractResourceZip(loader, resourceName, false));
+        String expectedSuffix = zipBase + "_" + Integer.toHexString(resourceName.hashCode());
+        Path extractedDir = null;
+        for (String entry : System.getProperty("java.library.path", "").split(Pattern.quote(File.pathSeparator))) {
+            if ((entry == null) || entry.isEmpty()) {
+                continue;
+            }
+            Path candidate = Paths.get(entry).toAbsolutePath().normalize();
+            if ((candidate.getFileName() != null)
+                    && expectedSuffix.equals(candidate.getFileName().toString())) {
+                extractedDir = candidate;
+                break;
+            }
+        }
+        assertNotNull(extractedDir, "Expected extracted directory in java.library.path");
+        assertTrue(JavaLibrary.isLibraryPath(extractedDir));
+        assertTrue(Files.isRegularFile(extractedDir.resolve("nested/ok.txt")));
+        assertEquals("good", Files.readString(extractedDir.resolve("nested/ok.txt"), StandardCharsets.UTF_8));
+        assertFalse(Files.exists(extractedDir.getParent().resolve("evil-escape.txt")));
+    }
+
+    @Test
+    void platformChecksMatchHostOsAndArch() {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        String archDataModel = System.getProperty("sun.arch.data.model");
+        String osArch = System.getProperty("os.arch", "");
+
+        assertEquals(os.startsWith("windows"), JavaLibrary.isWindows());
+        assertEquals(os.startsWith("linux"), JavaLibrary.isLinux());
+        assertEquals(os.startsWith("mac"), JavaLibrary.isMac());
+
+        int osCount = (JavaLibrary.isWindows() ? 1 : 0)
+                + (JavaLibrary.isLinux() ? 1 : 0)
+                + (JavaLibrary.isMac() ? 1 : 0);
+        assertTrue(osCount <= 1);
+        assertFalse(JavaLibrary.is32Bit() && JavaLibrary.is64Bit());
+        if ("64".equals(archDataModel != null ? archDataModel.trim() : "")) {
+            assertTrue(JavaLibrary.is64Bit());
+        } else if ("32".equals(archDataModel != null ? archDataModel.trim() : "")) {
+            assertTrue(JavaLibrary.is32Bit());
+        } else if (osArch.trim().endsWith("64")) {
+            assertTrue(JavaLibrary.is64Bit());
+        } else if (osArch.trim().endsWith("86")) {
+            assertTrue(JavaLibrary.is32Bit());
+        }
     }
 }

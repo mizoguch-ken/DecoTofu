@@ -173,4 +173,31 @@ class LadderCyclePacerTest {
         assertTrue(averageNanos < 50_000L,
                 "Expected spin wait average well below millisecond OS sleep stalls, got " + averageNanos + " ns");
     }
+
+    @Test
+    void spinOnlyCyclesDecayElevatedSleepMarginAfterInterval() {
+        AtomicLong clock = new AtomicLong(0L);
+        AtomicInteger sleepCalls = new AtomicInteger();
+
+        LadderCyclePacer pacer = new LadderCyclePacer(
+                clock::get,
+                nanos -> {
+                    sleepCalls.incrementAndGet();
+                    clock.addAndGet(nanos + TimeUnit.MILLISECONDS.toNanos(12));
+                },
+                () -> clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(1)));
+
+        assertTrue(pacer.waitUntil(clock.get(), () -> TimeUnit.MILLISECONDS.toNanos(10), () -> true));
+        long grownMargin = pacer.sleepMarginNanos();
+        assertTrue(grownMargin > LadderCyclePacer.MIN_SLEEP_MARGIN_NANOS);
+        int sleepsAfterOvershoot = sleepCalls.get();
+
+        // Ideal time < grownMargin triggers spin-only cycles without entering OS sleep
+        for (int i = 0; i < LadderCyclePacer.SPIN_ONLY_DECAY_INTERVAL; i++) {
+            assertTrue(pacer.waitUntil(clock.get(), () -> TimeUnit.MILLISECONDS.toNanos(5), () -> true));
+        }
+
+        assertEquals(sleepsAfterOvershoot, sleepCalls.get());
+        assertEquals(grownMargin - LadderCyclePacer.MARGIN_DECAY_STEP_NANOS, pacer.sleepMarginNanos());
+    }
 }

@@ -24,6 +24,14 @@ public class LadderValueStringConverter extends StringConverter<Double> {
         radix = LadderNumber.RADIX_DECIMAL;
     }
 
+    int getRadix() {
+        return radix;
+    }
+
+    void setRadix(int radix) {
+        this.radix = radix;
+    }
+
     @Override
     public String toString(Double object) {
         if (object != null) {

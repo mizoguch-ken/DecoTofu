@@ -20,7 +20,11 @@ class LadderAddressStringConverterTest {
         assertEquals("ABC", converter.toString(" ABC "));
         assertEquals("ABC", converter.toString(""));
         assertEquals("ABC", converter.toString(" "));
+        assertEquals("ABC", converter.toString("\t"));
+        assertEquals("ABC", converter.toString("."));
         assertEquals("ABC", converter.toString("A B C"));
+        assertEquals("ABC", converter.toString("A\tB"));
+        assertEquals("ABC", converter.toString("A\nB"));
         assertEquals("ABC", converter.toString(null));
     }
 
@@ -28,10 +32,15 @@ class LadderAddressStringConverterTest {
     void fromStringTrimsAndRejectsSpacesAndBlank() {
         LadderAddressStringConverter converter = new LadderAddressStringConverter();
 
-        assertEquals("123", converter.fromString(" 123 "));
-        assertEquals("123", converter.fromString(null));
-        assertEquals("123", converter.fromString(""));
-        assertEquals("123", converter.fromString("1 2 3"));
+        assertEquals("M123", converter.fromString(" M123 "));
+        assertEquals("M123", converter.fromString(null));
+        assertEquals("M123", converter.fromString(""));
+        assertEquals("M123", converter.fromString("123"));
+        assertEquals("M123", converter.fromString("0x10"));
+        assertEquals("M123", converter.fromString("."));
+        assertEquals("M123", converter.fromString("M 1 2"));
+        assertEquals("M123", converter.fromString("M\t1"));
+        assertEquals("M123", converter.fromString("M\n1"));
     }
 
     @Test

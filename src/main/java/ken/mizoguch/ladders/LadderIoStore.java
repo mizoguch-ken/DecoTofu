@@ -5,7 +5,9 @@
  */
 package ken.mizoguch.ladders;
 
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -39,6 +41,10 @@ class LadderIoStore {
         commentMap_ = new CopyOnWriteArrayList<>();
         scriptIoMap_ = new CopyOnWriteArrayList<>();
         lock_ = lock;
+    }
+
+    Object getLock() {
+        return lock_;
     }
 
     /**
@@ -77,18 +83,22 @@ class LadderIoStore {
      * add the row of the global addresses at the begin of every map
      */
     void addGlobalRow() {
-        ioMap_.add(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, new ConcurrentHashMap<>());
-        commentMap_.add(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, new ConcurrentHashMap<>());
-        scriptIoMap_.add(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, new ConcurrentHashMap<>());
+        synchronized (lock_) {
+            ioMap_.add(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, new ConcurrentHashMap<>());
+            commentMap_.add(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, new ConcurrentHashMap<>());
+            scriptIoMap_.add(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, new ConcurrentHashMap<>());
+        }
     }
 
     /**
      * remove every address of every map : the cycle of the ladder has to be stopped before
      */
     void clear() {
-        ioMap_.clear();
-        commentMap_.clear();
-        scriptIoMap_.clear();
+        synchronized (lock_) {
+            ioMap_.clear();
+            commentMap_.clear();
+            scriptIoMap_.clear();
+        }
     }
 
     /**
@@ -175,7 +185,11 @@ class LadderIoStore {
      * @return true when the address has a comment
      */
     boolean hasComment(int idx, String address) {
-        return commentMap_.get(idx).containsKey(address);
+        if ((address == null) || (idx < 0) || (idx >= commentMap_.size())) {
+            return false;
+        }
+        ConcurrentHashMap<String, String> row = commentMap_.get(idx);
+        return (row != null) && row.containsKey(address);
     }
 
     /**
@@ -185,7 +199,11 @@ class LadderIoStore {
      * @return the comment of the address, null when the address has no comment
      */
     String comment(int idx, String address) {
-        return commentMap_.get(idx).get(address);
+        if ((address == null) || (idx < 0) || (idx >= commentMap_.size())) {
+            return null;
+        }
+        ConcurrentHashMap<String, String> row = commentMap_.get(idx);
+        return (row != null) ? row.get(address) : null;
     }
 
     /**
@@ -226,6 +244,50 @@ class LadderIoStore {
         }
     }
 
+    void setInitialValue(int idx, String address, double value) {
+        if ((address == null) || (idx < 0) || (idx >= ioMap_.size())) {
+            return;
+        }
+        synchronized (lock_) {
+            LadderIo io = ioMap_.get(idx).get(address);
+            if (io != null) {
+                io.setValue(value);
+            }
+        }
+    }
+
+    List<String> setScripts(int idx, Map<String, Double> values) {
+        return setScripts(idx, values, false);
+    }
+
+    List<String> setScripts(int idx, Map<String, Double> values, boolean applyInitialValue) {
+        List<String> created = new ArrayList<>();
+        if ((values == null) || values.isEmpty() || (idx < 0) || (idx >= ioMap_.size())
+                || (idx >= scriptIoMap_.size())) {
+            return created;
+        }
+        synchronized (lock_) {
+            for (Map.Entry<String, Double> entry : values.entrySet()) {
+                String address = entry.getKey();
+                Double value = entry.getValue();
+                if ((address == null) || (value == null)) {
+                    continue;
+                }
+                if (createIo(idx, address)) {
+                    created.add(address);
+                }
+                if (applyInitialValue) {
+                    LadderIo io = ioMap_.get(idx).get(address);
+                    if (io != null) {
+                        io.setValue(value);
+                    }
+                }
+                setScriptIo(idx, address, value, false);
+            }
+        }
+        return created;
+    }
+
     /**
      * the row of a ladder is added to the maps : a ladder is created at the index of its tab, and
      * the row of the global addresses keeps its place at the begin of the maps
@@ -233,7 +295,9 @@ class LadderIoStore {
      * @param idx index of the ladder, from one
      */
     void addLadderRow(int idx) {
-        addRows(ioMap_, commentMap_, scriptIoMap_, idx);
+        synchronized (lock_) {
+            addRows(ioMap_, commentMap_, scriptIoMap_, idx);
+        }
     }
 
     /**
@@ -241,7 +305,9 @@ class LadderIoStore {
      * @param idx index of the ladder, from one
      */
     void removeLadderRow(int idx) {
-        removeRows(ioMap_, commentMap_, scriptIoMap_, idx);
+        synchronized (lock_) {
+            removeRows(ioMap_, commentMap_, scriptIoMap_, idx);
+        }
     }
 
     /**
@@ -252,7 +318,9 @@ class LadderIoStore {
      * @param otherIdx index of the other ladder
      */
     void swapLadderRows(int idx, int otherIdx) {
-        swapRows(ioMap_, commentMap_, scriptIoMap_, idx, otherIdx);
+        synchronized (lock_) {
+            swapRows(ioMap_, commentMap_, scriptIoMap_, idx, otherIdx);
+        }
     }
 
     /**

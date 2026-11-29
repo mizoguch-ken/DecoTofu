@@ -56,7 +56,8 @@ final class LadderCycleStatistics {
             if ((cycleTime - minCycleTime_) < 0) {
                 minCycleTime_ = cycleTime;
                 isMinCycleTimeChanged_ = true;
-            } else if ((cycleTime - maxCycleTime_) > 0) {
+            }
+            if ((cycleTime - maxCycleTime_) > 0) {
                 maxCycleTime_ = cycleTime;
                 isMaxCycleTimeChanged_ = true;
             }

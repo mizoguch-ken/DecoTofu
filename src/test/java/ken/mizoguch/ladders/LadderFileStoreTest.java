@@ -1,8 +1,12 @@
 package ken.mizoguch.ladders;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonSerializer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -193,5 +197,43 @@ class LadderFileStoreTest {
         assertEquals(1, LadderFileStore.countScripts(json));
         assertEquals(1, LadderFileStore.removeScripts(json));
         assertEquals(0, LadderFileStore.countScripts(json));
+    }
+
+    @Test
+    void atomicWriteJsonPreservesExistingFileOnSerializationFailure(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("ladder.json");
+        LadderFileStore store = new LadderFileStore();
+        assertTrue(store.writeJson(file, ladderJson("original")));
+        String before = Files.readString(file);
+
+        Gson failingGson = new GsonBuilder()
+                .registerTypeAdapter(LadderJson.class, (JsonSerializer<LadderJson>) (src, typeOfSrc, ctx) -> {
+                    throw new IllegalStateException("serialize boom");
+                })
+                .create();
+        LadderFileStore failingStore = new LadderFileStore(failingGson);
+
+        assertFalse(failingStore.writeJson(file, ladderJson("replacement")));
+        assertEquals(before, Files.readString(file));
+        assertEquals("original", store.readJson(file).getLadders().get(0).getName());
+        try (var entries = Files.list(directory)) {
+            assertEquals(List.of(file), entries.toList());
+        }
+    }
+
+    @Test
+    void readJsonReturnsNullForEmptyAndNullLiteralFiles(@TempDir Path directory) throws IOException {
+        LadderFileStore store = new LadderFileStore();
+        Path empty = directory.resolve("empty.json");
+        Path blank = directory.resolve("blank.json");
+        Path nullLiteral = directory.resolve("null.json");
+
+        Files.writeString(empty, "");
+        Files.writeString(blank, "   \r\n  ");
+        Files.writeString(nullLiteral, "null");
+
+        assertNull(store.readJson(empty));
+        assertNull(store.readJson(blank));
+        assertNull(store.readJson(nullLiteral));
     }
 }

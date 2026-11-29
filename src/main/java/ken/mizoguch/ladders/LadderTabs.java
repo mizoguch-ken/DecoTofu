@@ -104,7 +104,10 @@ class LadderTabs {
 
         if (result.isPresent()) {
             String name = result.get().trim();
-            if (checkName(name)) {
+            if (name.isEmpty() || name.equals(pane.getLadder().getName())) {
+                return false;
+            }
+            if (checkName(name, pane.getLadder().getIdx())) {
                 addressOf(pane.getLadder().getIdx()).setAddress(name.replace(" ", "_"));
                 pane.setChanged(true);
                 ladders_.getLadderCommand().ladderChangeName(pane, name);
@@ -130,8 +133,11 @@ class LadderTabs {
             return false;
         }
         name = name.trim();
-        if (checkName(name)) {
-            LadderPane pane = paneOf(idx - 1);
+        LadderPane pane = paneOf(idx - 1);
+        if (name.isEmpty() || name.equals(pane.getLadder().getName())) {
+            return false;
+        }
+        if (checkName(name, idx)) {
             addressOf(idx).setAddress(name.replace(" ", "_"));
             pane.setChanged(true);
             ladders_.getLadderCommand().ladderChangeName(pane, name);
@@ -152,10 +158,14 @@ class LadderTabs {
      * @return true when no ladder holds the name
      */
     boolean checkName(String name) {
+        return checkName(name, -1);
+    }
+
+    private boolean checkName(String name, int excludeIdx) {
         if ((name == null) || name.trim().isEmpty()) {
             return false;
         }
-        return !isNameUsed(name.trim(), usedNames(ladders_.getTabLadder()));
+        return !isNameUsed(name.trim(), usedNames(ladders_.getTabLadder(), excludeIdx));
     }
 
     /**
@@ -212,11 +222,18 @@ class LadderTabs {
      * @return the names of the ladders which the tabs show
      */
     private static List<String> usedNames(TabPane tabPane) {
+        return usedNames(tabPane, -1);
+    }
+
+    private static List<String> usedNames(TabPane tabPane, int excludeIdx) {
         List<String> names = new ArrayList<>();
         int index, size;
 
         for (index = 0, size = tabPane.getTabs().size(); index < size; index++) {
-            names.add(paneOf(tabPane, index).getLadder().getName());
+            Ladder ladder = paneOf(tabPane, index).getLadder();
+            if (ladder.getIdx() != excludeIdx) {
+                names.add(ladder.getName());
+            }
         }
         return names;
     }

@@ -43,10 +43,9 @@ class LadderCycleStatisticsTest {
 
         statistics.add(BEGIN + 1000L);
         assertTrue(statistics.isMinCycleTimeChanged());
-        assertFalse(statistics.isMaxCycleTimeChanged());
+        assertTrue(statistics.isMaxCycleTimeChanged());
         assertEquals(1000L, statistics.minCycleTime());
-        // the longest time is not answered by the cycle which answers the shortest one
-        assertEquals(0L, statistics.maxCycleTime());
+        assertEquals(1000L, statistics.maxCycleTime());
 
         // the time of a cycle is measured from the end of the last cycle which has been kept
         statistics.add(BEGIN + 5000L);

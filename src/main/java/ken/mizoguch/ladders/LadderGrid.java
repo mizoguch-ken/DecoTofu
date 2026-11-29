@@ -140,6 +140,10 @@ public class LadderGrid {
         }
 
         init();
+        leftLadderGrid_ = leftLadderGrid;
+        upLadderGrid_ = upLadderGrid;
+        rightLadderGrid_ = rightLadderGrid;
+        downLadderGrid_ = downLadderGrid;
     }
 
     private void init() {
@@ -168,8 +172,6 @@ public class LadderGrid {
         }
         blockScript_ = LADDER_GRID_INITIAL_BLOCK_SCRIPT;
         isBlockLd_ = false;
-        isSelect_ = false;
-        isSelectRange_ = false;
 
         address_ = LADDER_GRID_INITIAL_ADDRESS;
         comment_ = LADDER_GRID_INITIAL_COMMENT;

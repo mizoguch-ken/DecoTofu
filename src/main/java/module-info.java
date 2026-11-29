@@ -27,6 +27,7 @@ module DecoTofu {
     exports ken.mizoguch.webviewer;
     exports ken.mizoguch.webviewer.plugin;
 
-    opens ken.mizoguch.ladders to javafx.fxml;
+    opens ken.mizoguch.ladders to javafx.fxml, com.google.gson;
+    opens ken.mizoguch.soem to com.google.gson;
     opens ken.mizoguch.webviewer to javafx.fxml;
 }

@@ -133,4 +133,63 @@ class LadderIoTest {
         io.setCycled(true);
         assertTrue(io.isCycled());
     }
+
+    @Test
+    void edgeCoilMethodsKeepValueAlignedWithLdAndAvoidStartupFallingNotPulse() {
+        LadderIo rising = new LadderIo("rising_coil");
+        assertFalse(rising.setValueRising(0.0));
+        assertFalse(rising.isLd());
+        assertEquals(0.0, rising.getValue());
+        assertTrue(rising.setValueRising(1.0));
+        assertTrue(rising.isLd());
+        assertEquals(1.0, rising.getValue());
+        assertFalse(rising.setValueRising(1.0));
+        assertFalse(rising.isLd());
+        assertEquals(0.0, rising.getValue());
+
+        LadderIo risingNot = new LadderIo("rising_not_coil");
+        assertFalse(risingNot.setValueRisingNot(0.0));
+        assertFalse(risingNot.isLd());
+        assertEquals(0.0, risingNot.getValue());
+        assertTrue(risingNot.setValueRisingNot(0.0));
+        assertTrue(risingNot.isLd());
+        assertEquals(1.0, risingNot.getValue());
+
+        LadderIo falling = new LadderIo("falling_coil");
+        assertFalse(falling.setValueFalling(1.0));
+        assertFalse(falling.isLd());
+        assertEquals(0.0, falling.getValue());
+        falling.setValueFalling(0.0);
+        assertTrue(falling.isLd());
+        assertEquals(1.0, falling.getValue());
+        assertTrue(falling.setValueFalling(0.0));
+        assertFalse(falling.isLd());
+        assertEquals(0.0, falling.getValue());
+
+        LadderIo fallingNot = new LadderIo("falling_not_coil");
+        assertFalse(fallingNot.setValueFallingNot(0.0));
+        assertTrue(fallingNot.isLd());
+        assertEquals(1.0, fallingNot.getValue());
+        assertTrue(fallingNot.setValueFallingNot(1.0));
+        assertFalse(fallingNot.isLd());
+        assertEquals(0.0, fallingNot.getValue());
+    }
+
+    @Test
+    void nonFiniteValuesNeverEnergizeLd() {
+        LadderIo io = new LadderIo("non_finite");
+
+        io.setValue(1.0);
+        assertTrue(io.isLd());
+        assertFalse(io.setValue(Double.NaN));
+        assertFalse(io.isLd());
+
+        io.setValue(1.0);
+        assertFalse(io.setValue(Double.POSITIVE_INFINITY));
+        assertFalse(io.isLd());
+
+        io.setValue(1.0);
+        assertFalse(io.setValue(Double.NEGATIVE_INFINITY));
+        assertFalse(io.isLd());
+    }
 }

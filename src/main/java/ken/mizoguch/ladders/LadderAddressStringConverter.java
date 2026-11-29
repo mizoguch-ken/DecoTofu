@@ -22,11 +22,21 @@ public class LadderAddressStringConverter extends StringConverter<String> {
         value = "";
     }
 
+    private static boolean hasWhitespace(String s) {
+        for (int i = 0, len = s.length(); i < len; i++) {
+            if (Character.isWhitespace(s.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public String toString(String object) {
         if (object != null) {
             object = object.trim();
-            if ((!object.isEmpty()) && (!object.contains(" "))) {
+            if (!object.isEmpty() && !hasWhitespace(object)
+                    && !LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX.equals(object)) {
                 value = object;
             }
         }
@@ -37,7 +47,9 @@ public class LadderAddressStringConverter extends StringConverter<String> {
     public String fromString(String string) {
         if (string != null) {
             string = string.trim();
-            if ((!string.isEmpty()) && (!string.contains(" "))) {
+            if (!string.isEmpty() && !hasWhitespace(string)
+                    && !LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX.equals(string)
+                    && !LadderNumber.isNumber(string)) {
                 if (!(value.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
                         ^ string.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX))) {
                     value = string;

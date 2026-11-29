@@ -159,7 +159,7 @@ public class PathResolver {
     public static Path resolvePagePath(Class<?> applicationClass, String path, String... markers) {
         Path given;
 
-        if ((path == null) || path.isEmpty()) {
+        if ((path == null) || path.isEmpty() || isUncPath(path)) {
             return null;
         }
         try {
@@ -198,6 +198,15 @@ public class PathResolver {
      */
     public static Path resolvePagePath(Class<?> applicationClass, String path) {
         return resolvePagePath(applicationClass, path, APPLICATION_MARKERS);
+    }
+
+    private static boolean isUncPath(String path) {
+        if (path.length() < 2) {
+            return false;
+        }
+        char first = path.charAt(0);
+        char second = path.charAt(1);
+        return ((first == '\\') || (first == '/')) && ((second == '\\') || (second == '/'));
     }
 
     /**

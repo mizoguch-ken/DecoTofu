@@ -30,7 +30,7 @@ public class ShutdownHook extends Thread {
 
     @Override
     public void run() {
-        if (controller_ == null) {
+        if ((controller_ == null) || controller_.isExit()) {
             return;
         }
         if (Platform.isFxApplicationThread()) {
@@ -45,10 +45,14 @@ public class ShutdownHook extends Thread {
                         latch.countDown();
                     }
                 });
-                latch.await(CLEANUP_WAIT_SECONDS, TimeUnit.SECONDS);
+                boolean completed = latch.await(CLEANUP_WAIT_SECONDS, TimeUnit.SECONDS);
+                if (!completed && !controller_.isExit()) {
+                    // JavaFX 21 silently drops runLater tasks after toolkit exit without throwing
+                    controller_.cleanUpNonUi();
+                }
             } catch (IllegalStateException ex) {
                 // FX toolkit has already stopped
-                controller_.cleanUp();
+                controller_.cleanUpNonUi();
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
             }

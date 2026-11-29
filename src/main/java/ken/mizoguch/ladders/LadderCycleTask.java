@@ -97,19 +97,19 @@ class LadderCycleTask extends Task<Void> {
                         // soem
                         soem = ladders_.getSoem();
                         if (soem != null) {
-                            for (index = 0; index < registerSoemOut.size(); index++) {
-                                registerSoemIo = registerSoemOut.get(index);
-                                cycleIo = ioStore.globalIo(registerSoemIo.address());
+                            for (LadderRegisterSoemIo registerIo : registerSoemOut) {
+                                cycleIo = ioStore.globalIo(registerIo.address());
                                 if (cycleIo != null) {
-                                    soem.out(registerSoemIo.slave(), registerSoemIo.bitsOffset(),
-                                            registerSoemIo.bitsMask(), (long) cycleIo.getValue());
+                                    double rawOut = cycleIo.getValue();
+                                    long outBits = Double.isFinite(rawOut) ? (long) rawOut : 0L;
+                                    soem.out(registerIo.slave(), registerIo.bitsOffset(),
+                                            registerIo.bitsMask(), outBits);
                                 }
                             }
-                            for (index = 0; index < registerSoemIn.size(); index++) {
-                                registerSoemIo = registerSoemIn.get(index);
-                                registerSoemValue = soem.in(registerSoemIo.slave(),
-                                        registerSoemIo.bitsOffset(), registerSoemIo.bitsMask());
-                                cycleIo = ioStore.globalIo(registerSoemIo.address());
+                            for (LadderRegisterSoemIo registerIo : registerSoemIn) {
+                                registerSoemValue = soem.in(registerIo.slave(),
+                                        registerIo.bitsOffset(), registerIo.bitsMask());
+                                cycleIo = ioStore.globalIo(registerIo.address());
                                 if ((registerSoemValue != null) && (cycleIo != null)) {
                                     cycleIo.setValue(registerSoemValue);
                                 }
@@ -121,8 +121,9 @@ class LadderCycleTask extends Task<Void> {
                         // ladder
                         Ladder[] laddersLocal = ladders_.getLadders();
                         if (laddersLocal != null) {
+                            boolean scriptEnable = ladders_.isScriptEnable();
                             for (index = 0; index < laddersLocal.length; index++) {
-                                laddersLocal[index].run(ioMap, statistics.cycleTime());
+                                laddersLocal[index].run(ioMap, Math.max(0L, statistics.cycleTime()), scriptEnable);
                             }
                         }
 
@@ -170,15 +171,19 @@ class LadderCycleTask extends Task<Void> {
                         ladders_.setCycling(false);
                     }
                 }
+                if (!ladders_.isCycling() || isCancelled()) {
+                    break;
+                }
 
-                // cycletimme
+                // cycletime
                 long cycleEndTime = System.nanoTime();
                 long cycleTime = statistics.add(cycleEndTime);
                 updateCycleMetrics(cycleTime, statistics);
                 cycleStartTime = cycleEndTime;
                 if (statistics.isMinCycleTimeChanged()) {
                     controller.setMinCycleTime(statistics.minCycleTime());
-                } else if (statistics.isMaxCycleTimeChanged()) {
+                }
+                if (statistics.isMaxCycleTimeChanged()) {
                     controller.setMaxCycleTime(statistics.maxCycleTime());
                 }
             }
@@ -191,13 +196,15 @@ class LadderCycleTask extends Task<Void> {
             // an unexpected error of the cycle stops the cycle : the ladder is
             // started again by the user with a new task
             Console.writeStackTrace(Ladders.class.getName(), ex);
+        } catch (Error err) {
+            Console.writeStackTrace(Ladders.class.getName(), err);
+            throw err;
         } finally {
             try {
-                ladders_.getDesignController().runViewRunning(false);
-            } finally {
                 // the cycling flag is cleared before the finish flag, so awaitCycleStop()
                 // never answers a cycle which is still running as finished
-                ladders_.setCycling(false);
+                ladders_.onCycleTaskFinished(this);
+            } finally {
                 finished_.set(true);
             }
         }

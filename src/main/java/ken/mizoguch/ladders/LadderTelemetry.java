@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
@@ -44,7 +45,7 @@ class LadderTelemetry {
     private static final long MAX_MIN_INTERVAL_MS = 60000L;
     private static final Pattern PATTERN_CALLBACK = Pattern.compile(
             "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*\\z");
-    static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
 
     private record Bounds(double min, double max) {
     }
@@ -290,19 +291,22 @@ class LadderTelemetry {
     }
 
     String traceJson(int limit) {
+        List<BufferedEvent> snapshot;
         synchronized (lock_) {
             if (traceBuffer_.isEmpty()) {
                 return "[]";
             }
             int cap = (limit <= 0) ? traceBuffer_.size() : limit;
-            List<BufferedEvent> all = new ArrayList<>(traceBuffer_);
-            int start = Math.max(0, all.size() - cap);
-            JsonArray arr = new JsonArray();
-            for (int i = start; i < all.size(); i++) {
-                arr.add(JsonParser.parseString(all.get(i).json()));
+            int skip = Math.max(0, traceBuffer_.size() - cap);
+            snapshot = new ArrayList<>(traceBuffer_.size() - skip);
+            int idx = 0;
+            for (BufferedEvent ev : traceBuffer_) {
+                if (idx++ >= skip) {
+                    snapshot.add(ev);
+                }
             }
-            return GSON.toJson(arr);
         }
+        return joinRawJsonArray(snapshot);
     }
 
     String drainTraceJson(int limit) {
@@ -310,11 +314,20 @@ class LadderTelemetry {
         if (drained.isEmpty()) {
             return "[]";
         }
-        JsonArray arr = new JsonArray();
-        for (BufferedEvent ev : drained) {
-            arr.add(JsonParser.parseString(ev.json()));
+        return joinRawJsonArray(drained);
+    }
+
+    private static String joinRawJsonArray(List<BufferedEvent> events) {
+        StringBuilder sb = new StringBuilder((events.size() * 128) + 2);
+        sb.append('[');
+        for (int i = 0; i < events.size(); i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            sb.append(events.get(i).json());
         }
-        return GSON.toJson(arr);
+        sb.append(']');
+        return sb.toString();
     }
 
     String drainObservationsJson(int limit) {
@@ -342,12 +355,14 @@ class LadderTelemetry {
         root.addProperty("timestampMs", System.currentTimeMillis());
 
         JsonArray ioArr = new JsonArray();
-        if ((ioStore != null) && !ioStore.getIoMap().isEmpty()) {
-            CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap = ioStore.getIoMap();
-            CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap = ioStore.getCommentMap();
-            ConcurrentHashMap<String, LadderIo> globalIo = ioMap.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX);
-            ConcurrentHashMap<String, String> globalComments = (commentMap.size() > LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX)
-                    ? commentMap.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX)
+        if (ioStore != null) {
+            List<ConcurrentHashMap<String, LadderIo>> ioRows = new ArrayList<>(ioStore.getIoMap());
+            List<ConcurrentHashMap<String, String>> commentRows = new ArrayList<>(ioStore.getCommentMap());
+            ConcurrentHashMap<String, LadderIo> globalIo = (ioRows.size() > LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX)
+                    ? ioRows.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX)
+                    : null;
+            ConcurrentHashMap<String, String> globalComments = (commentRows.size() > LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX)
+                    ? commentRows.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX)
                     : null;
             if (globalIo != null) {
                 List<String> keys = new ArrayList<>(globalIo.keySet());
@@ -383,15 +398,15 @@ class LadderTelemetry {
         if (ioStore == null) {
             return "[]";
         }
-        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap = ioStore.getIoMap();
-        CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap = ioStore.getCommentMap();
-        int maxIdx = includeLocal ? ioMap.size() : Math.min(1, ioMap.size());
+        List<ConcurrentHashMap<String, LadderIo>> ioRows = new ArrayList<>(ioStore.getIoMap());
+        List<ConcurrentHashMap<String, String>> commentRows = new ArrayList<>(ioStore.getCommentMap());
+        int maxIdx = includeLocal ? ioRows.size() : Math.min(1, ioRows.size());
         for (int idx = 0; idx < maxIdx; idx++) {
-            ConcurrentHashMap<String, LadderIo> row = ioMap.get(idx);
+            ConcurrentHashMap<String, LadderIo> row = ioRows.get(idx);
             if ((row == null) || row.isEmpty()) {
                 continue;
             }
-            ConcurrentHashMap<String, String> comments = (idx < commentMap.size()) ? commentMap.get(idx) : null;
+            ConcurrentHashMap<String, String> comments = (idx < commentRows.size()) ? commentRows.get(idx) : null;
             List<String> keys = new ArrayList<>(row.keySet());
             keys.sort(Comparator.naturalOrder());
             String scope = (idx == LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX) ? "global" : "local";
@@ -551,6 +566,12 @@ class LadderTelemetry {
         }
     }
 
+    void clearWritableBounds() {
+        synchronized (lock_) {
+            writableBounds_.clear();
+        }
+    }
+
     String getWritableBoundsJson() {
         synchronized (lock_) {
             return writableBoundsJsonLocked();
@@ -559,6 +580,13 @@ class LadderTelemetry {
 
     String applySafeAction(String actionJson, BiConsumer<String, Double> writer) {
         if (writer == null) {
+            throw new IllegalStateException(I18n.get("log.telemetry.ioWriterUnavailable"));
+        }
+        return applySafeAction(actionJson, (Map<String, Double> writes) -> writes.forEach(writer));
+    }
+
+    String applySafeAction(String actionJson, Consumer<Map<String, Double>> batchWriter) {
+        if (batchWriter == null) {
             throw new IllegalStateException(I18n.get("log.telemetry.ioWriterUnavailable"));
         }
         JsonObject obj = parseObject(actionJson, I18n.get("log.telemetry.label.actionPayload"));
@@ -596,7 +624,7 @@ class LadderTelemetry {
                 synchronized (lock_) {
                     for (Map.Entry<String, JsonElement> entry : rawWrites.entrySet()) {
                         String addr = entry.getKey();
-                        if ((addr == null) || addr.trim().isEmpty() || !addr.equals(addr.trim())) {
+                        if ((addr == null) || addr.isEmpty() || hasWhitespace(addr) || LadderNumber.isNumber(addr)) {
                             rejectReason = I18n.get("log.telemetry.invalidAddress", addr);
                             break;
                         }
@@ -660,9 +688,7 @@ class LadderTelemetry {
             return GSON.toJson(out);
         }
 
-        for (Map.Entry<String, Double> write : validated.entrySet()) {
-            writer.accept(write.getKey(), write.getValue());
-        }
+        batchWriter.accept(validated);
 
         JsonObject writesOut = new JsonObject();
         for (Map.Entry<String, Double> write : validated.entrySet()) {
@@ -710,6 +736,13 @@ class LadderTelemetry {
         if (writer == null) {
             throw new IllegalStateException(I18n.get("log.telemetry.ioWriterUnavailable"));
         }
+        return setValues(valuesJson, (Map<String, Double> parsed) -> parsed.forEach(writer));
+    }
+
+    String setValues(String valuesJson, Consumer<Map<String, Double>> batchWriter) {
+        if (batchWriter == null) {
+            throw new IllegalStateException(I18n.get("log.telemetry.ioWriterUnavailable"));
+        }
         JsonObject obj = parseObject(valuesJson, I18n.get("log.telemetry.label.valuesPayload"));
         if (obj.isEmpty()) {
             throw new IllegalArgumentException(I18n.get("log.telemetry.valuesEmpty"));
@@ -720,9 +753,7 @@ class LadderTelemetry {
             double val = readFiniteDouble(entry.getValue(), addr);
             parsed.put(addr, Double.valueOf(val));
         }
-        for (Map.Entry<String, Double> entry : parsed.entrySet()) {
-            writer.accept(entry.getKey(), entry.getValue());
-        }
+        batchWriter.accept(parsed);
         JsonObject out = new JsonObject();
         out.addProperty("written", parsed.size());
         return GSON.toJson(out);
@@ -779,9 +810,6 @@ class LadderTelemetry {
             return changes;
         }
         lastValues_.put(addr, Double.valueOf(current));
-        if (!Double.isFinite(current)) {
-            return changes;
-        }
         if (changes == null) {
             changes = new TreeMap<>();
         }
@@ -789,7 +817,12 @@ class LadderTelemetry {
         if ((prev != null) && Double.isFinite(prev.doubleValue())) {
             ch.addProperty("previous", prev.doubleValue());
         }
-        ch.addProperty("value", current);
+        if (Double.isFinite(current)) {
+            ch.addProperty("value", current);
+        } else {
+            ch.add("value", JsonNull.INSTANCE);
+            ch.addProperty("nonFinite", Double.toString(current));
+        }
         String comment = ((globalComments != null) && (globalComments.get(addr) != null))
                 ? globalComments.get(addr)
                 : io.getComment();
@@ -969,13 +1002,22 @@ class LadderTelemetry {
     }
 
     private static String requireGlobalAddress(String addr) {
-        if ((addr == null) || addr.trim().isEmpty() || !addr.equals(addr.trim())) {
+        if ((addr == null) || addr.isEmpty() || hasWhitespace(addr) || LadderNumber.isNumber(addr)) {
             throw new IllegalArgumentException(I18n.get("log.telemetry.invalidGlobalAddress", addr));
         }
         if (addr.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
             throw new IllegalArgumentException(I18n.get("log.telemetry.localAddressDisallowed", addr));
         }
         return addr;
+    }
+
+    private static boolean hasWhitespace(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isWhitespace(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String optionalString(JsonObject obj, String key) {

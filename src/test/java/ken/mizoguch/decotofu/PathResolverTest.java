@@ -111,6 +111,8 @@ class PathResolverTest {
         assertNull(PathResolver.resolvePagePath(PathResolverTest.class, null));
         assertNull(PathResolver.resolvePagePath(PathResolverTest.class, ""));
         assertNull(PathResolver.resolvePagePath(PathResolverTest.class, "bad\0path"));
+        assertNull(PathResolver.resolvePagePath(PathResolverTest.class, "\\\\attacker\\share\\evil.dll"));
+        assertNull(PathResolver.resolvePagePath(PathResolverTest.class, "//attacker/share/evil.dll"));
     }
 
     @Test

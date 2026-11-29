@@ -28,6 +28,15 @@ public interface WebViewerPlugin {
 
     public void close();
 
+    /**
+     * Returns the facade object bound onto {@code window.<functionName>} in WebView JavaScript.
+     * Built-in plug-ins override this to expose only intended script API methods while hiding host
+     * lifecycle and internal accessors.
+     */
+    public default Object jsApi() {
+        return this;
+    }
+
     // plugin -> webviewer
     public Stage stage();
 
@@ -46,7 +55,12 @@ public interface WebViewerPlugin {
     public default Locale locale() {
         String prop = System.getProperty("decotofu.language");
         if (prop != null) {
-            return "ja".equalsIgnoreCase(prop.trim()) ? Locale.JAPANESE : Locale.ENGLISH;
+            String norm = prop.trim().toLowerCase(Locale.ROOT);
+            if ("ja".equals(norm) || "japanese".equals(norm)
+                    || norm.startsWith("ja-") || norm.startsWith("ja_")) {
+                return Locale.JAPANESE;
+            }
+            return Locale.ENGLISH;
         }
         Locale display = Locale.getDefault(Locale.Category.DISPLAY);
         if ((display != null) && "ja".equalsIgnoreCase(display.getLanguage())) {

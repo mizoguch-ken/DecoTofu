@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import javafx.fxml.FXML;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javax.xml.parsers.DocumentBuilder;
@@ -48,8 +49,15 @@ class DesignLaddersMenuTest {
                 shortcut && !IS_MAC, alt, shortcut && IS_MAC);
     }
 
+    private static KeyCombination.ModifierValue modifierValue(String attr) {
+        if ((attr == null) || attr.isEmpty()) {
+            return KeyCombination.ModifierValue.UP;
+        }
+        return KeyCombination.ModifierValue.valueOf(attr.trim().toUpperCase(Locale.ROOT));
+    }
+
     private static void collectElements(Element root, Set<String> fxmlIds,
-            Map<KeyCombination, String> accelerators, Set<String> forbiddenNormalized) {
+            Map<KeyCombination, String> accelerators, Set<KeyCombination> forbiddenAccelerators) {
         String fxId = root.getAttribute("fx:id");
         if (fxId != null && !fxId.isEmpty()) {
             assertTrue(fxmlIds.add(fxId), "Duplicate fx:id in DesignLadders.fxml: " + fxId);
@@ -61,10 +69,9 @@ class DesignLaddersMenuTest {
 
         String accelerator = root.getAttribute("accelerator");
         if (accelerator != null && !accelerator.isEmpty()) {
-            String normalized = accelerator.trim().toUpperCase(Locale.ROOT);
-            assertFalse(forbiddenNormalized.contains(normalized),
-                    "Grid editing key must not be bound as a MenuBar accelerator: " + accelerator);
             KeyCombination combo = KeyCombination.keyCombination(accelerator);
+            assertFalse(forbiddenAccelerators.contains(combo),
+                    "Grid editing key must not be bound as a MenuBar accelerator: " + accelerator);
             String previous = accelerators.put(combo, fxId);
             assertNull(previous,
                     "Duplicate MenuBar accelerator " + accelerator + " on " + fxId + " and " + previous);
@@ -74,7 +81,34 @@ class DesignLaddersMenuTest {
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
             if (child instanceof Element) {
-                collectElements((Element) child, fxmlIds, accelerators, forbiddenNormalized);
+                Element el = (Element) child;
+                if ("accelerator".equals(el.getTagName())) {
+                    NodeList accChildren = el.getChildNodes();
+                    for (int j = 0; j < accChildren.getLength(); j++) {
+                        Node accNode = accChildren.item(j);
+                        if (accNode instanceof Element) {
+                            Element accEl = (Element) accNode;
+                            if ("KeyCodeCombination".equals(accEl.getTagName())) {
+                                KeyCode code = KeyCode.valueOf(
+                                        accEl.getAttribute("code").trim().toUpperCase(Locale.ROOT));
+                                KeyCombination combo = new KeyCodeCombination(code,
+                                        modifierValue(accEl.getAttribute("shift")),
+                                        modifierValue(accEl.getAttribute("control")),
+                                        modifierValue(accEl.getAttribute("alt")),
+                                        modifierValue(accEl.getAttribute("meta")),
+                                        modifierValue(accEl.getAttribute("shortcut")));
+                                assertFalse(forbiddenAccelerators.contains(combo),
+                                        "Grid editing key must not be bound as a MenuBar accelerator: " + combo);
+                                String previous = accelerators.put(combo, fxId);
+                                assertNull(previous,
+                                        "Duplicate MenuBar accelerator " + combo + " on " + fxId
+                                                + " and " + previous);
+                            }
+                        }
+                    }
+                } else {
+                    collectElements(el, fxmlIds, accelerators, forbiddenAccelerators);
+                }
             }
         }
     }
@@ -112,10 +146,19 @@ class DesignLaddersMenuTest {
 
         Set<String> fxmlIds = new HashSet<>();
         Map<KeyCombination, String> accelerators = new HashMap<>();
-        Set<String> forbiddenAccelerators = Set.of(
-                "ENTER", "SLASH", "LEFT", "UP", "RIGHT", "DOWN",
-                "SHIFT+LEFT", "SHIFT+UP", "SHIFT+RIGHT", "SHIFT+DOWN");
+        Set<KeyCombination> forbiddenAccelerators = Set.of(
+                new KeyCodeCombination(KeyCode.ENTER),
+                new KeyCodeCombination(KeyCode.SLASH),
+                new KeyCodeCombination(KeyCode.LEFT),
+                new KeyCodeCombination(KeyCode.UP),
+                new KeyCodeCombination(KeyCode.RIGHT),
+                new KeyCodeCombination(KeyCode.DOWN),
+                new KeyCodeCombination(KeyCode.LEFT, KeyCombination.SHIFT_DOWN),
+                new KeyCodeCombination(KeyCode.UP, KeyCombination.SHIFT_DOWN),
+                new KeyCodeCombination(KeyCode.RIGHT, KeyCombination.SHIFT_DOWN),
+                new KeyCodeCombination(KeyCode.DOWN, KeyCombination.SHIFT_DOWN));
         collectElements(doc.getDocumentElement(), fxmlIds, accelerators, forbiddenAccelerators);
+        assertFalse(accelerators.isEmpty(), "Expected menu accelerators to be parsed from DesignLadders.fxml");
 
         assertFalse(fxmlIds.contains("menuEditSelectLeft"));
         assertFalse(fxmlIds.contains("menuEditSelectUp"));

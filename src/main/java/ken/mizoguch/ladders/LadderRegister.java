@@ -107,6 +107,9 @@ class LadderRegister {
             if (object instanceof WebEngine) {
                 return (webEngine_ != null) && webEngine_.equals(object);
             }
+            if (object instanceof Soem) {
+                return (soem_ != null) && soem_.equals(object);
+            }
             return false;
         }
         return null;
@@ -183,8 +186,10 @@ class LadderRegister {
                     }
                 }
                 case Soem soem -> {
-                    clearSoem();
-                    soem_ = null;
+                    synchronized (ioStore_.getLock()) {
+                        clearSoem();
+                        soem_ = null;
+                    }
                 }
                 default -> {
                 }
@@ -197,8 +202,19 @@ class LadderRegister {
      * the ladder reads its io with the addresses of the ladder
      */
     void clearSoem() {
-        registerSoemIn_.clear();
-        registerSoemOut_.clear();
+        synchronized (ioStore_.getLock()) {
+            registerSoemIn_.clear();
+            registerSoemOut_.clear();
+        }
+    }
+
+    private static boolean hasWhitespace(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isWhitespace(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -221,34 +237,36 @@ class LadderRegister {
                 && (objects[2] instanceof Integer slave)
                 && (objects[3] instanceof Long bitsOffset)
                 && (objects[4] instanceof Long bitsMask)) {
-            if (soem_ == null) {
-                soem_ = soem;
-                clearSoem();
-            }
-
             String address = given.trim();
             if (!address.isEmpty() && !address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
-                    && !address.contains(" ")) {
-                if (ioStore_.createIo(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address)) {
-                    LadderIo io = ioStore_.io(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address);
-                    if ((io != null) && (webEngine_ != null)) {
-                        io.setWebEngineState(webEngine_, state_);
+                    && !hasWhitespace(address)) {
+                synchronized (ioStore_.getLock()) {
+                    if (soem_ == null) {
+                        soem_ = soem;
+                        clearSoem();
                     }
-                    view_.addIoRow(address);
-                }
 
-                for (LadderRegisterSoemIo register : registers) {
-                    if (register.address().equals(address)) {
-                        if ((register.slave() != slave) || (register.bitsOffset() != bitsOffset)
-                                || (register.bitsMask() != bitsMask)) {
-                            registers.remove(register);
-                            registers.add(new LadderRegisterSoemIo(address, slave, bitsOffset, bitsMask));
+                    if (ioStore_.createIo(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address)) {
+                        LadderIo io = ioStore_.io(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address);
+                        if ((io != null) && (webEngine_ != null)) {
+                            io.setWebEngineState(webEngine_, state_);
                         }
-                        return true;
+                        view_.addIoRow(address);
                     }
+
+                    for (LadderRegisterSoemIo register : registers) {
+                        if (register.address().equals(address)) {
+                            if ((register.slave() != slave) || (register.bitsOffset() != bitsOffset)
+                                    || (register.bitsMask() != bitsMask)) {
+                                registers.remove(register);
+                                registers.add(new LadderRegisterSoemIo(address, slave, bitsOffset, bitsMask));
+                            }
+                            return true;
+                        }
+                    }
+                    registers.add(new LadderRegisterSoemIo(address, slave, bitsOffset, bitsMask));
+                    return true;
                 }
-                registers.add(new LadderRegisterSoemIo(address, slave, bitsOffset, bitsMask));
-                return true;
             }
         }
         return false;

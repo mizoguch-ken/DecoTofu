@@ -272,13 +272,9 @@ public class SoemSlaveInfo {
                 SlaveInfo.SM sm;
                 SlaveInfo.FMMU fmmu;
 
-                if (context_.ecaterror.get() > 0) {
-                    info.EcatError = soem_.ecx_elist2string(context_);
-                }
+                info.EcatError = drainEcatErrors(context_);
                 info.SlaveCount = context_.slavecount.get();
                 info.ExpectedWKC = (context_.grouplist[0].outputsWKC.get() * 2) + context_.grouplist[0].inputsWKC.get();
-                context_.slavelist[0].blockLRW.set(0);
-                context_.slavelist[0].Ebuscurrent.set(0);
 
                 soem_.ecx_readstate(context_);
                 for (cnt = 1; (cnt < context_.slavelist.length) && (cnt <= context_.slavecount.get()); cnt++) {
@@ -333,37 +329,32 @@ public class SoemSlaveInfo {
                     slave.MailboxProtocols = context_.slavelist[cnt].mbx_proto.get();
                     ssigen = soem_.ecx_siifind(context_, cnt, SoemEtherCATType.ECT_SII_GENERAL);
                     if (ssigen > 0) {
-                        context_.slavelist[cnt].CoEdetails.set(soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x07));
-                        context_.slavelist[cnt].FoEdetails.set(soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x08));
-                        context_.slavelist[cnt].EoEdetails.set(soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x09));
-                        context_.slavelist[cnt].SoEdetails.set(soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x0a));
-                        if ((soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x0d) & 0x02) > 0) {
-                            context_.slavelist[cnt].blockLRW.set(1);
-                            context_.slavelist[0].blockLRW.set(context_.slavelist[0].blockLRW.get() + 1);
+                        int coeDetails = soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x07);
+                        int foeDetails = soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x08);
+                        int eoeDetails = soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x09);
+                        int soeDetails = soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x0a);
+                        int blockLrw = ((soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x0d) & 0x02) > 0) ? 1 : 0;
+                        int ebusCurrent = soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x0e)
+                                + (soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x0f) << 8);
+                        if (context_.slavelist[cnt].eep_pdi.get() > 0) {
+                            soem_.ecx_eeprom2pdi(context_, cnt);
+                        }
+                        slave.CoEDetails = (short) coeDetails;
+                        slave.FoEDetails = (short) foeDetails;
+                        slave.EoEDetails = (short) eoeDetails;
+                        slave.SoEDetails = (short) soeDetails;
+                        slave.EbusCurrent = (short) ebusCurrent;
+                        slave.BlockLRW = (short) blockLrw;
+                    }
+                    if (((context_.slavelist[cnt].mbx_proto.get() & SoemEtherCATMain.ECT_MBXPROT_COE) > 0)
+                            && printSDO) {
+                        si_sdo(context_, cnt, slave.newSDO());
+                    }
+                    if (printMAP) {
+                        if ((context_.slavelist[cnt].mbx_proto.get() & SoemEtherCATMain.ECT_MBXPROT_COE) > 0) {
+                            si_map_sdo(context_, pIOmap_, cnt, slave);
                         } else {
-                            context_.slavelist[cnt].blockLRW.set(0);
-                        }
-                        context_.slavelist[cnt].Ebuscurrent.set(soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x0e));
-                        context_.slavelist[cnt].Ebuscurrent.set(context_.slavelist[cnt].Ebuscurrent.get()
-                                + (soem_.ecx_siigetbyte(context_, cnt, ssigen + 0x0f) << 8));
-                        context_.slavelist[0].Ebuscurrent.set(
-                                context_.slavelist[0].Ebuscurrent.get() + context_.slavelist[cnt].Ebuscurrent.get());
-                        slave.CoEDetails = context_.slavelist[cnt].CoEdetails.get();
-                        slave.FoEDetails = context_.slavelist[cnt].FoEdetails.get();
-                        slave.EoEDetails = context_.slavelist[cnt].EoEdetails.get();
-                        slave.SoEDetails = context_.slavelist[cnt].SoEdetails.get();
-                        slave.EbusCurrent = context_.slavelist[cnt].Ebuscurrent.get();
-                        slave.BlockLRW = context_.slavelist[cnt].blockLRW.get();
-                        if (((context_.slavelist[cnt].mbx_proto.get() & SoemEtherCATMain.ECT_MBXPROT_COE) > 0)
-                                && printSDO) {
-                            si_sdo(context_, cnt, slave.newSDO());
-                        }
-                        if (printMAP) {
-                            if ((context_.slavelist[cnt].mbx_proto.get() & SoemEtherCATMain.ECT_MBXPROT_COE) > 0) {
-                                si_map_sdo(context_, pIOmap_, cnt, slave);
-                            } else {
-                                si_map_sii(context_, pIOmap_, cnt, slave);
-                            }
+                            si_map_sii(context_, pIOmap_, cnt, slave);
                         }
                     }
                 }
@@ -376,12 +367,31 @@ public class SoemSlaveInfo {
         return null;
     }
 
+    private String drainEcatErrors(SoemEtherCATMain.ecx_contextt context) {
+        if ((context == null) || (context.ecaterror.get() <= 0)) {
+            return null;
+        }
+        StringBuilder errors = new StringBuilder();
+        int count = 0;
+        while ((context.ecaterror.get() > 0) && (count++ < SoemEtherCATMain.EC_MAXELIST)) {
+            String msg = soem_.ecx_elist2string(context);
+            if ((msg == null) || msg.isEmpty()) {
+                break;
+            }
+            if (errors.length() > 0) {
+                errors.append('\n');
+            }
+            errors.append(msg);
+        }
+        return (errors.length() > 0) ? errors.toString() : null;
+    }
+
     static String formatSdoValue(SoemEtherCATType.ec_datatype edtype, Pointer pUsdo, String visibleString, int length) {
         if (edtype == null) {
             return "Unknown type";
         }
         return switch (edtype) {
-            case ECT_BOOLEAN -> (pUsdo.getByte(0) == SoemOsal.TRUE) ? "TRUE" : "FALSE";
+            case ECT_BOOLEAN -> (pUsdo.getByte(0) != 0) ? "TRUE" : "FALSE";
             case ECT_INTEGER8 -> String.format("0x%02X / %d", pUsdo.getByte(0), pUsdo.getByte(0));
             case ECT_INTEGER16 -> String.format("0x%04X / %d", pUsdo.getShort(0), pUsdo.getShort(0));
             case ECT_INTEGER24 -> {
@@ -439,9 +449,14 @@ public class SoemSlaveInfo {
         l.useMemory(pL);
         l.set(Struct.size(usdo));
 
-        soem_.ecx_SDOread(context, index, idx, subidx, SoemOsal.FALSE, pL, pUsdo, SoemEtherCATType.EC_TIMEOUTRXM);
+        int wkc = soem_.ecx_SDOread(context, index, idx, subidx, SoemOsal.FALSE, pL, pUsdo,
+                SoemEtherCATType.EC_TIMEOUTRXM);
         if (context.ecaterror.get() > 0) {
-            return soem_.ecx_elist2string(context);
+            String err = drainEcatErrors(context);
+            return (err != null) ? err : "";
+        }
+        if (wkc <= 0) {
+            return "";
         }
         try {
             SoemEtherCATType.ec_datatype edtype = (SoemEtherCATType.ec_datatype) EC_DATATYPE_MAPPER.valueOf(dtype);
@@ -494,31 +509,37 @@ public class SoemSlaveInfo {
         /* positive result from slave ? */
         if ((wkc > 0) && (rdat.get() > 0)) {
             /* number of available sub indexes */
-            nidx = rdat.get();
+            nidx = Math.min(rdat.get(), 254);
             bsize = 0;
             /* read all PDO's */
             for (idxloop = 1; idxloop <= nidx; idxloop++) {
                 rdl.set(Struct.size(rdat));
                 rdat.set(0);
                 /* read PDO assign */
-                soem_.ecx_SDOread(context, index, PDOassign, idxloop, SoemOsal.FALSE, pRdl, pRdat,
+                wkc = soem_.ecx_SDOread(context, index, PDOassign, idxloop, SoemOsal.FALSE, pRdl, pRdat,
                         SoemEtherCATType.EC_TIMEOUTRXM);
                 /* result is index of PDO */
                 idx = rdat.get();
-                if (idx > 0) {
+                if ((wkc > 0) && (idx > 0)) {
                     rdl.set(Struct.size(subcnt));
                     subcnt.set(0);
                     /* read number of subindexes of PDO */
-                    soem_.ecx_SDOread(context, index, idx, 0x00, SoemOsal.FALSE, pRdl, pSubcnt,
+                    wkc = soem_.ecx_SDOread(context, index, idx, 0x00, SoemOsal.FALSE, pRdl, pSubcnt,
                             SoemEtherCATType.EC_TIMEOUTRXM);
                     subidx = subcnt.get();
+                    if ((wkc <= 0) || (subidx <= 0)) {
+                        continue;
+                    }
                     /* for each subindex */
                     for (subidxloop = 1; subidxloop <= subidx; subidxloop++) {
                         rdl.set(Struct.size(rdat2));
                         rdat2.set(0);
                         /* read SDO that is mapped in PDO */
-                        soem_.ecx_SDOread(context, index, idx, subidxloop, SoemOsal.FALSE, pRdl, pRdat2,
+                        wkc = soem_.ecx_SDOread(context, index, idx, subidxloop, SoemOsal.FALSE, pRdl, pRdat2,
                                 SoemEtherCATType.EC_TIMEOUTRXM);
+                        if (wkc <= 0) {
+                            continue;
+                        }
                         /* extract bitlength of SDO */
                         bitlen = (rdat2.get() & 0xff);
                         bsize += bitlen;
@@ -594,8 +615,8 @@ public class SoemSlaveInfo {
             /*
              * limit to maximum number of SM defined, if true the slave can't be configured
              */
-            if (nSM.get() > SoemEtherCATMain.EC_MAXSM) {
-                nSM.set(SoemEtherCATMain.EC_MAXSM);
+            if (nSM.get() > (SoemEtherCATMain.EC_MAXSM - 1)) {
+                nSM.set(SoemEtherCATMain.EC_MAXSM - 1);
             }
             /* iterate for every SM type defined */
             for (iSM = 2; iSM <= nSM.get(); iSM++) {
@@ -809,10 +830,11 @@ public class SoemSlaveInfo {
             int odEntries = Math.clamp(ODlist.Entries.get(), 0, SoemEtherCATCoE.EC_MAXODLIST);
             sdo.ODlistEntries = odEntries;
             for (i = 0; i < odEntries; i++) {
+                pOElist.setMemory(0, Struct.size(OElist), (byte) 0);
                 od = sdo.newOD();
                 soem_.ecx_readODdescription(context, i, ODlist);
                 if (context.ecaterror.get() > 0) {
-                    od.EcatError = soem_.ecx_elist2string(context);
+                    od.EcatError = drainEcatErrors(context);
                 }
                 od.Index = ODlist.Index[i].get();
                 od.DataType = ODlist.DataType[i].get();
@@ -821,7 +843,7 @@ public class SoemSlaveInfo {
                 od.Name = ODlist.Name[i].toString();
                 soem_.ecx_readOE(context, i, ODlist, OElist);
                 if (context.ecaterror.get() > 0) {
-                    od.EcatError = soem_.ecx_elist2string(context);
+                    od.EcatError = drainEcatErrors(context);
                 }
                 if (od.ObjectCode != SoemNames.ec_objecttype.OTYPE_VAR.intValue()) {
                     l.set(Struct.size(maxSub));
@@ -851,7 +873,7 @@ public class SoemSlaveInfo {
             }
         } else {
             if (context.ecaterror.get() > 0) {
-                sdo.EcatError = soem_.ecx_elist2string(context);
+                sdo.EcatError = drainEcatErrors(context);
             }
         }
     }

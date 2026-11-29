@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javafx.application.Platform;
 import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TreeItem;
@@ -204,6 +205,9 @@ class LadderFileActions {
         }
 
         alert = new Alert(Alert.AlertType.CONFIRMATION);
+        if (ladders_.getStage() != null) {
+            alert.initOwner(ladders_.getStage());
+        }
         if ((icons != null) && !icons.isEmpty()) {
             ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
         }
@@ -211,10 +215,12 @@ class LadderFileActions {
         alert.getDialogPane().setHeaderText(null);
         alert.getDialogPane().setContentText(I18n.get("ladder.dialog.runScripts",
                 count, (file != null) ? file.getFileName().toString() : ""));
-        alert.getButtonTypes().setAll(ButtonType.YES, ButtonType.NO);
+        ButtonType yesButton = new ButtonType(I18n.get("dialog.button.yes"), ButtonBar.ButtonData.YES);
+        ButtonType noButton = new ButtonType(I18n.get("dialog.button.no"), ButtonBar.ButtonData.NO);
+        alert.getButtonTypes().setAll(yesButton, noButton);
         result = alert.showAndWait();
         // a closed dialog never runs the scripts of a file
-        return result.orElse(ButtonType.NO) == ButtonType.YES;
+        return result.orElse(noButton) == yesButton;
     }
 
     /**
@@ -386,7 +392,7 @@ class LadderFileActions {
         ladderCommand.backupComments(ladderJson, ioMap, commentMap);
 
         // historys
-        ladderJson.setHistoryManager(ladderCommand.getHistoryManager(), -1);
+        ladderJson.setHistoryManager(ladderCommand.getHistoryManager(), ladderCommand.getHistoryGeneration());
 
         return ladderJson;
     }
@@ -416,16 +422,30 @@ class LadderFileActions {
 
         if (ladders_.isChanged()) {
             alert = new Alert(Alert.AlertType.CONFIRMATION);
+            if (ladders_.getStage() != null) {
+                alert.initOwner(ladders_.getStage());
+            }
             if ((icons != null) && !icons.isEmpty()) {
                 ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
             }
             alert.setTitle(I18n.get("ladder.dialog.ladder.title"));
             alert.getDialogPane().setHeaderText(null);
             alert.getDialogPane().setContentText(I18n.get("ladder.dialog.saveChanges"));
-            alert.getButtonTypes().setAll(ButtonType.YES, ButtonType.NO, ButtonType.CANCEL);
+            ButtonType yesButton = new ButtonType(I18n.get("dialog.button.yes"), ButtonBar.ButtonData.YES);
+            ButtonType noButton = new ButtonType(I18n.get("dialog.button.no"), ButtonBar.ButtonData.NO);
+            ButtonType cancelButton = new ButtonType(I18n.get("dialog.button.cancel"),
+                    ButtonBar.ButtonData.CANCEL_CLOSE);
+            alert.getButtonTypes().setAll(yesButton, noButton, cancelButton);
             result = alert.showAndWait();
             // the dialog can be closed without an answer : it is a cancel, not an error
-            response = result.orElse(ButtonType.CANCEL);
+            ButtonType chosen = result.orElse(cancelButton);
+            if (chosen == yesButton) {
+                response = ButtonType.YES;
+            } else if (chosen == noButton) {
+                response = ButtonType.NO;
+            } else {
+                response = ButtonType.CANCEL;
+            }
         }
         return response;
     }

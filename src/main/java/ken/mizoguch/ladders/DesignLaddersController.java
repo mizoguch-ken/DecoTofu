@@ -10,10 +10,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -24,6 +26,7 @@ import java.util.Properties;
 import java.util.ResourceBundle;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -56,6 +59,7 @@ import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableColumn;
+import javafx.scene.control.TreeTableRow;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.control.cell.TextFieldTreeTableCell;
 import javafx.scene.image.Image;
@@ -516,11 +520,11 @@ public class DesignLaddersController implements Initializable {
     private CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap_;
 
     /**
-     * viewRefresh_ and isShown_ are answered to the cycle of the ladder : the cycle task
-     * reads them while the javafx application thread changes them with the events of the
-     * window, so they have to be volatile
+     * isShown_ is read by the ladder cycle thread while the JavaFX application
+     * thread updates it on window show/hide, so it must be volatile.
      */
-    private volatile boolean viewRefresh_, isShown_;
+    private volatile boolean isShown_;
+    private final AtomicBoolean refreshPending_ = new AtomicBoolean(false);
     private boolean isShowing_;
     private Tab commandInputTab_;
     private LadderPane commandInputPane_;
@@ -887,19 +891,27 @@ public class DesignLaddersController implements Initializable {
         }
         LadderPane pane = commandInputPane_;
         Tab tab = commandInputTab_;
-        if (pane.applyBlockInput(text, commandInputGrid_, commandInputGridPane_, commandInputScrollPane_)) {
-            ladders_.setChanged(true);
-            if (tab != null) {
-                tab.setText(pane.getLadder().getName() + " *");
-            }
-            ladders_.setTitle();
-            closeCommandInput(true);
-        } else {
-            lblCommandInputHint.setText(I18n.get("ladder.input.invalidSyntax", LadderCommandCatalog.hintForInput(text)));
-            lblCommandInputHint.setStyle("-fx-font-size: 11px; -fx-text-fill: #c62828;");
-            txtCommandInput.requestFocus();
-            txtCommandInput.deselect();
-            txtCommandInput.positionCaret(txtCommandInput.getText().length());
+        LadderPane.InputResult result = pane.applyBlockInputResult(text, commandInputGrid_,
+                commandInputGridPane_, commandInputScrollPane_);
+        switch (result) {
+            case APPLIED:
+                ladders_.setChanged(true);
+                if (tab != null) {
+                    tab.setText(pane.getLadder().getName() + " *");
+                }
+                ladders_.setTitle();
+                closeCommandInput(true);
+                break;
+            case NO_CHANGE:
+                closeCommandInput(true);
+                break;
+            case INVALID_SYNTAX:
+                lblCommandInputHint.setText(I18n.get("ladder.input.invalidSyntax", LadderCommandCatalog.hintForInput(text)));
+                lblCommandInputHint.setStyle("-fx-font-size: 11px; -fx-text-fill: #c62828;");
+                txtCommandInput.requestFocus();
+                txtCommandInput.deselect();
+                txtCommandInput.positionCaret(txtCommandInput.getText().length());
+                break;
         }
     }
 
@@ -941,7 +953,7 @@ public class DesignLaddersController implements Initializable {
         }
     }
 
-    private void setIoPanelVisible(boolean visible) {
+    void setIoPanelVisible(boolean visible) {
         boolean currentlyVisible = splitIoLadder.getItems().contains(splitIoIo);
         if (visible && !currentlyVisible) {
             splitIoLadder.getItems().add(0, splitIoIo);
@@ -1028,7 +1040,7 @@ public class DesignLaddersController implements Initializable {
             }
             if (matched) {
                 tableIo.getItems().add(new LadderTableIo(pane.getLadder().getName(), address,
-                        grid.getBlock().toString(), grid.getColumnIndex(), grid.getRowIndex()));
+                        LadderPane.formatBlockLabel(grid.getBlock()), grid.getColumnIndex(), grid.getRowIndex()));
             }
         }
     }
@@ -1082,7 +1094,7 @@ public class DesignLaddersController implements Initializable {
                     String addr = grid.getAddress();
                     String displayAddress = ((addr != null) && !addr.isEmpty()) ? addr : grid.getComment();
                     tableIo.getItems().add(new LadderTableIo(pane.getLadder().getName(), displayAddress,
-                            grid.getBlock().toString(), grid.getColumnIndex(), grid.getRowIndex()));
+                            LadderPane.formatBlockLabel(grid.getBlock()), grid.getColumnIndex(), grid.getRowIndex()));
                 }
             }
         }
@@ -1212,9 +1224,11 @@ public class DesignLaddersController implements Initializable {
             menuFileRecentClear.setDisable(!hasRecent);
         });
         menuFileNew.setOnAction((ActionEvent event) -> {
+            closeCommandInput(false);
             ladders_.fileNew();
         });
         menuFileOpen.setOnAction((ActionEvent event) -> {
+            closeCommandInput(false);
             if (ladders_.fileOpen(null)) {
                 addRecentFile(ladders_.getFilePath().toString());
             }
@@ -1253,10 +1267,14 @@ public class DesignLaddersController implements Initializable {
                             stage.getIcons().addAll(icons_);
                         }
                         ladderDifferenceController.startUp(stage, ladders_);
-                        ladderDifferenceController.diffarence(originalJson, file,
-                                ladders_.ladderJsonSave(tabLadder), ladders_.getFilePath());
-                        stage.setTitle(I18n.get("ladder.diff.title"));
-                        stage.showAndWait();
+                        try {
+                            ladderDifferenceController.diffarence(originalJson, file,
+                                    ladders_.ladderJsonSave(tabLadder), ladders_.getFilePath());
+                            stage.setTitle(I18n.get("ladder.diff.title"));
+                            stage.showAndWait();
+                        } finally {
+                            ladderDifferenceController.cleanUp();
+                        }
                     }
                 }
             } catch (IOException ex) {
@@ -1265,6 +1283,7 @@ public class DesignLaddersController implements Initializable {
         });
         for (MenuItem recentFileMenu : recentFileMenus_) {
             recentFileMenu.setOnAction((ActionEvent event) -> {
+                closeCommandInput(false);
                 String pathText = recentFileMenu.getText();
                 if ((pathText != null) && !pathText.isEmpty()) {
                     try {
@@ -1357,11 +1376,13 @@ public class DesignLaddersController implements Initializable {
             menuEditFindAddress.setDisable(false);
         });
         menuEditUndo.setOnAction((ActionEvent event) -> {
+            closeCommandInput(false);
             Tab tab = selectedTab();
             LadderPane pane = selectedLadderPane();
             ladders_.undo(tab, pane);
         });
         menuEditRedo.setOnAction((ActionEvent event) -> {
+            closeCommandInput(false);
             Tab tab = selectedTab();
             LadderPane pane = selectedLadderPane();
             ladders_.redo(tab, pane);
@@ -1388,7 +1409,15 @@ public class DesignLaddersController implements Initializable {
             }
         });
         menuEditInvertBlock.setOnAction((ActionEvent event) -> {
-            dispatchPaneKey(KeyCode.SLASH, false, false, false);
+            Tab tab = selectedTab();
+            LadderPane pane = selectedLadderPane();
+            if ((pane != null) && pane.invertSelectedBlock()) {
+                ladders_.setChanged(true);
+                if (tab != null) {
+                    tab.setText(pane.getLadder().getName() + " *");
+                }
+                ladders_.setTitle();
+            }
         });
         menuEditCycleEdge.setOnAction((ActionEvent event) -> {
             dispatchPaneKey(KeyCode.SLASH, false, true, false);
@@ -1452,6 +1481,7 @@ public class DesignLaddersController implements Initializable {
             ladders_.ladderNewTab();
         });
         menuTabClose.setOnAction((ActionEvent event) -> {
+            closeCommandInput(false);
             if (!ladders_.isCycling() && (selectedTab() != null)) {
                 ladders_.ladderRemoveTab(tabLadder.getSelectionModel().getSelectedIndex());
             }
@@ -1550,11 +1580,9 @@ public class DesignLaddersController implements Initializable {
             if ((ladders_.getLadders() == null) && !ladders_.connectLadder()) {
                 return;
             }
-            viewRefresh_ = true;
             ladders_.runStartLadder();
         });
         menuToolsStop.setOnAction((ActionEvent event) -> {
-            viewRefresh_ = false;
             ladders_.stopLadder();
         });
         menuToolsToggleValue.setOnAction((ActionEvent event) -> {
@@ -1578,7 +1606,7 @@ public class DesignLaddersController implements Initializable {
                         event.consume();
                     }
                 }
-            } else if (!event.isShiftDown() && !event.isShortcutDown() && !event.isAltDown()) {
+            } else if (!event.isShortcutDown() && !event.isAltDown()) {
                 if (event.getCode() == KeyCode.DELETE) {
                     event.consume();
                 }
@@ -1591,110 +1619,147 @@ public class DesignLaddersController implements Initializable {
             return param.getValue().getValue().addressProperty();
         });
         treeTableIoAddress.setOnEditCommit((event) -> {
-            if ((event.getOldValue() != null) && (event.getNewValue() != null)) {
-                if (!event.getOldValue().equals(event.getNewValue())) {
-                    TreeItem<LadderTreeTableIo> parent = event.getRowValue().getParent();
+            if ((event.getOldValue() != null) && (event.getNewValue() != null)
+                    && !event.getOldValue().equals(event.getNewValue())) {
+                TreeItem<LadderTreeTableIo> parent = event.getRowValue().getParent();
 
-                    if (parent == event.getTreeTableView().getRoot()) {
-                        // tab name
-                        int idx;
-                        ObservableList<TreeItem<LadderTreeTableIo>> ovTreeTable = event.getTreeTableView().getRoot()
-                                .getChildren();
-                        for (idx = 0; idx < ovTreeTable.size(); idx++) {
-                            if (ovTreeTable.get(idx) == event.getRowValue()) {
-                                break;
-                            }
+                if (parent == event.getTreeTableView().getRoot()) {
+                    // tab name
+                    int idx;
+                    ObservableList<TreeItem<LadderTreeTableIo>> ovTreeTable = event.getTreeTableView().getRoot()
+                            .getChildren();
+                    for (idx = 0; idx < ovTreeTable.size(); idx++) {
+                        if (ovTreeTable.get(idx) == event.getRowValue()) {
+                            break;
                         }
-                        if ((LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX < idx) && (idx < ovTreeTable.size())) {
-                            ladders_.ladderChangeTabName(idx, event.getNewValue());
+                    }
+                    if ((LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX < idx) && (idx < ovTreeTable.size())
+                            && ladders_.ladderChangeTabName(idx, event.getNewValue())) {
+                        return;
+                    }
+                } else {
+                    // address
+                    int idx;
+                    ObservableList<TreeItem<LadderTreeTableIo>> ovTreeTable = event.getTreeTableView().getRoot()
+                            .getChildren();
+                    for (idx = 0; idx < ovTreeTable.size(); idx++) {
+                        if (ovTreeTable.get(idx) == parent) {
+                            break;
                         }
-                    } else {
-                        // address
-                        int idx;
-                        ObservableList<TreeItem<LadderTreeTableIo>> ovTreeTable = event.getTreeTableView().getRoot()
-                                .getChildren();
-                        for (idx = 0; idx < ovTreeTable.size(); idx++) {
-                            if (ovTreeTable.get(idx) == parent) {
-                                break;
-                            }
+                    }
+                    if (idx < ovTreeTable.size()) {
+                        int oldIdx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+                        if (event.getOldValue().startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
+                            oldIdx = idx;
                         }
-                        if (idx < ovTreeTable.size()) {
-                            int oldIdx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-                            if (event.getOldValue().startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                oldIdx = idx;
-                            }
 
-                            int newIdx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-                            if (event.getNewValue().startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                newIdx = idx;
-                            }
-
-                            ladders_.changeAddress(oldIdx, event.getOldValue(), newIdx, event.getNewValue());
+                        int newIdx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+                        if (event.getNewValue().startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
+                            newIdx = idx;
                         }
+
+                        ladders_.changeAddress(oldIdx, event.getOldValue(), newIdx, event.getNewValue());
                     }
                 }
             }
+            treeTableIo.refresh();
         });
-        treeTableIoComment.setCellFactory((param) -> {
-            return new TextFieldTreeTableCell<>(new LadderCommentStringConverter());
+        treeTableIoComment.setCellFactory((param) -> new TextFieldTreeTableCell<>(new LadderCommentStringConverter()) {
+            @Override
+            public void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || (item == null)) {
+                    ((LadderCommentStringConverter) getConverter()).toString("");
+                    setText(null);
+                }
+            }
         });
         treeTableIoComment.setCellValueFactory((param) -> {
             return param.getValue().getValue().commentProperty();
         });
         treeTableIoComment.setOnEditCommit((event) -> {
-            if ((event.getOldValue() != null) && (event.getNewValue() != null)) {
-                if (!event.getOldValue().equals(event.getNewValue())) {
-                    TreeItem<LadderTreeTableIo> parent = event.getRowValue().getParent();
+            if ((event.getOldValue() != null) && (event.getNewValue() != null)
+                    && !event.getOldValue().equals(event.getNewValue())) {
+                TreeItem<LadderTreeTableIo> parent = event.getRowValue().getParent();
 
-                    if (parent != event.getTreeTableView().getRoot()) {
-                        // comment
-                        int idx;
-                        ObservableList<TreeItem<LadderTreeTableIo>> ovTreeTable = event.getTreeTableView().getRoot()
-                                .getChildren();
-                        for (idx = 0; idx < ovTreeTable.size(); idx++) {
-                            if (ovTreeTable.get(idx) == parent) {
-                                break;
-                            }
+                if ((parent != null) && (parent != event.getTreeTableView().getRoot())) {
+                    // comment
+                    int idx;
+                    ObservableList<TreeItem<LadderTreeTableIo>> ovTreeTable = event.getTreeTableView().getRoot()
+                            .getChildren();
+                    for (idx = 0; idx < ovTreeTable.size(); idx++) {
+                        if (ovTreeTable.get(idx) == parent) {
+                            break;
                         }
-                        if (idx < ovTreeTable.size()) {
-                            ladders_.changeComment(idx, event.getRowValue().getValue().getAddress(),
-                                    event.getNewValue());
-                        }
+                    }
+                    if ((idx < ovTreeTable.size()) && ladders_.changeComment(idx,
+                            event.getRowValue().getValue().getAddress(), event.getNewValue())) {
+                        return;
                     }
                 }
             }
+            treeTableIo.refresh();
         });
-        treeTableIoValue.setCellFactory((param) -> {
-            return new TextFieldTreeTableCell<>(new LadderValueStringConverter());
+        treeTableIoValue.setCellFactory((param) -> new TextFieldTreeTableCell<>(new LadderValueStringConverter()) {
+            @Override
+            public void updateItem(Double item, boolean empty) {
+                LadderValueStringConverter conv = (LadderValueStringConverter) getConverter();
+                TreeTableRow<LadderTreeTableIo> row = getTableRow();
+                LadderTreeTableIo rowIo = (row != null) ? row.getItem() : null;
+                conv.setRadix((rowIo != null) ? rowIo.getDisplayRadix() : LadderNumber.RADIX_DECIMAL);
+                super.updateItem(item, empty);
+                if (empty || (item == null)) {
+                    setText(null);
+                }
+            }
+
+            @Override
+            public void commitEdit(Double newValue) {
+                LadderValueStringConverter conv = (LadderValueStringConverter) getConverter();
+                TreeTableRow<LadderTreeTableIo> row = getTableRow();
+                LadderTreeTableIo rowIo = (row != null) ? row.getItem() : null;
+                if (rowIo != null) {
+                    rowIo.setDisplayRadix(conv.getRadix());
+                }
+                super.commitEdit(newValue);
+            }
         });
         treeTableIoValue.setCellValueFactory((param) -> {
             return param.getValue().getValue().valueProperty().asObject();
         });
         treeTableIoValue.setOnEditCommit((event) -> {
             if ((event.getOldValue() != null) && (event.getNewValue() != null)) {
-                if (!event.getOldValue().equals(event.getNewValue())) {
-                    TreeItem<LadderTreeTableIo> parent = event.getRowValue().getParent();
+                TreeItem<LadderTreeTableIo> parent = event.getRowValue().getParent();
 
-                    if ((parent != null) && (parent != event.getTreeTableView().getRoot())) {
-                        ObservableList<TreeItem<LadderTreeTableIo>> ovTreeTable = event.getTreeTableView().getRoot()
-                                .getChildren();
-                        int idx;
-                        for (idx = 0; idx < ovTreeTable.size(); idx++) {
-                            if (ovTreeTable.get(idx) == parent) {
-                                break;
-                            }
+                if ((parent != null) && (parent != event.getTreeTableView().getRoot())) {
+                    ObservableList<TreeItem<LadderTreeTableIo>> ovTreeTable = event.getTreeTableView().getRoot()
+                            .getChildren();
+                    int idx;
+                    for (idx = 0; idx < ovTreeTable.size(); idx++) {
+                        if (ovTreeTable.get(idx) == parent) {
+                            break;
                         }
-                        if (idx < ovTreeTable.size()) {
-                            String ioAddress = event.getRowValue().getValue().getAddress();
-                            if ((ioAddress != null) && !ioAddress.isEmpty()) {
+                    }
+                    if (idx < ovTreeTable.size()) {
+                        String ioAddress = event.getRowValue().getValue().getAddress();
+                        if ((ioAddress != null) && !ioAddress.isEmpty()) {
+                            if (!event.getOldValue().equals(event.getNewValue())) {
                                 int targetIdx = ioAddress.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
                                         ? idx
                                         : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
                                 ladders_.setValue(targetIdx, ioAddress, event.getNewValue());
                             }
+                            treeTableIo.refresh();
+                            return;
                         }
                     }
                 }
+            }
+            treeTableIo.refresh();
+        });
+        tableIo.setOnKeyPressed((KeyEvent event) -> {
+            if (!event.isShortcutDown() && !event.isAltDown() && (event.getCode() == KeyCode.DELETE)) {
+                event.consume();
             }
         });
         tableIo.setOnKeyReleased((KeyEvent event) -> {
@@ -1703,10 +1768,10 @@ public class DesignLaddersController implements Initializable {
             LadderGridPane gridPane;
             LadderTableIo tblIo;
 
-            event.consume();
             switch (event.getCode()) {
                 case UP:
                 case DOWN:
+                    event.consume();
                     tblIo = tableIo.getSelectionModel().getSelectedItem();
                     if (tblIo != null) {
                         for (int index = 0, size = tabLadder.getTabs().size(); index < size; index++) {
@@ -2059,11 +2124,21 @@ public class DesignLaddersController implements Initializable {
      * @param minCycleTime
      */
     public void setMinCycleTime(long minCycleTime) {
-        lastMinCycleTime_ = minCycleTime;
-        hasMinCycleTime_ = true;
-        Platform.runLater(() -> {
-            lblMinCycleTime.setText(I18n.get("ladder.status.minCycleTimeValue", minCycleTime));
-        });
+        Runnable apply = () -> {
+            lastMinCycleTime_ = minCycleTime;
+            hasMinCycleTime_ = true;
+            if (lblMinCycleTime != null) {
+                lblMinCycleTime.setText(I18n.get("ladder.status.minCycleTimeValue", minCycleTime));
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            apply.run();
+        } else {
+            try {
+                Platform.runLater(apply);
+            } catch (IllegalStateException ignored) {
+            }
+        }
     }
 
     /**
@@ -2071,11 +2146,49 @@ public class DesignLaddersController implements Initializable {
      * @param maxCycleTime
      */
     public void setMaxCycleTime(long maxCycleTime) {
-        lastMaxCycleTime_ = maxCycleTime;
-        hasMaxCycleTime_ = true;
-        Platform.runLater(() -> {
-            lblMaxCycleTime.setText(I18n.get("ladder.status.maxCycleTimeValue", maxCycleTime));
-        });
+        Runnable apply = () -> {
+            lastMaxCycleTime_ = maxCycleTime;
+            hasMaxCycleTime_ = true;
+            if (lblMaxCycleTime != null) {
+                lblMaxCycleTime.setText(I18n.get("ladder.status.maxCycleTimeValue", maxCycleTime));
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            apply.run();
+        } else {
+            try {
+                Platform.runLater(apply);
+            } catch (IllegalStateException ignored) {
+            }
+        }
+    }
+
+    void resetCycleTimeDisplay() {
+        Runnable reset = () -> {
+            hasCycleTime_ = false;
+            hasMinCycleTime_ = false;
+            hasMaxCycleTime_ = false;
+            lastCycleTimeAvg_ = 0L;
+            lastMinCycleTime_ = 0L;
+            lastMaxCycleTime_ = 0L;
+            if (lblCycleTime != null) {
+                lblCycleTime.setText(I18n.get("ladder.status.cycleTime"));
+            }
+            if (lblMinCycleTime != null) {
+                lblMinCycleTime.setText(I18n.get("ladder.status.minCycleTime"));
+            }
+            if (lblMaxCycleTime != null) {
+                lblMaxCycleTime.setText(I18n.get("ladder.status.maxCycleTime"));
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            reset.run();
+        } else {
+            try {
+                Platform.runLater(reset);
+            } catch (IllegalStateException ignored) {
+            }
+        }
     }
 
     /**
@@ -2084,64 +2197,67 @@ public class DesignLaddersController implements Initializable {
      * @param cumulativeCycleTimeCount
      */
     public void refreshLadder(long cumulativeCycleTime, long cumulativeCycleTimeCount) {
-        if (isShown_ && viewRefresh_) {
-            viewRefresh_ = false;
-            Platform.runLater(() -> {
-                try {
-                    // cycletime
-                    long avg = cumulativeCycleTime / Math.max(1, cumulativeCycleTimeCount);
-                    lastCycleTimeAvg_ = avg;
-                    hasCycleTime_ = true;
-                    lblCycleTime.setText(I18n.get("ladder.status.cycleTimeValue", avg));
+        if (isShown_ && refreshPending_.compareAndSet(false, true)) {
+            try {
+                Platform.runLater(() -> {
+                    try {
+                        // cycletime
+                        long avg = cumulativeCycleTime / Math.max(1, cumulativeCycleTimeCount);
+                        lastCycleTimeAvg_ = avg;
+                        hasCycleTime_ = true;
+                        lblCycleTime.setText(I18n.get("ladder.status.cycleTimeValue", avg));
 
-                    // io map
-                    ioMap_ = ladders_.getIoMap();
+                        // io map
+                        ioMap_ = ladders_.getIoMap();
 
-                    // ladder refresh : the variables of the refresh are local, because the
-                    // refresh of the next cycle can be queued before this one is done
-                    Tab selectedTab = tabLadder.getSelectionModel().getSelectedItem();
+                        // ladder refresh : the variables of the refresh are local, because the
+                        // refresh of the next cycle can be queued before this one is done
+                        Tab selectedTab = tabLadder.getSelectionModel().getSelectedItem();
 
-                    if (selectedTab != null) {
-                        ScrollPane selectedScrollPane = (ScrollPane) selectedTab.getContent();
+                        if (selectedTab != null) {
+                            ScrollPane selectedScrollPane = (ScrollPane) selectedTab.getContent();
 
-                        ((LadderPane) selectedScrollPane.getContent()).refreshView(ioMap_, selectedScrollPane);
-                    }
-
-                    // tree table refresh : the row of the tree answers the ladder of the io map
-                    ObservableList<TreeItem<LadderTreeTableIo>> ladderRows = treeTableIo.getRoot().getChildren();
-
-                    for (int ladderIndex = 0; ladderIndex < ladderRows.size(); ladderIndex++) {
-                        TreeItem<LadderTreeTableIo> ladderRow = ladderRows.get(ladderIndex);
-
-                        if (!ladderRow.isExpanded() || (ladderIndex >= ioMap_.size())) {
-                            continue;
+                            ((LadderPane) selectedScrollPane.getContent()).refreshView(ioMap_, selectedScrollPane);
                         }
-                        ConcurrentHashMap<String, LadderIo> ladderIoMap = ioMap_.get(ladderIndex);
 
-                        for (TreeItem<LadderTreeTableIo> ioRow : ladderRow.getChildren()) {
-                            LadderTreeTableIo tableIo = ioRow.getValue();
-                            LadderIo ladderIo;
+                        // tree table refresh : the row of the tree answers the ladder of the io map
+                        ObservableList<TreeItem<LadderTreeTableIo>> ladderRows = treeTableIo.getRoot().getChildren();
 
-                            if (tableIo == null) {
+                        for (int ladderIndex = 0; ladderIndex < ladderRows.size(); ladderIndex++) {
+                            TreeItem<LadderTreeTableIo> ladderRow = ladderRows.get(ladderIndex);
+
+                            if (!ladderRow.isExpanded() || (ladderIndex >= ioMap_.size())) {
                                 continue;
                             }
-                            ladderIo = ladderIoMap.get(tableIo.getAddress());
-                            if (ladderIo == null) {
-                                // the io of the row is not registered any more : the cycle does
-                                // not answer it, so the value of the row is left as it is
-                                continue;
-                            }
-                            double value = ladderIo.getValue();
+                            ConcurrentHashMap<String, LadderIo> ladderIoMap = ioMap_.get(ladderIndex);
 
-                            if (value != tableIo.getValue()) {
-                                tableIo.setValue(value);
+                            for (TreeItem<LadderTreeTableIo> ioRow : ladderRow.getChildren()) {
+                                LadderTreeTableIo tableIo = ioRow.getValue();
+                                LadderIo ladderIo;
+
+                                if (tableIo == null) {
+                                    continue;
+                                }
+                                ladderIo = ladderIoMap.get(tableIo.getAddress());
+                                if (ladderIo == null) {
+                                    // the io of the row is not registered any more : the cycle does
+                                    // not answer it, so the value of the row is left as it is
+                                    continue;
+                                }
+                                double value = ladderIo.getValue();
+
+                                if (value != tableIo.getValue()) {
+                                    tableIo.setValue(value);
+                                }
                             }
                         }
+                    } finally {
+                        refreshPending_.set(false);
                     }
-                } finally {
-                    viewRefresh_ = true;
-                }
-            });
+                });
+            } catch (IllegalStateException ex) {
+                refreshPending_.set(false);
+            }
         }
     }
 
@@ -2357,47 +2473,68 @@ public class DesignLaddersController implements Initializable {
     }
 
     private boolean saveProperties(Path propertyFile) {
+        if (propertyFile == null) {
+            return false;
+        }
+        Path target = propertyFile.toAbsolutePath().normalize();
+        Path parent = target.getParent();
+        if ((parent == null) || !Files.isDirectory(parent)) {
+            return false;
+        }
+        Path tmp = null;
         try {
-            if (!Files.exists(propertyFile)) {
-                Files.createFile(propertyFile);
+            if (Files.exists(target) && !Files.isWritable(target)) {
+                return false;
             }
-            if (Files.isWritable(propertyFile)) {
-                Properties properties = new Properties();
+            Properties properties = new Properties();
 
-                // stage
-                properties.setProperty("STAGE_MAXIMIZED", Boolean.toString(stageSettings_.isStageMaximized()));
-                properties.setProperty("STAGE_WIDTH", Double.toString(stageSettings_.getStageWidth()));
-                properties.setProperty("STAGE_HEIGHT", Double.toString(stageSettings_.getStageHeight()));
-                properties.setProperty("PANE_ROOT_WIDTH", Double.toString(stageSettings_.getRootWidth()));
-                properties.setProperty("PANE_ROOT_HEIGHT", Double.toString(stageSettings_.getRootHeight()));
-                properties.setProperty("SPLIT_DIVIDER_IO_LADDER",
-                        Double.toString(stageSettings_.getIoLadderDividerPositions()));
-                properties.setProperty("SPLIT_DIVIDER_IO_IO",
-                        Double.toString(stageSettings_.getIoIoDividerPositions()));
-                properties.setProperty("WORK_FILE_PATH", ladders_.getWorkFilePath());
+            // stage
+            properties.setProperty("STAGE_MAXIMIZED", Boolean.toString(stageSettings_.isStageMaximized()));
+            properties.setProperty("STAGE_WIDTH", Double.toString(stageSettings_.getStageWidth()));
+            properties.setProperty("STAGE_HEIGHT", Double.toString(stageSettings_.getStageHeight()));
+            properties.setProperty("PANE_ROOT_WIDTH", Double.toString(stageSettings_.getRootWidth()));
+            properties.setProperty("PANE_ROOT_HEIGHT", Double.toString(stageSettings_.getRootHeight()));
+            properties.setProperty("SPLIT_DIVIDER_IO_LADDER",
+                    Double.toString(stageSettings_.getIoLadderDividerPositions()));
+            properties.setProperty("SPLIT_DIVIDER_IO_IO",
+                    Double.toString(stageSettings_.getIoIoDividerPositions()));
+            properties.setProperty("WORK_FILE_PATH", ladders_.getWorkFilePath());
 
-                // history generation
-                properties.setProperty("HISTORY_GENERATION", Integer.toString(ladders_.getHistoryGeneration()));
+            // history generation
+            properties.setProperty("HISTORY_GENERATION", Integer.toString(ladders_.getHistoryGeneration()));
 
-                // ideal cycletime
-                properties.setProperty("IDEAL_CYCLE_TIME", Long.toString(ladders_.getIdealCycleTime()));
+            // ideal cycletime
+            properties.setProperty("IDEAL_CYCLE_TIME", Long.toString(ladders_.getIdealCycleTime()));
 
-                // ladder scripts
-                properties.setProperty("LADDER_SCRIPT_ENABLE", Boolean.toString(ladders_.isScriptEnable()));
+            // ladder scripts
+            properties.setProperty("LADDER_SCRIPT_ENABLE", Boolean.toString(ladders_.isScriptEnable()));
 
-                // menu
-                for (int i = 0; i < recentFileMenus_.size(); i++) {
-                    String text = recentFileMenus_.get(i).getText();
-                    properties.setProperty("MENU_RECENT_FILE_" + (i + 1), (text != null) ? text : "");
-                }
-
-                try (OutputStream outputStream = Files.newOutputStream(propertyFile)) {
-                    properties.storeToXML(outputStream, "Ladders");
-                }
-                return true;
+            // menu
+            for (int i = 0; i < recentFileMenus_.size(); i++) {
+                String text = recentFileMenus_.get(i).getText();
+                properties.setProperty("MENU_RECENT_FILE_" + (i + 1), (text != null) ? text : "");
             }
+
+            tmp = Files.createTempFile(parent, ".properties-", ".tmp");
+            try (OutputStream outputStream = Files.newOutputStream(tmp)) {
+                properties.storeToXML(outputStream, "Ladders");
+            }
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            tmp = null;
+            return true;
         } catch (IOException ex) {
             Console.writeStackTrace(DesignLaddersController.class.getName(), ex);
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                }
+            }
         }
         return false;
     }
@@ -2448,7 +2585,7 @@ public class DesignLaddersController implements Initializable {
     public boolean cleanUp() {
         // save check
         ButtonType response = ladders_.fileSavedCheck();
-        if ((response == ButtonType.YES) || ((ladders_.getFileName() != null) && (response == null))) {
+        if (response == ButtonType.YES) {
             if (ladders_.fileSave()) {
                 addRecentFile(ladders_.getFilePath().toString());
             } else {
@@ -2490,7 +2627,7 @@ public class DesignLaddersController implements Initializable {
 
         ioMap_ = null;
 
-        viewRefresh_ = true;
+        refreshPending_.set(false);
         isShowing_ = false;
         isShown_ = false;
         commandInputTab_ = null;

@@ -72,6 +72,20 @@ class ConsoleTest {
     }
 
     @Test
+    void writeStackTraceEmitsTimestampAndLoggerNameEvenWhenNameIsNotOnStack() throws Exception {
+        Path file = tempDir.resolve("trace-custom-name.log");
+        assertTrue(Console.setPrintStream(file));
+
+        Console.writeStackTrace("UnrelatedComponentLogger", new RuntimeException("boom"));
+
+        String content = Files.readString(file, StandardCharsets.UTF_8);
+        String firstLine = content.lines().findFirst().orElse("");
+        assertTrue(firstLine.matches("\\d{4}/\\d{2}/\\d{2} \\d{2}:\\d{2}:\\d{2} UnrelatedComponentLogger"),
+                "Unexpected header line: " + firstLine);
+        assertTrue(content.contains("java.lang.RuntimeException: boom"));
+    }
+
+    @Test
     void writeFallsBackToLoggerWhenStreamClosed() {
         assertDoesNotThrow(() -> {
             Console.write("ConsoleTest", "logged", true);

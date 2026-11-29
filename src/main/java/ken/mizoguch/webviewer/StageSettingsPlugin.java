@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import javafx.application.Platform;
 import javafx.concurrent.Worker;
 import javafx.scene.control.Alert;
 import javafx.scene.control.TextArea;
@@ -32,6 +33,180 @@ public class StageSettingsPlugin implements WebViewerPlugin {
     private static final String FUNCTION_NAME = "stage";
 
     private javafx.stage.Stage stage_;
+    private final JsApi jsApi_ = new JsApi();
+
+    /**
+     * Restricted JavaScript API facade bound to {@code window.stage}.
+     */
+    public final class JsApi {
+
+        private JsApi() {
+        }
+
+        public void showLicenses() {
+            StageSettingsPlugin.this.showLicenses();
+        }
+
+        public void showVersion() {
+            StageSettingsPlugin.this.showVersion();
+        }
+
+        public String getVersion() {
+            return StageSettingsPlugin.this.getVersion();
+        }
+
+        public String getLanguage() {
+            return StageSettingsPlugin.this.getLanguage();
+        }
+
+        public String getResolvedLanguage() {
+            return StageSettingsPlugin.this.getResolvedLanguage();
+        }
+
+        public boolean setLanguage(String language) {
+            return StageSettingsPlugin.this.setLanguage(language);
+        }
+
+        public Boolean isFullScreen() {
+            return StageSettingsPlugin.this.isFullScreen();
+        }
+
+        public void setFullScreen(boolean state) {
+            StageSettingsPlugin.this.setFullScreen(state);
+        }
+
+        public Boolean isIconified() {
+            return StageSettingsPlugin.this.isIconified();
+        }
+
+        public void setIconified(boolean state) {
+            StageSettingsPlugin.this.setIconified(state);
+        }
+
+        public Boolean isShowing() {
+            return StageSettingsPlugin.this.isShowing();
+        }
+
+        public void show() {
+            StageSettingsPlugin.this.show();
+        }
+
+        public void hide() {
+            StageSettingsPlugin.this.hide();
+        }
+
+        public Boolean isFocused() {
+            return StageSettingsPlugin.this.isFocused();
+        }
+
+        public void requestFocus() {
+            StageSettingsPlugin.this.requestFocus();
+        }
+
+        public String getTitle() {
+            return StageSettingsPlugin.this.getTitle();
+        }
+
+        public void setTitle(String title) {
+            StageSettingsPlugin.this.setTitle(title);
+        }
+
+        public Double getWidth() {
+            return StageSettingsPlugin.this.getWidth();
+        }
+
+        public void setWidth(double value) {
+            StageSettingsPlugin.this.setWidth(value);
+        }
+
+        public Double getMinWidth() {
+            return StageSettingsPlugin.this.getMinWidth();
+        }
+
+        public void setMinWidth(double value) {
+            StageSettingsPlugin.this.setMinWidth(value);
+        }
+
+        public Double getMaxWidth() {
+            return StageSettingsPlugin.this.getMaxWidth();
+        }
+
+        public void setMaxWidth(double value) {
+            StageSettingsPlugin.this.setMaxWidth(value);
+        }
+
+        public Double getHeight() {
+            return StageSettingsPlugin.this.getHeight();
+        }
+
+        public void setHeight(double value) {
+            StageSettingsPlugin.this.setHeight(value);
+        }
+
+        public Double getMinHeight() {
+            return StageSettingsPlugin.this.getMinHeight();
+        }
+
+        public void setMinHeight(double value) {
+            StageSettingsPlugin.this.setMinHeight(value);
+        }
+
+        public Double getMaxHeight() {
+            return StageSettingsPlugin.this.getMaxHeight();
+        }
+
+        public void setMaxHeight(double value) {
+            StageSettingsPlugin.this.setMaxHeight(value);
+        }
+
+        public Double getOpacity() {
+            return StageSettingsPlugin.this.getOpacity();
+        }
+
+        public void setOpacity(double value) {
+            StageSettingsPlugin.this.setOpacity(value);
+        }
+
+        public Boolean isAlwaysOnTop() {
+            return StageSettingsPlugin.this.isAlwaysOnTop();
+        }
+
+        public void setAlwaysOnTop(boolean state) {
+            StageSettingsPlugin.this.setAlwaysOnTop(state);
+        }
+
+        public Boolean isMaximized() {
+            return StageSettingsPlugin.this.isMaximized();
+        }
+
+        public void setMaximized(boolean state) {
+            StageSettingsPlugin.this.setMaximized(state);
+        }
+
+        public Double getX() {
+            return StageSettingsPlugin.this.getX();
+        }
+
+        public void setX(double value) {
+            StageSettingsPlugin.this.setX(value);
+        }
+
+        public Double getY() {
+            return StageSettingsPlugin.this.getY();
+        }
+
+        public void setY(double value) {
+            StageSettingsPlugin.this.setY(value);
+        }
+
+        public void toBack() {
+            StageSettingsPlugin.this.toBack();
+        }
+
+        public void toFront() {
+            StageSettingsPlugin.this.toFront();
+        }
+    }
 
     /**
      *
@@ -40,59 +215,80 @@ public class StageSettingsPlugin implements WebViewerPlugin {
         stage_ = null;
     }
 
+    private static void runOnFx(Runnable action) {
+        if (Platform.isFxApplicationThread()) {
+            action.run();
+        } else {
+            try {
+                Platform.runLater(action);
+            } catch (IllegalStateException ignored) {
+            }
+        }
+    }
+
     /**
      *
      */
     public void showLicenses() {
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        TextArea textArea = new TextArea();
-        StringBuilder stringBuilder = new StringBuilder();
+        runOnFx(() -> {
+            Alert alert = new Alert(Alert.AlertType.INFORMATION);
+            TextArea textArea = new TextArea();
+            StringBuilder stringBuilder = new StringBuilder();
 
-        try (InputStream licenseStream = this.getClass().getClassLoader().getResourceAsStream("LICENSES")) {
-            if (licenseStream != null) {
-                try (BufferedReader bufferedReader = new BufferedReader(
-                        new InputStreamReader(licenseStream, StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = bufferedReader.readLine()) != null) {
-                        stringBuilder.append(line).append('\n');
+            try (InputStream licenseStream = this.getClass().getClassLoader().getResourceAsStream("LICENSES")) {
+                if (licenseStream != null) {
+                    try (BufferedReader bufferedReader = new BufferedReader(
+                            new InputStreamReader(licenseStream, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = bufferedReader.readLine()) != null) {
+                            stringBuilder.append(line).append('\n');
+                        }
                     }
+                } else {
+                    write(StageSettingsPlugin.class.getName(), I18n.get("log.stage.licensesNotFound"), true);
                 }
-            } else {
-                write(StageSettingsPlugin.class.getName(), I18n.get("log.stage.licensesNotFound"), true);
+            } catch (IOException ex) {
+                writeStackTrace(StageSettingsPlugin.class.getName(), ex);
             }
-        } catch (IOException ex) {
-            writeStackTrace(StageSettingsPlugin.class.getName(), ex);
-        }
-        textArea.setText(stringBuilder.toString());
-        List<Image> icons = icons();
-        if ((icons != null) && !icons.isEmpty()) {
-            ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
-        }
-        alert.setResizable(true);
-        alert.setTitle(I18n.get("stage.licenses.title"));
-        alert.getDialogPane().setHeaderText(null);
-        textArea.setEditable(false);
-        textArea.setWrapText(true);
-        alert.getDialogPane().setContent(textArea);
-        alert.show();
+            textArea.setText(stringBuilder.toString());
+            if (stage_ != null) {
+                alert.initOwner(stage_);
+            }
+            List<Image> icons = icons();
+            if ((icons != null) && !icons.isEmpty()) {
+                ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
+            }
+            alert.setResizable(true);
+            alert.setTitle(I18n.get("stage.licenses.title"));
+            alert.getDialogPane().setHeaderText(null);
+            textArea.setEditable(false);
+            textArea.setWrapText(true);
+            alert.getDialogPane().setContent(textArea);
+            alert.show();
+        });
     }
 
     /**
      *
      */
     public void showVersion() {
-        Alert alert = new Alert(Alert.AlertType.INFORMATION);
-        String version = I18n.get("stage.version.content", getVersion());
+        runOnFx(() -> {
+            Alert alert = new Alert(Alert.AlertType.INFORMATION);
+            String version = I18n.get("stage.version.content", getVersion());
 
-        List<Image> icons = icons();
-        if ((icons != null) && !icons.isEmpty()) {
-            ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
-        }
-        alert.setResizable(true);
-        alert.setTitle(I18n.get("stage.version.title"));
-        alert.setHeaderText("DecoTofu");
-        alert.setContentText(version);
-        alert.show();
+            if (stage_ != null) {
+                alert.initOwner(stage_);
+            }
+            List<Image> icons = icons();
+            if ((icons != null) && !icons.isEmpty()) {
+                ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
+            }
+            alert.setResizable(true);
+            alert.setTitle(I18n.get("stage.version.title"));
+            alert.setHeaderText("DecoTofu");
+            alert.setContentText(version);
+            alert.show();
+        });
     }
 
     public String getVersion() {
@@ -118,7 +314,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
 
     public void setFullScreen(boolean state) {
         if (stage_ != null) {
-            stage_.setFullScreen(state);
+            runOnFx(() -> stage_.setFullScreen(state));
         }
     }
 
@@ -128,7 +324,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
 
     public void setIconified(boolean state) {
         if (stage_ != null) {
-            stage_.setIconified(state);
+            runOnFx(() -> stage_.setIconified(state));
         }
     }
 
@@ -145,7 +341,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void show() {
         if (stage_ != null) {
-            stage_.show();
+            runOnFx(stage_::show);
         }
     }
 
@@ -154,7 +350,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void hide() {
         if (stage_ != null) {
-            stage_.hide();
+            runOnFx(stage_::hide);
         }
     }
 
@@ -171,7 +367,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void requestFocus() {
         if (stage_ != null) {
-            stage_.requestFocus();
+            runOnFx(stage_::requestFocus);
         }
     }
 
@@ -189,7 +385,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setTitle(String title) {
         if (stage_ != null) {
-            stage_.setTitle(title);
+            runOnFx(() -> stage_.setTitle(title));
         }
     }
 
@@ -207,7 +403,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setWidth(double value) {
         if (stage_ != null) {
-            stage_.setWidth(value);
+            runOnFx(() -> stage_.setWidth(value));
         }
     }
 
@@ -225,7 +421,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setMinWidth(double value) {
         if (stage_ != null) {
-            stage_.setMinWidth(value);
+            runOnFx(() -> stage_.setMinWidth(value));
         }
     }
 
@@ -243,7 +439,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setMaxWidth(double value) {
         if (stage_ != null) {
-            stage_.setMaxWidth(value);
+            runOnFx(() -> stage_.setMaxWidth(value));
         }
     }
 
@@ -261,7 +457,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setHeight(double value) {
         if (stage_ != null) {
-            stage_.setHeight(value);
+            runOnFx(() -> stage_.setHeight(value));
         }
     }
 
@@ -279,7 +475,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setMinHeight(double value) {
         if (stage_ != null) {
-            stage_.setMinHeight(value);
+            runOnFx(() -> stage_.setMinHeight(value));
         }
     }
 
@@ -297,7 +493,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setMaxHeight(double value) {
         if (stage_ != null) {
-            stage_.setMaxHeight(value);
+            runOnFx(() -> stage_.setMaxHeight(value));
         }
     }
 
@@ -315,7 +511,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setOpacity(double value) {
         if (stage_ != null) {
-            stage_.setOpacity(value);
+            runOnFx(() -> stage_.setOpacity(value));
         }
     }
 
@@ -333,7 +529,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setAlwaysOnTop(boolean state) {
         if (stage_ != null) {
-            stage_.setAlwaysOnTop(state);
+            runOnFx(() -> stage_.setAlwaysOnTop(state));
         }
     }
 
@@ -351,7 +547,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setMaximized(boolean state) {
         if (stage_ != null) {
-            stage_.setMaximized(state);
+            runOnFx(() -> stage_.setMaximized(state));
         }
     }
 
@@ -369,7 +565,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setX(double value) {
         if (stage_ != null) {
-            stage_.setX(value);
+            runOnFx(() -> stage_.setX(value));
         }
     }
 
@@ -387,7 +583,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void setY(double value) {
         if (stage_ != null) {
-            stage_.setY(value);
+            runOnFx(() -> stage_.setY(value));
         }
     }
 
@@ -396,7 +592,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void toBack() {
         if (stage_ != null) {
-            stage_.toBack();
+            runOnFx(stage_::toBack);
         }
     }
 
@@ -405,8 +601,13 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void toFront() {
         if (stage_ != null) {
-            stage_.toFront();
+            runOnFx(stage_::toFront);
         }
+    }
+
+    @Override
+    public Object jsApi() {
+        return jsApi_;
     }
 
     @Override

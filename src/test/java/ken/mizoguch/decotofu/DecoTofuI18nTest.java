@@ -121,5 +121,25 @@ class DecoTofuI18nTest {
                 I18n.replacePlaceholders("Value \"{0}\" -> {1}ns", "bad", 12000));
         assertEquals("It's 10000 and {1}",
                 I18n.replacePlaceholders("It's {0} and {1}", 10000));
+        assertEquals("{4294967296}",
+                I18n.replacePlaceholders("{4294967296}", "foo"));
+    }
+
+    @Test
+    void failingLanguageListenerDoesNotPreventSubsequentListeners() {
+        AtomicInteger secondCount = new AtomicInteger();
+        Consumer<Locale> bad = locale -> {
+            throw new RuntimeException("boom");
+        };
+        Consumer<Locale> good = locale -> secondCount.incrementAndGet();
+        I18n.addListener(bad);
+        I18n.addListener(good);
+        try {
+            assertDoesNotThrow(() -> I18n.setLanguage(I18n.LANG_JA));
+            assertEquals(1, secondCount.get());
+        } finally {
+            I18n.removeListener(bad);
+            I18n.removeListener(good);
+        }
     }
 }

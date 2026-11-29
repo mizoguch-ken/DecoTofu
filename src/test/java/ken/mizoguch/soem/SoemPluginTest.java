@@ -1,6 +1,8 @@
 package ken.mizoguch.soem;
 
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -77,5 +79,34 @@ class SoemPluginTest {
         assertNull(plugin.sdoWriteCA(1, 0x1018, 1, 4, 42));
         assertNull(plugin.sdoWriteCA(1, 0x1018, 1, 0, new byte[] { 1, 2 }));
         assertDoesNotThrow(() -> plugin.setNotifyErrorLost("bad();call"));
+    }
+
+    @Test
+    void toSdoBytesEncodesUnsigned32BitDoublesWithoutIntSaturation() {
+        byte[] highBit = SoemPlugin.toSdoBytes(4, Double.valueOf(0x80000010L));
+        assertArrayEquals(new byte[] { 0x10, 0x00, 0x00, (byte) 0x80 }, highBit);
+
+        byte[] maxUint32 = SoemPlugin.toSdoBytes(4, Double.valueOf(0xFFFFFFFFL));
+        assertArrayEquals(new byte[] { (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF }, maxUint32);
+    }
+
+    @Test
+    void loadRefusesDirectoryAndPreStartNotifyRegistersOnSoem(@TempDir Path dir) {
+        SoemPlugin plugin = new SoemPlugin(new Soem());
+        assertFalse(plugin.load(dir.toString()));
+
+        boolean[] notifyState = { false };
+        Soem spySoem = new Soem() {
+            @Override
+            public Boolean setNotifyCheck(boolean state) {
+                notifyState[0] = state;
+                return super.setNotifyCheck(state);
+            }
+        };
+        SoemPlugin notifyPlugin = new SoemPlugin(spySoem);
+        notifyPlugin.setNotifyErrorLost("onLost");
+        assertTrue(notifyState[0]);
+        notifyPlugin.setNotifyErrorLost(null);
+        assertFalse(notifyState[0]);
     }
 }

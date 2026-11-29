@@ -161,6 +161,10 @@ public interface SoemEtherCATMain {
                 // OwningThread, LockSemaphore, SpinCount (40 bytes on x64, 24 on x86)
                 ptrs_ = super.array(new Pointer[4]);
                 ints_ = super.array(new Signed32[2]);
+            } else if (platform.getOS() == Platform.OS.DARWIN) {
+                // macOS pthread_mutex_t: 64 bytes on LP64, 44 bytes on ILP32
+                ptrs_ = super.array(new Pointer[(runtime.addressSize() == 8) ? 8 : 11]);
+                ints_ = null;
             } else if (platform.getCPU() == Platform.CPU.AARCH64) {
                 // glibc aarch64 pthread_mutex_t: 48 bytes, 8-byte aligned
                 ptrs_ = super.array(new Pointer[6]);

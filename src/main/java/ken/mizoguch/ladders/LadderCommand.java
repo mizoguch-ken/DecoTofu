@@ -8,6 +8,7 @@ package ken.mizoguch.ladders;
 import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -22,7 +23,6 @@ import javafx.scene.control.TabPane;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.image.Image;
-import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.stage.Stage;
 import ken.mizoguch.console.Console;
@@ -113,6 +113,7 @@ public class LadderCommand {
      */
     public void setHistoryGeneration(int historyGeneration) {
         historyGeneration_ = historyGeneration;
+        historyManager_.set(historyManager_, historyGeneration_);
     }
 
     /**
@@ -169,13 +170,17 @@ public class LadderCommand {
                         ladderRemove(history_.getRevised().getIdx() - 1);
                         break;
                     case LADDER_REMOVE:
-                        restoreBlocks(history_.getOriginal(),
-                                ladderCreate(history_.getOriginal().getIdx(), history_.getOriginal().getName(),
-                                        history_.getOriginal().getColumn(), history_.getOriginal().getRow(),
-                                        LadderDefaults.LADDER_DEFAULT_GRID_MIN_SIZE, LadderDefaults.LADDER_DEFAULT_GRID_MAX_SIZE,
-                                        LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH,
-                                        LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT),
-                                true);
+                        pane = ladderCreate(history_.getOriginal().getIdx(), history_.getOriginal().getName(),
+                                history_.getOriginal().getColumn(), history_.getOriginal().getRow(),
+                                LadderDefaults.LADDER_DEFAULT_GRID_MIN_SIZE, LadderDefaults.LADDER_DEFAULT_GRID_MAX_SIZE,
+                                LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH,
+                                LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT);
+                        restoreBlocks(history_.getOriginal(), pane, true);
+                        if (history_.getComments() != null) {
+                            for (Map.Entry<String, String> entry : history_.getComments().entrySet()) {
+                                changeComment(history_.getOriginal().getIdx(), entry.getKey(), entry.getValue());
+                            }
+                        }
                         ladders_.getTabLadder().getSelectionModel().select(history_.getOriginal().getIdx() - 1);
                         break;
                     case LADDER_REMOVE_ROW:
@@ -411,129 +416,125 @@ public class LadderCommand {
      * @param newAddress
      */
     public void changeAddress(int oldIdx, String oldAddress, int newIdx, String newAddress) {
-        if (!isDisableHistory_ && !isBlockChanging_) {
-            history_ = new LadderHistory(LadderCommandType.CHANGE_ADDRESS);
-            history_.setOriginal(new LadderJsonLadder(oldIdx, oldAddress, null));
-            history_.setRevised(new LadderJsonLadder(newIdx, newAddress, null));
-            pushHistory();
+        if ((oldAddress == null) || (newAddress == null)) {
+            return;
+        }
+        if ((oldIdx == newIdx) && oldAddress.equals(newAddress)) {
+            return;
         }
 
-        LadderPane pane;
-        Ladder ladder;
-        LadderGrid ladderGrid;
-        int index, size, index2, size2;
-
         synchronized (ladders_.getLock()) {
-            if (newIdx == LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX) {
+            int ioSize = ladders_.getIoMap().size();
+            if ((oldIdx < 0) || (oldIdx >= ioSize) || (newIdx < 0) || (newIdx >= ioSize)) {
+                return;
+            }
+            if (ladders_.getIoMap().get(newIdx).containsKey(newAddress)) {
+                return;
+            }
+
+            if (!isDisableHistory_ && !isBlockChanging_) {
+                history_ = new LadderHistory(LadderCommandType.CHANGE_ADDRESS);
+                history_.setOriginal(new LadderJsonLadder(oldIdx, oldAddress, null));
+                history_.setRevised(new LadderJsonLadder(newIdx, newAddress, null));
+                pushHistory();
+            }
+
+            LadderPane pane;
+            int index, size;
+
+            if (oldIdx == LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX) {
                 if (ladders_.getLadders() != null) {
                     for (index = 0, size = ladders_.getLadders().length; index < size; index++) {
-                        ladder = ladders_.getLadders()[index];
-                        for (index2 = 0, size2 = ladder.getLadderGrids().size(); index2 < size2; index2++) {
-                            ladderGrid = ladder.getLadderGrids().get(index2);
-                            if (ladderGrid.getAddress().equals(oldAddress)) {
-                                ladderGrid.setAddress(newAddress);
-                            }
-                            for (int fnIndex = 0; fnIndex < LadderGrid.LADDER_BLOCK_FUNCTIONS; fnIndex++) {
-                                LadderGrid.BlockFunction fn = ladderGrid.getBlockFunctions()[fnIndex];
-                                if (!fn.isNumber() && oldAddress.equals(fn.getAddress())) {
-                                    fn.setAddress(newAddress);
-                                }
-                            }
-                        }
+                        replaceLadderAddress(ladders_.getLadders()[index], oldAddress, newAddress, null);
                     }
                 }
-
                 for (index = 0, size = ladders_.getTabLadder().getTabs().size(); index < size; index++) {
                     pane = ((LadderPane) ((ScrollPane) ladders_.getTabLadder().getTabs().get(index).getContent())
                             .getContent());
-                    ladder = pane.getLadder();
-                    for (index2 = 0, size2 = ladder.getLadderGrids().size(); index2 < size2; index2++) {
-                        ladderGrid = ladder.getLadderGrids().get(index2);
-                        if (ladderGrid.getAddress().equals(oldAddress)) {
-                            ladderGrid.setAddress(newAddress);
-                            pane.findGridPane(ladderGrid).changeAddress();
-                        }
-                        boolean fnChanged = false;
-                        for (int fnIndex = 0; fnIndex < LadderGrid.LADDER_BLOCK_FUNCTIONS; fnIndex++) {
-                            LadderGrid.BlockFunction fn = ladderGrid.getBlockFunctions()[fnIndex];
-                            if (!fn.isNumber() && oldAddress.equals(fn.getAddress())) {
-                                fn.setAddress(newAddress);
-                                fnChanged = true;
-                            }
-                        }
-                        if (fnChanged) {
-                            pane.findGridPane(ladderGrid).changeBlockFunction();
-                        }
-                    }
+                    replaceLadderAddress(pane.getLadder(), oldAddress, newAddress, pane);
                 }
             } else {
-                if ((ladders_.getLadders() != null) && ((newIdx - 1) >= 0)
-                        && ((newIdx - 1) < ladders_.getLadders().length)) {
-                    ladder = ladders_.getLadders()[newIdx - 1];
-                    for (index2 = 0, size2 = ladder.getLadderGrids().size(); index2 < size2; index2++) {
-                        ladderGrid = ladder.getLadderGrids().get(index2);
-                        if (ladderGrid.getAddress().equals(oldAddress)) {
-                            ladderGrid.setAddress(newAddress);
-                        }
-                        for (int fnIndex = 0; fnIndex < LadderGrid.LADDER_BLOCK_FUNCTIONS; fnIndex++) {
-                            LadderGrid.BlockFunction fn = ladderGrid.getBlockFunctions()[fnIndex];
-                            if (!fn.isNumber() && oldAddress.equals(fn.getAddress())) {
-                                fn.setAddress(newAddress);
-                            }
-                        }
-                    }
+                int tabIndex = oldIdx - 1;
+                if ((ladders_.getLadders() != null) && (tabIndex >= 0)
+                        && (tabIndex < ladders_.getLadders().length)) {
+                    replaceLadderAddress(ladders_.getLadders()[tabIndex], oldAddress, newAddress, null);
                 }
-
-                pane = ((LadderPane) ((ScrollPane) ladders_.getTabLadder().getTabs().get(newIdx - 1).getContent())
-                        .getContent());
-                ladder = pane.getLadder();
-                for (index2 = 0, size2 = ladder.getLadderGrids().size(); index2 < size2; index2++) {
-                    ladderGrid = ladder.getLadderGrids().get(index2);
-                    if (ladderGrid.getAddress().equals(oldAddress)) {
-                        ladderGrid.setAddress(newAddress);
-                        pane.findGridPane(ladderGrid).changeAddress();
-                    }
-                    boolean fnChanged = false;
-                    for (int fnIndex = 0; fnIndex < LadderGrid.LADDER_BLOCK_FUNCTIONS; fnIndex++) {
-                        LadderGrid.BlockFunction fn = ladderGrid.getBlockFunctions()[fnIndex];
-                        if (!fn.isNumber() && oldAddress.equals(fn.getAddress())) {
-                            fn.setAddress(newAddress);
-                            fnChanged = true;
-                        }
-                    }
-                    if (fnChanged) {
-                        pane.findGridPane(ladderGrid).changeBlockFunction();
-                    }
+                if ((tabIndex >= 0) && (tabIndex < ladders_.getTabLadder().getTabs().size())) {
+                    pane = ((LadderPane) ((ScrollPane) ladders_.getTabLadder().getTabs().get(tabIndex).getContent())
+                            .getContent());
+                    replaceLadderAddress(pane.getLadder(), oldAddress, newAddress, pane);
                 }
             }
 
-            ObservableList<TreeItem<LadderTreeTableIo>> ovNewLaddersAddress = ladders_.getTreeTableIo().getRoot()
-                    .getChildren().get(newIdx).getChildren();
-            for (index = 0, size = ovNewLaddersAddress.size(); index < size; index++) {
-                if (ovNewLaddersAddress.get(index).getValue().getAddress().equals(oldAddress)) {
-                    ladders_.getTreeTableIo().getRoot().getChildren().get(newIdx).getChildren().get(index).getValue()
-                            .setAddress(newAddress);
+            ObservableList<TreeItem<LadderTreeTableIo>> oldLaddersAddress = ladders_.getTreeTableIo().getRoot()
+                    .getChildren().get(oldIdx).getChildren();
+            TreeItem<LadderTreeTableIo> movedItem = null;
+            for (index = 0, size = oldLaddersAddress.size(); index < size; index++) {
+                TreeItem<LadderTreeTableIo> candidate = oldLaddersAddress.get(index);
+                if ((candidate.getValue() != null) && oldAddress.equals(candidate.getValue().getAddress())) {
+                    candidate.getValue().setAddress(newAddress);
+                    if (oldIdx != newIdx) {
+                        oldLaddersAddress.remove(index);
+                        movedItem = candidate;
+                    }
                     break;
                 }
             }
-
-            if (ladders_.getIoMap().get(newIdx).containsKey(oldAddress)) {
-                ladders_.getIoMap().get(newIdx).get(oldAddress).setAddress(newAddress);
-                ladders_.getIoMap().get(newIdx).put(newAddress, ladders_.getIoMap().get(newIdx).get(oldAddress));
-                ladders_.getIoMap().get(newIdx).remove(oldAddress);
+            if (movedItem != null) {
+                ladders_.getTreeTableIo().getRoot().getChildren().get(newIdx).getChildren().add(movedItem);
             }
 
-            if (ladders_.getCommentMap().get(newIdx).containsKey(oldAddress)) {
-                ladders_.getCommentMap().get(newIdx).put(newAddress,
-                        ladders_.getCommentMap().get(newIdx).get(oldAddress));
-                ladders_.getCommentMap().get(newIdx).remove(oldAddress);
+            LadderIo io = ladders_.getIoMap().get(oldIdx).remove(oldAddress);
+            if (io != null) {
+                io.setAddress(newAddress);
+                ladders_.getIoMap().get(newIdx).put(newAddress, io);
             }
 
-            if (ladders_.getScriptIoMap().get(newIdx).containsKey(oldAddress)) {
-                ladders_.getScriptIoMap().get(newIdx).get(oldAddress).setAddress(newAddress);
-                ladders_.getScriptIoMap().get(newIdx).put(newAddress,
-                        ladders_.getScriptIoMap().get(newIdx).get(oldAddress));
-                ladders_.getScriptIoMap().get(newIdx).remove(oldAddress);
+            if ((oldIdx < ladders_.getCommentMap().size()) && (newIdx < ladders_.getCommentMap().size())) {
+                String comment = ladders_.getCommentMap().get(oldIdx).remove(oldAddress);
+                if (comment != null) {
+                    ladders_.getCommentMap().get(newIdx).put(newAddress, comment);
+                }
+            }
+
+            if ((oldIdx < ladders_.getScriptIoMap().size()) && (newIdx < ladders_.getScriptIoMap().size())) {
+                LadderIo scriptIo = ladders_.getScriptIoMap().get(oldIdx).remove(oldAddress);
+                if (scriptIo != null) {
+                    scriptIo.setAddress(newAddress);
+                    ladders_.getScriptIoMap().get(newIdx).put(newAddress, scriptIo);
+                }
+            }
+        }
+    }
+
+    private void replaceLadderAddress(Ladder ladder, String oldAddress, String newAddress, LadderPane pane) {
+        if (ladder == null) {
+            return;
+        }
+        for (int index = 0, size = ladder.getLadderGrids().size(); index < size; index++) {
+            LadderGrid ladderGrid = ladder.getLadderGrids().get(index);
+            boolean addrChanged = Objects.equals(ladderGrid.getAddress(), oldAddress);
+            if (addrChanged) {
+                ladderGrid.setAddress(newAddress);
+            }
+            boolean fnChanged = false;
+            for (int fnIndex = 0; fnIndex < LadderGrid.LADDER_BLOCK_FUNCTIONS; fnIndex++) {
+                LadderGrid.BlockFunction fn = ladderGrid.getBlockFunctions()[fnIndex];
+                if (!fn.isNumber() && Objects.equals(oldAddress, fn.getAddress())) {
+                    fn.setAddress(newAddress);
+                    fnChanged = true;
+                }
+            }
+            if (pane != null) {
+                LadderGridPane gridPane = pane.findGridPane(ladderGrid);
+                if (gridPane != null) {
+                    if (addrChanged) {
+                        gridPane.changeAddress();
+                    }
+                    if (fnChanged) {
+                        gridPane.changeBlockFunction();
+                    }
+                }
             }
         }
     }
@@ -690,21 +691,15 @@ public class LadderCommand {
                 .addListener((ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
                     scrollPane.requestLayout();
                 });
-        scrollPane.addEventFilter(KeyEvent.KEY_PRESSED, (KeyEvent event) -> {
-            if ((ladders != null) && ladders.isEditorKey(event)) {
-                event.consume();
-                ladders.onKeyPressed(pane, event, scrollPane);
-            }
-        });
-        scrollPane.addEventFilter(KeyEvent.KEY_TYPED, (KeyEvent event) -> {
-            if ((ladders != null) && ladders.onKeyTyped(pane, event, scrollPane)) {
-                event.consume();
-            }
-        });
         scrollPane.addEventFilter(MouseEvent.MOUSE_PRESSED, (MouseEvent event) -> {
             scrollPane.requestFocus();
         });
         tabPane.getTabs().add(idx - 1, new Tab(name, scrollPane));
+        for (int i = idx, size = tabPane.getTabs().size(); i < size; i++) {
+            LadderPane existingPane = (LadderPane) ((ScrollPane) tabPane.getTabs().get(i).getContent()).getContent();
+            existingPane.getLadder().setIdx(i + 1);
+            updateTreeTableGroupIdx(treeTableView, i + 1, i + 1);
+        }
         pane.startUp(stage_, icons_);
         return pane;
     }
@@ -721,6 +716,11 @@ public class LadderCommand {
             history_.setOriginal(new LadderJsonLadder(pane.getLadder().getIdx(), pane.getLadder().getName(),
                     pane.getLadder().getColumn(), pane.getLadder().getRow()));
             backupBlocks(history_.getOriginal(), pane);
+            int commentIdx = tabIndex + 1;
+            if ((commentIdx < ladders_.getCommentMap().size())
+                    && !ladders_.getCommentMap().get(commentIdx).isEmpty()) {
+                history_.setComments(new HashMap<>(ladders_.getCommentMap().get(commentIdx)));
+            }
             pushHistory();
         }
 
@@ -733,8 +733,20 @@ public class LadderCommand {
                 .getTabs().size(); index < size; index++) {
             ((LadderPane) ((ScrollPane) ladders_.getTabLadder().getTabs().get(index).getContent()).getContent())
                     .getLadder().setIdx(index);
+            updateTreeTableGroupIdx(ladders_.getTreeTableIo(), index, index);
         }
         ladders_.getTabLadder().getTabs().remove(tabIndex);
+    }
+
+    private void updateTreeTableGroupIdx(TreeTableView<LadderTreeTableIo> treeTableView, int treeChildIdx,
+            int ladderIdx) {
+        if ((treeTableView != null) && (treeTableView.getRoot() != null)) {
+            ObservableList<TreeItem<LadderTreeTableIo>> children = treeTableView.getRoot().getChildren();
+            if ((treeChildIdx > 0) && (treeChildIdx < children.size())
+                    && (children.get(treeChildIdx).getValue() != null)) {
+                children.get(treeChildIdx).getValue().setValue((double) ladderIdx);
+            }
+        }
     }
 
     /**
@@ -940,6 +952,8 @@ public class LadderCommand {
             ((LadderPane) ((ScrollPane) ladders_.getTabLadder().getTabs().get(idx - 2).getContent()).getContent())
                     .getLadder().setIdx(idx);
             ladder.setIdx(idx - 1);
+            updateTreeTableGroupIdx(ladders_.getTreeTableIo(), idx - 1, idx - 1);
+            updateTreeTableGroupIdx(ladders_.getTreeTableIo(), idx, idx);
             ladders_.getTabLadder().getTabs().sort((o1, o2) -> {
                 return ((LadderPane) ((ScrollPane) o1.getContent()).getContent()).getLadder().getIdx()
                         - ((LadderPane) ((ScrollPane) o2.getContent()).getContent()).getLadder().getIdx();
@@ -975,6 +989,8 @@ public class LadderCommand {
             ((LadderPane) ((ScrollPane) ladders_.getTabLadder().getTabs().get(idx).getContent()).getContent())
                     .getLadder().setIdx(idx);
             ladder.setIdx(idx + 1);
+            updateTreeTableGroupIdx(ladders_.getTreeTableIo(), idx, idx);
+            updateTreeTableGroupIdx(ladders_.getTreeTableIo(), idx + 1, idx + 1);
             ladders_.getTabLadder().getTabs().sort((o1, o2) -> {
                 return ((LadderPane) ((ScrollPane) o1.getContent()).getContent()).getLadder().getIdx()
                         - ((LadderPane) ((ScrollPane) o2.getContent()).getContent()).getLadder().getIdx();
@@ -1117,14 +1133,39 @@ public class LadderCommand {
      *
      * @param grids
      */
+    private static boolean hasCopyableGrid(List<LadderGrid> grids) {
+        if ((grids == null) || grids.isEmpty()) {
+            return false;
+        }
+        for (LadderGrid grid : grids) {
+            if ((grid != null) && (grid.getBlock() != LadderBlock.CONTENTS)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void markBlockEditing(LadderGridPane gridPane) {
+        if (gridPane != null) {
+            if (isBlockChanging_) {
+                blockChangingGridPane_.add(gridPane);
+            } else {
+                gridPane.setEditing(true);
+            }
+        }
+    }
+
     public void blocksCopy(List<LadderGrid> grids) {
+        if (!hasCopyableGrid(grids)) {
+            return;
+        }
         LadderGrid grid;
         int index, size;
 
         copyGrids_.clear();
         for (index = 0, size = grids.size(); index < size; index++) {
             grid = grids.get(index);
-            if (grid.getBlock() != LadderBlock.CONTENTS) {
+            if ((grid != null) && (grid.getBlock() != LadderBlock.CONTENTS)) {
                 copyGrids_.add(grid.copy());
             }
         }
@@ -1137,6 +1178,9 @@ public class LadderCommand {
      * @return
      */
     public boolean blocksCut(LadderPane pane, List<LadderGrid> grids) {
+        if (!hasCopyableGrid(grids)) {
+            return false;
+        }
         Ladder ladder;
         LadderGrid grid;
         LadderGridPane gridPane;
@@ -1147,7 +1191,7 @@ public class LadderCommand {
         blockChangeStart();
         for (index = 0, size = grids.size(); index < size; index++) {
             grid = grids.get(index);
-            if (grid.getBlock() != LadderBlock.CONTENTS) {
+            if ((grid != null) && (grid.getBlock() != LadderBlock.CONTENTS)) {
                 blockChangeOriginal(ladder, grid);
                 copyGrids_.add(grid.copy());
             }
@@ -1155,11 +1199,11 @@ public class LadderCommand {
 
         for (index = 0, size = grids.size(); index < size; index++) {
             grid = grids.get(index);
-            if (grid.getBlock() != LadderBlock.CONTENTS) {
+            if ((grid != null) && (grid.getBlock() != LadderBlock.CONTENTS)) {
                 gridPane = pane.findGridPane(grid);
                 grid.clear();
                 gridPane.changeBlock();
-                blockChangingGridPane_.add(gridPane);
+                markBlockEditing(gridPane);
 
                 if (grid.isVertical()) {
                     if (grids.contains(grid.getUpLadderGrid())) {
@@ -1182,7 +1226,7 @@ public class LadderCommand {
         }
         for (index = 0, size = grids.size(); index < size; index++) {
             grid = grids.get(index);
-            if (grid.getBlock() != LadderBlock.CONTENTS) {
+            if ((grid != null) && (grid.getBlock() != LadderBlock.CONTENTS)) {
                 blockChangeRevised(ladder, grid);
             }
         }
@@ -1196,12 +1240,13 @@ public class LadderCommand {
      * @return
      */
     public boolean blockPaste(LadderPane pane, LadderGrid grid) {
-        if (!copyGrids_.isEmpty()) {
+        if (!copyGrids_.isEmpty() && (grid != null) && (grid.getColumnIndex() > 0) && (grid.getRowIndex() > 0)) {
             Ladder ladder;
             LadderGrid copyGrid;
             LadderGridPane gridPane, gridPaneBuf;
             int columnIndex, rowIndex, minColumnIndex, minRowIndex, maxColumnIndex, maxRowIndex, index, size;
             boolean isOut = false;
+            boolean isNonEmptyIn = false;
 
             minColumnIndex = Integer.MAX_VALUE;
             minRowIndex = Integer.MAX_VALUE;
@@ -1228,6 +1273,8 @@ public class LadderCommand {
                     }
 
                     switch (copyGrid.getBlock()) {
+                        case EMPTY:
+                            break;
                         case OUT:
                         case OUT_NOT:
                         case OUT_RISING:
@@ -1258,6 +1305,7 @@ public class LadderCommand {
                             isOut = true;
                             break;
                         default:
+                            isNonEmptyIn = true;
                             break;
                     }
                 }
@@ -1266,14 +1314,21 @@ public class LadderCommand {
             ladder = pane.getLadder();
             columnIndex = grid.getColumnIndex();
             rowIndex = grid.getRowIndex();
+            int pasteMaxCol = columnIndex + (maxColumnIndex - minColumnIndex);
+            int pasteMaxRow = rowIndex + (maxRowIndex - minRowIndex);
+            if (pasteMaxRow > (ladder.getRow() - 1)) {
+                return false;
+            }
             if (isOut) {
-                if (((columnIndex + (maxColumnIndex - minColumnIndex)) != (ladder.getColumn() - 1))
-                        || ((rowIndex + (maxRowIndex - minRowIndex)) > (ladder.getRow() - 1))) {
+                if (pasteMaxCol != (ladder.getColumn() - 1)) {
+                    return false;
+                }
+            } else if (isNonEmptyIn) {
+                if (pasteMaxCol > (ladder.getColumn() - 2)) {
                     return false;
                 }
             } else {
-                if (((columnIndex + (maxColumnIndex - minColumnIndex)) > (ladder.getColumn() - 2))
-                        || ((rowIndex + (maxRowIndex - minRowIndex)) > (ladder.getRow() - 1))) {
+                if (pasteMaxCol > (ladder.getColumn() - 1)) {
                     return false;
                 }
             }
@@ -1369,7 +1424,7 @@ public class LadderCommand {
                                         grid.getUpLadderGrid().setVerticalOr(copyGrid.isVertical());
                                         gridPaneBuf = pane.findGridPane(grid.getUpLadderGrid());
                                         gridPaneBuf.changeStrokeVerticalOr();
-                                        gridPaneBuf.setEditing(true);
+                                        markBlockEditing(gridPaneBuf);
                                     }
                                 }
                                 gridPane.changeBlock();
@@ -1378,7 +1433,7 @@ public class LadderCommand {
                                 gridPane.changeComment();
                                 gridPane.changeBlockFunction();
                                 gridPane.changeBlockScript();
-                                gridPane.setEditing(true);
+                                markBlockEditing(gridPane);
 
                                 blockChangeRevised(ladder, grid);
                             }
@@ -1396,14 +1451,14 @@ public class LadderCommand {
                                         grid.getUpLadderGrid().setVerticalOr(copyGrid.isVertical());
                                         gridPaneBuf = pane.findGridPane(grid.getUpLadderGrid());
                                         gridPaneBuf.changeStrokeVerticalOr();
-                                        gridPaneBuf.setEditing(true);
+                                        markBlockEditing(gridPaneBuf);
                                     }
                                 }
                                 grid.setAddress(copyGrid.getAddress());
                                 gridPane.changeBlock();
                                 grid.setComment(copyGrid.getComment());
                                 gridPane.changeComment();
-                                gridPane.setEditing(true);
+                                markBlockEditing(gridPane);
 
                                 blockChangeRevised(ladder, grid);
                             }
@@ -1436,7 +1491,7 @@ public class LadderCommand {
                                         grid.getUpLadderGrid().setVerticalOr(copyGrid.isVertical());
                                         gridPaneBuf = pane.findGridPane(grid.getUpLadderGrid());
                                         gridPaneBuf.changeStrokeVerticalOr();
-                                        gridPaneBuf.setEditing(true);
+                                        markBlockEditing(gridPaneBuf);
                                     }
                                 }
                                 grid.setAddress(copyGrid.getAddress());
@@ -1465,7 +1520,7 @@ public class LadderCommand {
                                     }
                                 }
                                 gridPane.changeComment();
-                                gridPane.setEditing(true);
+                                markBlockEditing(gridPane);
 
                                 blockChangeRevised(ladder, grid);
                             }
@@ -1511,7 +1566,7 @@ public class LadderCommand {
                                         grid.getUpLadderGrid().setVerticalOr(copyGrid.isVertical());
                                         gridPaneBuf = pane.findGridPane(grid.getUpLadderGrid());
                                         gridPaneBuf.changeStrokeVerticalOr();
-                                        gridPaneBuf.setEditing(true);
+                                        markBlockEditing(gridPaneBuf);
                                     }
                                 }
                                 grid.setAddress(copyGrid.getAddress());
@@ -1540,7 +1595,7 @@ public class LadderCommand {
                                     }
                                 }
                                 gridPane.changeComment();
-                                gridPane.setEditing(true);
+                                markBlockEditing(gridPane);
 
                                 blockChangeRevised(ladder, grid);
                             }
@@ -2168,7 +2223,13 @@ public class LadderCommand {
      * @return
      */
     public boolean blockChangeAddress(Ladder ladder, LadderGrid grid, LadderGridPane gridPane, String address) {
-        if (!grid.getAddress().equals(address)) {
+        return blockChangeAddress(ladder, grid, gridPane, address,
+                (ladders_ != null) ? ladders_.getCommentMap() : null);
+    }
+
+    private boolean blockChangeAddress(Ladder ladder, LadderGrid grid, LadderGridPane gridPane, String address,
+            CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap) {
+        if (!Objects.equals(grid.getAddress(), address)) {
             if (!isDisableHistory_ && !isBlockChanging_) {
                 startBlockChange(jsonLadderAt(ladder, grid), grid);
             }
@@ -2177,22 +2238,14 @@ public class LadderCommand {
             gridPane.changeAddress();
             gridPane.changeBlockIO();
 
-            if (LadderGrid.LADDER_GRID_INITIAL_ADDRESS.equals(address)) {
+            if ((address == null) || LadderGrid.LADDER_GRID_INITIAL_ADDRESS.equals(address)) {
                 grid.setComment(LadderGrid.LADDER_GRID_INITIAL_COMMENT);
             } else {
-                if (address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                    if (ladders_.isComment(ladder.getIdx(), address)) {
-                        grid.setComment(ladders_.getComment(ladder.getIdx(), address));
-                    } else {
-                        grid.setComment(LadderGrid.LADDER_GRID_INITIAL_COMMENT);
-                    }
-                } else {
-                    if (ladders_.isComment(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address)) {
-                        grid.setComment(ladders_.getComment(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address));
-                    } else {
-                        grid.setComment(LadderGrid.LADDER_GRID_INITIAL_COMMENT);
-                    }
-                }
+                int commentIdx = address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
+                        ? ladder.getIdx()
+                        : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+                String resolvedComment = resolveComment(commentMap, commentIdx, address);
+                grid.setComment((resolvedComment != null) ? resolvedComment : LadderGrid.LADDER_GRID_INITIAL_COMMENT);
             }
             gridPane.changeComment();
 
@@ -2208,6 +2261,20 @@ public class LadderCommand {
             return true;
         }
         return false;
+    }
+
+    private String resolveComment(CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap, int idx,
+            String address) {
+        if (commentMap != null) {
+            if ((address != null) && (idx >= 0) && (idx < commentMap.size())) {
+                ConcurrentHashMap<String, String> map = commentMap.get(idx);
+                if (map != null) {
+                    return map.get(address);
+                }
+            }
+            return null;
+        }
+        return (ladders_ != null) ? ladders_.getComment(idx, address) : null;
     }
 
     /**
@@ -2400,7 +2467,7 @@ public class LadderCommand {
      * @return
      */
     public boolean blockChangeScript(Ladder ladder, LadderGrid grid, LadderGridPane gridPane, String script) {
-        if (!script.equals(grid.getBlockScript())) {
+        if (!Objects.equals(script, grid.getBlockScript())) {
             if (!isDisableHistory_ && !isBlockChanging_) {
                 startBlockChange(jsonLadderAt(ladder, grid), grid);
             }
@@ -2643,17 +2710,18 @@ public class LadderCommand {
             CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap,
             CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> scriptIoMap, LadderJson ladderJson,
             boolean isEditing) {
-        if (ladderJson.getLadders() != null) {
-            LadderJsonLadder jsonLadder;
-            int index, size;
+        if ((ladderJson == null) || (ladderJson.getLadders() == null) || ladderJson.getLadders().isEmpty()) {
+            return false;
+        }
+        LadderJsonLadder jsonLadder;
+        int index, size;
 
-            for (index = 0, size = ladderJson.getLadders().size(); index < size; index++) {
-                jsonLadder = ladderJson.getLadders().get(index);
+        for (index = 0, size = ladderJson.getLadders().size(); index < size; index++) {
+            jsonLadder = ladderJson.getLadders().get(index);
 
-                if (!restoreLadder(ladders, tabPane, treeTableView, ioMap, commentMap, scriptIoMap, jsonLadder,
-                        isEditing)) {
-                    return false;
-                }
+            if (!restoreLadder(ladders, tabPane, treeTableView, ioMap, commentMap, scriptIoMap, jsonLadder,
+                    isEditing)) {
+                return false;
             }
         }
         return true;
@@ -2681,12 +2749,19 @@ public class LadderCommand {
             writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[idx][name][column][row]"), true);
             return false;
         }
-        return restoreBlocks(jsonLadder,
-                ladderCreate(ladders, tabPane, treeTableView, ioMap, commentMap, scriptIoMap, jsonLadder.getIdx(),
-                        jsonLadder.getName(), jsonLadder.getColumn(), jsonLadder.getRow(),
-                        LadderDefaults.LADDER_DEFAULT_GRID_MIN_SIZE, LadderDefaults.LADDER_DEFAULT_GRID_MAX_SIZE,
-                        LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH, LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT),
-                isEditing);
+        int idx = jsonLadder.getIdx();
+        int column = jsonLadder.getColumn();
+        int row = jsonLadder.getRow();
+        if ((column < 2) || (column > 256) || (row < 2) || (row > 10000) || ((long) column * row > 500_000L)
+                || (idx != (tabPane.getTabs().size() + 1))) {
+            writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[idx][name][column][row]"), true);
+            return false;
+        }
+        LadderPane pane = ladderCreate(ladders, tabPane, treeTableView, ioMap, commentMap, scriptIoMap, idx,
+                jsonLadder.getName(), column, row,
+                LadderDefaults.LADDER_DEFAULT_GRID_MIN_SIZE, LadderDefaults.LADDER_DEFAULT_GRID_MAX_SIZE,
+                LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH, LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT);
+        return restoreBlocks(jsonLadder, pane, isEditing, commentMap);
     }
 
     /**
@@ -2697,13 +2772,18 @@ public class LadderCommand {
      * @return
      */
     public boolean restoreBlocks(LadderJsonLadder jsonLadder, LadderPane pane, boolean isEditing) {
+        return restoreBlocks(jsonLadder, pane, isEditing, (ladders_ != null) ? ladders_.getCommentMap() : null);
+    }
+
+    private boolean restoreBlocks(LadderJsonLadder jsonLadder, LadderPane pane, boolean isEditing,
+            CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap) {
         if (jsonLadder.getBlocks() != null) {
             LadderJsonBlock jsonBlock;
             int index, size;
 
             for (index = 0, size = jsonLadder.getBlocks().size(); index < size; index++) {
                 jsonBlock = jsonLadder.getBlocks().get(index);
-                if (!restoreBlock(jsonBlock, pane, isEditing, false)) {
+                if (!restoreBlock(jsonBlock, pane, isEditing, false, commentMap)) {
                     return false;
                 }
             }
@@ -2722,6 +2802,9 @@ public class LadderCommand {
      */
     public boolean restoreBlocks(LadderJsonLadder jsonLadderOriginal, LadderJsonLadder jsonLadderRevised,
             LadderPane pane, boolean isEditing, boolean isVerticalCheck) {
+        CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap = (ladders_ != null)
+                ? ladders_.getCommentMap()
+                : null;
         if ((jsonLadderOriginal != null) && (jsonLadderRevised != null)) {
             if ((jsonLadderOriginal.getBlocks() != null) && (jsonLadderRevised.getBlocks() != null)) {
                 LadderJsonBlock jsonBlock;
@@ -2731,14 +2814,14 @@ public class LadderCommand {
                     jsonBlock = jsonLadderRevised.getBlocks().get(index);
                     if ((jsonBlock == null) || !restoreBlock(
                             new LadderJsonBlock(jsonBlock.getColumnIndex(), jsonBlock.getRowIndex()),
-                            pane, isEditing, isVerticalCheck)) {
+                            pane, isEditing, isVerticalCheck, commentMap)) {
                         return false;
                     }
                 }
 
                 for (index = 0, size = jsonLadderOriginal.getBlocks().size(); index < size; index++) {
                     jsonBlock = jsonLadderOriginal.getBlocks().get(index);
-                    if (!restoreBlock(jsonBlock, pane, isEditing, isVerticalCheck)) {
+                    if (!restoreBlock(jsonBlock, pane, isEditing, isVerticalCheck, commentMap)) {
                         return false;
                     }
                 }
@@ -2748,7 +2831,7 @@ public class LadderCommand {
 
                 for (index = 0, size = jsonLadderOriginal.getBlocks().size(); index < size; index++) {
                     jsonBlock = jsonLadderOriginal.getBlocks().get(index);
-                    if (!restoreBlock(jsonBlock, pane, isEditing, isVerticalCheck)) {
+                    if (!restoreBlock(jsonBlock, pane, isEditing, isVerticalCheck, commentMap)) {
                         return false;
                     }
                 }
@@ -2760,7 +2843,7 @@ public class LadderCommand {
                     jsonBlock = jsonLadderRevised.getBlocks().get(index);
                     if ((jsonBlock == null) || !restoreBlock(
                             new LadderJsonBlock(jsonBlock.getColumnIndex(), jsonBlock.getRowIndex()),
-                            pane, isEditing, isVerticalCheck)) {
+                            pane, isEditing, isVerticalCheck, commentMap)) {
                         return false;
                     }
                 }
@@ -2772,7 +2855,7 @@ public class LadderCommand {
 
                 for (index = 0, size = jsonLadderOriginal.getBlocks().size(); index < size; index++) {
                     jsonBlock = jsonLadderOriginal.getBlocks().get(index);
-                    if (!restoreBlock(jsonBlock, pane, isEditing, isVerticalCheck)) {
+                    if (!restoreBlock(jsonBlock, pane, isEditing, isVerticalCheck, commentMap)) {
                         return false;
                     }
                 }
@@ -2786,7 +2869,7 @@ public class LadderCommand {
                     jsonBlock = jsonLadderRevised.getBlocks().get(index);
                     if ((jsonBlock == null) || !restoreBlock(
                             new LadderJsonBlock(jsonBlock.getColumnIndex(), jsonBlock.getRowIndex()),
-                            pane, isEditing, isVerticalCheck)) {
+                            pane, isEditing, isVerticalCheck, commentMap)) {
                         return false;
                     }
                 }
@@ -2805,11 +2888,18 @@ public class LadderCommand {
      */
     public boolean restoreBlock(LadderJsonBlock jsonBlock, LadderPane pane, boolean isEditing,
             boolean isVerticalCheck) {
+        return restoreBlock(jsonBlock, pane, isEditing, isVerticalCheck,
+                (ladders_ != null) ? ladders_.getCommentMap() : null);
+    }
+
+    private boolean restoreBlock(LadderJsonBlock jsonBlock, LadderPane pane, boolean isEditing,
+            boolean isVerticalCheck, CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap) {
         LadderGrid grid;
         LadderGridPane gridPane;
         int i;
 
-        if ((jsonBlock == null) || (jsonBlock.getColumnIndex() == null) || (jsonBlock.getRowIndex() == null)) {
+        if ((jsonBlock == null) || (jsonBlock.getColumnIndex() == null) || (jsonBlock.getRowIndex() == null)
+                || (jsonBlock.getColumnIndex() <= 0) || (jsonBlock.getRowIndex() <= 0)) {
             writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[columnIndex][rowIndex]"), true);
             return false;
         }
@@ -2824,12 +2914,18 @@ public class LadderCommand {
             writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[block]"), true);
             return false;
         }
+        LadderBlock blockType;
         try {
-            blockChangeBlock(pane.getLadder(), grid, gridPane, LadderBlock.valueOf(jsonBlock.getBlock()));
+            blockType = LadderBlock.valueOf(jsonBlock.getBlock());
         } catch (IllegalArgumentException ex) {
             writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[block]"), true);
             return false;
         }
+        if (blockType == LadderBlock.CONTENTS) {
+            writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[block]"), true);
+            return false;
+        }
+        blockChangeBlock(pane.getLadder(), grid, gridPane, blockType);
 
         if (jsonBlock.isVertical() == null) {
             writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[vertical]"), true);
@@ -2904,7 +3000,7 @@ public class LadderCommand {
                     writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[address]"), true);
                     return false;
                 }
-                blockChangeAddress(pane.getLadder(), grid, gridPane, jsonBlock.getAddress());
+                blockChangeAddress(pane.getLadder(), grid, gridPane, jsonBlock.getAddress(), commentMap);
 
                 for (i = 0; i < LadderGrid.LADDER_BLOCK_FUNCTIONS; i++) {
                     grid.getBlockFunctions()[i].clear();
@@ -2941,7 +3037,7 @@ public class LadderCommand {
                     writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[address]"), true);
                     return false;
                 }
-                blockChangeAddress(pane.getLadder(), grid, gridPane, jsonBlock.getAddress());
+                blockChangeAddress(pane.getLadder(), grid, gridPane, jsonBlock.getAddress(), commentMap);
 
                 if (!blockChangeFunction(pane.getLadder(), grid, gridPane, jsonBlock.getBlockFunctions())) {
                     writeLog(I18n.get("log.ladder.unexpectedDataFormat",
@@ -2956,16 +3052,12 @@ public class LadderCommand {
                     writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[address]"), true);
                     return false;
                 }
-                blockChangeAddress(pane.getLadder(), grid, gridPane, jsonBlock.getAddress());
+                blockChangeAddress(pane.getLadder(), grid, gridPane, jsonBlock.getAddress(), commentMap);
 
                 for (i = 0; i < LadderGrid.LADDER_BLOCK_FUNCTIONS; i++) {
                     grid.getBlockFunctions()[i].clear();
                 }
 
-                if (jsonBlock.getBlockScript() == null) {
-                    writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[blockScript]"), true);
-                    return false;
-                }
                 blockChangeScript(pane.getLadder(), grid, gridPane, jsonBlock.getBlockScript());
                 break;
             default:
@@ -3020,7 +3112,7 @@ public class LadderCommand {
                         jsonComment.comment());
                 if (jsonComment.value() != null) {
                     if (ioMap == ladders_.getIoMap()) {
-                        ladders_.setValue(idx, jsonComment.address(), jsonComment.value());
+                        ladders_.setInitialValue(idx, jsonComment.address(), jsonComment.value());
                     } else {
                         LadderIo io = ioMap.get(idx).get(jsonComment.address());
                         if (io != null) {

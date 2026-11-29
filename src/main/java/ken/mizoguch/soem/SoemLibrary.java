@@ -371,8 +371,8 @@ public interface SoemLibrary {
     public int ecx_setupdatagram(Pointer port, Pointer frame, @u_int8_t int com, @u_int8_t int idx, @u_int16_t int ADP,
             @u_int16_t int ADO, @u_int16_t int length, Pointer data);
 
-    public int ecx_adddatagram(Pointer port, Pointer frame, @u_int8_t int com, @u_int8_t int idx, @u_int8_t int more,
-            @u_int16_t int ADP, @u_int16_t int ADO, @u_int16_t int length, Pointer data);
+    public @u_int16_t int ecx_adddatagram(Pointer port, Pointer frame, @u_int8_t int com, @u_int8_t int idx,
+            @u_int8_t int more, @u_int16_t int ADP, @u_int16_t int ADO, @u_int16_t int length, Pointer data);
 
     public int ecx_BWR(Pointer port, @u_int16_t int ADP, @u_int16_t int ADO, @u_int16_t int length, Pointer data,
             int timeout);
@@ -431,7 +431,7 @@ public interface SoemLibrary {
 
     public @u_int8_t int ec_nextmbxcnt(@u_int8_t int cnt);
 
-    public void ec_clearmbx(@u_int8_t int[] Mbx);
+    public void ec_clearmbx(Pointer Mbx);
 
     public int ecx_initmbxpool(SoemEtherCATMain.ecx_contextt context);
 
@@ -476,7 +476,7 @@ public interface SoemLibrary {
     public @u_int16_t int ecx_siiSMnext(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave,
             SoemEtherCATMain.ec_eepromSMt SM, @u_int16_t int n);
 
-    public int ecx_siiPDO(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave,
+    public @u_int32_t long ecx_siiPDO(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave,
             SoemEtherCATMain.ec_eepromPDOt PDO, @u_int8_t int t);
 
     public int ecx_readstate(SoemEtherCATMain.ecx_contextt context);
@@ -493,13 +493,16 @@ public interface SoemLibrary {
 
     public int ecx_mbxempty(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave, int timeout);
 
-    public int ecx_mbxsend(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave, @u_int8_t int[] mbx,
+    public int ecx_mbxsend(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave, Pointer mbx,
             int timeout);
 
-    public int ecx_mbxreceive(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave, @u_int8_t int[] mbx,
+    /**
+     * Native signature takes {@code ec_mbxbuft *} ({@code uint8_t (*)[EC_MAXMBX + 1]}).
+     */
+    public int ecx_mbxreceive(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave, Pointer mbx,
             int timeout);
 
-    public void ecx_esidump(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave, @u_int8_t int[] esibuf);
+    public void ecx_esidump(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave, Pointer esibuf);
 
     public @u_int32_t long ecx_readeeprom(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave,
             @u_int16_t int eeproma, int timeout);
@@ -579,7 +582,10 @@ public interface SoemLibrary {
             SoemEtherCATCoE.ec_ODlistt pODlist, SoemEtherCATCoE.ec_OElistt pOElist);
 
     // SoemEtherCATEoE
-    public int ecx_EOEdefinehook(SoemEtherCATMain.ecx_contextt context, CallBackEOEhook hook);
+    /**
+     * Caller must retain a strong Java reference to {@code hook} for the lifetime of the native context.
+     */
+    public int ecx_EOEdefinehook(SoemEtherCATMain.ecx_contextt context, EOEhook hook);
 
     // public int ecx_EOEsetIp(SoemEtherCATMain.ecx_contextt context, @u_int16_t int
     // slave, @u_int8_t int port, SoemEtherCATEoE.eoe_param_t ipparam, int timeout);
@@ -595,7 +601,10 @@ public interface SoemLibrary {
     // rxfragmentno, Pointer rxframesize, Pointer rxframeoffset, Pointer rxframeno,
     // Pointer psize, Pointer p);
     // SoemEtherCATFoE
-    public int ecx_FOEdefinehook(SoemEtherCATMain.ecx_contextt context, CallBackFOEhook hook);
+    /**
+     * Caller must retain a strong Java reference to {@code hook} for the lifetime of the native context.
+     */
+    public int ecx_FOEdefinehook(SoemEtherCATMain.ecx_contextt context, FOEhook hook);
 
     public int ecx_FOEread(SoemEtherCATMain.ecx_contextt context, @u_int16_t int slave, Pointer filename,
             @u_int32_t long password, Pointer psize, Pointer p, int timeout);
@@ -631,6 +640,11 @@ public interface SoemLibrary {
 
     String ec_mbxerror2string(@u_int16_t int errorcode);
 
+    /**
+     * @deprecated JNR-FFI cannot pass 40-byte {@code ec_errort} structs by value safely; use
+     *             {@link #ecx_elist2string(SoemEtherCATMain.ecx_contextt)} instead.
+     */
+    @Deprecated
     String ecx_err2string(SoemEtherCATType.ec_errort Ec);
 
     String ecx_elist2string(SoemEtherCATMain.ecx_contextt context);

@@ -49,4 +49,36 @@ class LadderScriptsTest {
             assertNull(block.getBlockScript());
         }
     }
+
+    @Test
+    void scriptsInsideHistoryDequesAreCountedAndRemoved() {
+        LadderJson json = new LadderJson();
+        json.addLadder(new LadderJsonLadder(1, "main", 10, 10));
+
+        LadderHistory past = new LadderHistory(LadderCommandType.BLOCK_CHANGE);
+        LadderJsonLadder pastOrig = new LadderJsonLadder(1, 9, 1);
+        pastOrig.addBlock(new LadderJsonBlock(9, 1, "SCRIPT", false, false, "Y0", null, null, "pastOrig();"));
+        LadderJsonLadder pastRev = new LadderJsonLadder(1, 9, 1);
+        pastRev.addBlock(new LadderJsonBlock(9, 1, "SCRIPT", false, false, "Y0", null, null, "pastRev();"));
+        past.setOriginal(pastOrig);
+        past.setRevised(pastRev);
+
+        LadderHistory future = new LadderHistory(LadderCommandType.BLOCK_CHANGE);
+        LadderJsonLadder futureRev = new LadderJsonLadder(1, 9, 2);
+        futureRev.addBlock(new LadderJsonBlock(9, 2, "SCRIPT", false, false, "Y1", null, null, "futureRev();"));
+        future.setRevised(futureRev);
+
+        LadderHistoryManager hm = new LadderHistoryManager();
+        hm.push(past, -1);
+        hm.push(future, -1);
+        hm.undo(-1);
+        json.setHistoryManager(hm, -1);
+
+        assertEquals(3, LadderFileStore.countScripts(json));
+        assertEquals(3, LadderFileStore.removeScripts(json));
+        assertEquals(0, LadderFileStore.countScripts(json));
+        assertFalse(pastOrig.getBlocks().get(0).hasScript());
+        assertFalse(pastRev.getBlocks().get(0).hasScript());
+        assertFalse(futureRev.getBlocks().get(0).hasScript());
+    }
 }

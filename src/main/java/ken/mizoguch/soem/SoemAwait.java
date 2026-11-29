@@ -35,7 +35,7 @@ final class SoemAwait {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMillis));
 
         while (runningTasks.get() > 0) {
-            if (System.nanoTime() >= deadline) {
+            if ((System.nanoTime() - deadline) >= 0L) {
                 break;
             }
             try {

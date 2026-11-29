@@ -12,13 +12,16 @@ import java.nio.file.FileSystems;
 import java.nio.file.FileVisitResult;
 import static java.nio.file.FileVisitResult.CONTINUE;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
@@ -74,6 +77,7 @@ public class JavaLibrary {
     private static final String DEFAULT_LIBRARY_PATH = System.getProperty("java.library.path", "");
     private static final List<Path> PATHS = new ArrayList<>();
     private static final List<String> LIBS = new ArrayList<>();
+    private static Path extractRoot;
 
     /**
      *
@@ -120,6 +124,46 @@ public class JavaLibrary {
         return PATHS.stream().anyMatch((t) -> (t.equals(path)));
     }
 
+    private static synchronized Path getExtractRoot() throws IOException {
+        if ((extractRoot == null) || !Files.isDirectory(extractRoot)) {
+            if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+                extractRoot = Files.createTempDirectory("decotofu-lib-",
+                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            } else {
+                extractRoot = Files.createTempDirectory("decotofu-lib-");
+            }
+            final Path rootToClean = extractRoot;
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> deleteRecursivelyBestEffort(rootToClean)));
+        }
+        return extractRoot;
+    }
+
+    private static void deleteRecursivelyBestEffort(Path root) {
+        if ((root == null) || !Files.exists(root)) {
+            return;
+        }
+        try (var walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                }
+            });
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static boolean hasSymlinkBetween(Path root, Path target) {
+        Path current = root;
+        for (Path part : root.relativize(target)) {
+            current = current.resolve(part);
+            if (Files.isSymbolicLink(current)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      *
      * @param classLoader
@@ -139,51 +183,56 @@ public class JavaLibrary {
         }
 
         zipName = removeFileExtension(Paths.get(zipPath).getFileName());
-        for (int i = 0; i < 10; i++) {
-            Path local = Paths.get(System.getProperty("java.io.tmpdir"), getClassName() + "_" + getUserName() + "_" + i)
-                    .resolve(zipName);
-            // library paths check
-            if (isLibraryPath(local)) {
-                return true;
-            }
+        Path local;
+        try {
+            local = getExtractRoot().resolve(zipName + "_" + Integer.toHexString(zipPath.hashCode()))
+                    .toAbsolutePath().normalize();
+        } catch (IOException ex) {
+            Console.writeStackTrace(JavaLibrary.class.getName(), ex);
+            return false;
+        }
 
-            try (InputStream resourceStream = classLoader.getResourceAsStream(zipPath)) {
-                if (resourceStream == null) {
-                    Console.write(JavaLibrary.class.getName(), I18n.get("log.javaLibrary.resourceNotFound", zipPath), true);
-                    return false;
-                }
-                try (ZipInputStream zipInputStream = new ZipInputStream(resourceStream)) {
-                    ZipEntry zipEntry = zipInputStream.getNextEntry();
-                    while (zipEntry != null) {
-                        Path file = resolveZipEntry(local, zipEntry);
-                        if (file != null) {
-                            if (zipEntry.isDirectory()) {
-                                Files.createDirectories(file);
-                            } else {
-                                Files.createDirectories(file.getParent());
-                                Files.copy(zipInputStream, file, StandardCopyOption.REPLACE_EXISTING);
-                            }
-                        }
-                        zipInputStream.closeEntry();
-                        zipEntry = zipInputStream.getNextEntry();
-                    }
-                }
-            } catch (IOException ex) {
-                Console.writeStackTrace(JavaLibrary.class.getName(), ex);
-                continue;
-            }
-
-            synchronized (JavaLibrary.class) {
-                if (!isLibraryPath(local)) {
-                    // add PATHS
-                    PATHS.add(local);
-                }
-                // set java.library.path
-                refreshLibraryPath();
-            }
+        // library paths check
+        if (isLibraryPath(local)) {
             return true;
         }
-        return false;
+
+        try (InputStream resourceStream = classLoader.getResourceAsStream(zipPath)) {
+            if (resourceStream == null) {
+                Console.write(JavaLibrary.class.getName(), I18n.get("log.javaLibrary.resourceNotFound", zipPath), true);
+                return false;
+            }
+            Files.createDirectories(local);
+            try (ZipInputStream zipInputStream = new ZipInputStream(resourceStream)) {
+                ZipEntry zipEntry = zipInputStream.getNextEntry();
+                while (zipEntry != null) {
+                    Path file = resolveZipEntry(local, zipEntry);
+                    if (file != null) {
+                        if (zipEntry.isDirectory()) {
+                            Files.createDirectories(file);
+                        } else {
+                            Files.createDirectories(file.getParent());
+                            Files.copy(zipInputStream, file, StandardCopyOption.REPLACE_EXISTING);
+                        }
+                    }
+                    zipInputStream.closeEntry();
+                    zipEntry = zipInputStream.getNextEntry();
+                }
+            }
+        } catch (IOException ex) {
+            Console.writeStackTrace(JavaLibrary.class.getName(), ex);
+            return false;
+        }
+
+        synchronized (JavaLibrary.class) {
+            if (!isLibraryPath(local)) {
+                // add PATHS
+                PATHS.add(local);
+            }
+            // set java.library.path
+            refreshLibraryPath();
+        }
+        return true;
     }
 
     /**
@@ -194,10 +243,18 @@ public class JavaLibrary {
      * @return null when the entry would escape the destination directory
      */
     private static Path resolveZipEntry(Path targetDir, ZipEntry zipEntry) {
-        Path destination = targetDir.normalize();
-        Path file = destination.resolve(zipEntry.getName()).normalize();
+        Path destination = targetDir.toAbsolutePath().normalize();
+        Path file;
+        try {
+            file = destination.resolve(zipEntry.getName()).normalize();
+        } catch (InvalidPathException ex) {
+            Console.write(JavaLibrary.class.getName(),
+                    I18n.get("log.javaLibrary.zipSlip", zipEntry.getName()), true);
+            return null;
+        }
 
-        if (!file.startsWith(destination)) {
+        if (!file.startsWith(destination) || (!zipEntry.isDirectory() && file.equals(destination))
+                || hasSymlinkBetween(destination, file)) {
             Console.write(JavaLibrary.class.getName(),
                     I18n.get("log.javaLibrary.zipSlip", zipEntry.getName()), true);
             return null;
@@ -243,13 +300,13 @@ public class JavaLibrary {
             return false;
         }
 
-        for (int i = 0; i < 10; i++) {
-            Path local = Paths.get(System.getProperty("java.io.tmpdir"), getClassName() + "_" + getUserName() + "_" + i);
-            if (addResourceLibraryPath(classLoader, resourcePath, local, libraryName, systemLoad)) {
-                return true;
-            }
+        try {
+            Path local = getExtractRoot();
+            return addResourceLibraryPath(classLoader, resourcePath, local, libraryName, systemLoad);
+        } catch (IOException ex) {
+            Console.writeStackTrace(JavaLibrary.class.getName(), ex);
+            return false;
         }
-        return false;
     }
 
     /**
@@ -295,6 +352,8 @@ public class JavaLibrary {
             suffix = "";
         }
 
+        Path normalizedLocal = localPath.toAbsolutePath().normalize();
+        Path targetFile = normalizedLocal.resolve(prefix + libraryName + suffix);
         try (InputStream resourceStream = classLoader.getResourceAsStream(resourcePath)) {
             if (resourceStream == null) {
                 Console.write(JavaLibrary.class.getName(), I18n.get("log.javaLibrary.resourceNotFound", resourcePath), true);
@@ -302,26 +361,22 @@ public class JavaLibrary {
             }
 
             // mkdir
-            if (!Files.exists(localPath)) {
-                Files.createDirectories(localPath);
+            if (!Files.exists(normalizedLocal)) {
+                Files.createDirectories(normalizedLocal);
             }
             // copy file
-            Files.copy(resourceStream, localPath.resolve(prefix + libraryName + suffix),
-                    StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(resourceStream, targetFile, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ex) {
             Console.writeStackTrace(JavaLibrary.class.getName(), ex);
             return false;
         }
 
         synchronized (JavaLibrary.class) {
-            // library paths check
-            if (isLibraryPath(localPath)) {
-                return loadLibrary(libraryName, systemLoad);
+            if (!isLibraryPath(normalizedLocal)) {
+                PATHS.add(normalizedLocal);
             }
-            // add PATHS
-            PATHS.add(localPath);
-            // set java.library.path
-            return setLibraryPath(libraryName, systemLoad);
+            refreshLibraryPath();
+            return loadLibraryFile(libraryName, systemLoad, targetFile);
         }
     }
 
@@ -341,6 +396,7 @@ public class JavaLibrary {
                     return false;
                 }
             }
+            path = path.toAbsolutePath().normalize();
             if (isLibraryPath(path)) {
                 return loadLibrary(libraryName, systemLoad);
             }
@@ -394,12 +450,19 @@ public class JavaLibrary {
         if ((libraryName == null) || libraryName.isEmpty()) {
             return false;
         }
+        Path libraryFile = systemLoad ? findLibraryFile(libraryName) : null;
+        return loadLibraryFile(libraryName, systemLoad, libraryFile);
+    }
+
+    private static synchronized boolean loadLibraryFile(String libraryName, boolean systemLoad, Path libraryFile) {
+        if ((libraryName == null) || libraryName.isEmpty()) {
+            return false;
+        }
         if (isLibrary(libraryName)) {
             return false;
         }
         try {
             if (systemLoad) {
-                Path libraryFile = findLibraryFile(libraryName);
                 if (libraryFile != null) {
                     // System.load() takes an absolute path, so it does not depend on the
                     // library search path cached inside the class loader
@@ -411,6 +474,9 @@ public class JavaLibrary {
             LIBS.add(libraryName);
             return true;
         } catch (UnsatisfiedLinkError ex) {
+            if (libraryFile != null) {
+                Console.writeStackTrace(JavaLibrary.class.getName(), ex);
+            }
         } catch (SecurityException | NullPointerException ex) {
             Console.writeStackTrace(JavaLibrary.class.getName(), ex);
         }
@@ -424,6 +490,9 @@ public class JavaLibrary {
      * @return null when no library file was found
      */
     private static Path findLibraryFile(String libraryName) {
+        if ((libraryName == null) || libraryName.isEmpty()) {
+            return null;
+        }
         List<String> fileNames = new ArrayList<>();
 
         if (isWindows()) {
@@ -481,10 +550,9 @@ public class JavaLibrary {
             }
         });
 
-        // Since JDK 12 the cached ClassLoader.sys_paths field does not exist any more
-        // (JDK-8190173): the search path is resolved from java.library.path on every
-        // lookup, so updating the system property is enough for System.loadLibrary and
-        // for jnr-ffi, which reads the property again when it builds its search list.
+        // JDK 12+ caches StaticProperty.javaLibraryPath() inside ClassLoader at VM startup
+        // (so System.loadLibrary ignores later property updates), while jnr-ffi reads
+        // java.library.path dynamically and JavaLibrary.loadLibrary uses System.load(absolutePath).
         System.setProperty("java.library.path", pathString.toString());
         return pathString.toString();
     }

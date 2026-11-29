@@ -21,7 +21,7 @@ public class LadderIo {
     private volatile WebEngine webEngine_;
     private volatile Worker.State state_;
 
-    private String address_, comment_;
+    private volatile String address_, comment_;
     private volatile double value_;
 
     /**
@@ -29,7 +29,7 @@ public class LadderIo {
      * to the view of the io by the javafx application thread, so it is volatile
      */
     private volatile double cumulativeValue_;
-    private volatile boolean isDefaultLd_, isLd_, isLdRising_, isLdFalling_, isOldLd_;
+    private volatile boolean isDefaultLd_, isLd_, isLdRising_, isLdFalling_, isOldLd_, prevEdgeInput_;
 
     private final StringBuilder script_;
     private final Object lockScript_;
@@ -60,6 +60,7 @@ public class LadderIo {
         isLdRising_ = false;
         isLdFalling_ = false;
         isOldLd_ = false;
+        prevEdgeInput_ = false;
         script_ = new StringBuilder();
         lockScript_ = new Object();
         isCycled_ = false;
@@ -141,7 +142,7 @@ public class LadderIo {
     public synchronized boolean setValue(double value) {
         isDefaultLd_ = false;
         value_ = value;
-        isLd_ = (value != 0.0);
+        isLd_ = Double.isFinite(value) && (value != 0.0);
         checkEdge();
         isOldLd_ = isLd_;
         return isLd_;
@@ -155,7 +156,7 @@ public class LadderIo {
     public synchronized boolean setValueNot(double value) {
         isDefaultLd_ = true;
         value_ = value;
-        isLd_ = (value != 0.0);
+        isLd_ = Double.isFinite(value) && (value != 0.0);
         checkEdge();
         isOldLd_ = isLd_;
         return isLd_;
@@ -169,6 +170,7 @@ public class LadderIo {
         isLd_ = isDefaultLd_;
         value_ = 0.0;
         cumulativeValue_ = 0.0;
+        prevEdgeInput_ = false;
         checkEdge();
         isOldLd_ = isLd_;
         return isLd_;
@@ -180,9 +182,11 @@ public class LadderIo {
      * @return
      */
     public synchronized boolean setValueRising(double value) {
+        boolean cur = Double.isFinite(value) && (value != 0.0);
         isDefaultLd_ = false;
-        isLd_ = (value != 0.0) && (value_ == 0.0);
-        value_ = value;
+        isLd_ = cur && !prevEdgeInput_;
+        prevEdgeInput_ = cur;
+        value_ = isLd_ ? 1.0 : 0.0;
         checkEdge();
         isOldLd_ = isLd_;
         return isLdRising_;
@@ -194,9 +198,11 @@ public class LadderIo {
      * @return
      */
     public synchronized boolean setValueRisingNot(double value) {
+        boolean rungOn = !(Double.isFinite(value) && (value != 0.0));
         isDefaultLd_ = true;
-        isLd_ = !((value == 0.0) && (value_ != 0.0));
-        value_ = value;
+        isLd_ = !(rungOn && !prevEdgeInput_);
+        prevEdgeInput_ = rungOn;
+        value_ = isLd_ ? 1.0 : 0.0;
         checkEdge();
         isOldLd_ = isLd_;
         return isLdRising_;
@@ -208,9 +214,11 @@ public class LadderIo {
      * @return
      */
     public synchronized boolean setValueFalling(double value) {
+        boolean cur = Double.isFinite(value) && (value != 0.0);
         isDefaultLd_ = false;
-        isLd_ = (value == 0.0) && (value_ != 0.0);
-        value_ = value;
+        isLd_ = !cur && prevEdgeInput_;
+        prevEdgeInput_ = cur;
+        value_ = isLd_ ? 1.0 : 0.0;
         checkEdge();
         isOldLd_ = isLd_;
         return isLdFalling_;
@@ -222,9 +230,11 @@ public class LadderIo {
      * @return
      */
     public synchronized boolean setValueFallingNot(double value) {
+        boolean rungOn = !(Double.isFinite(value) && (value != 0.0));
         isDefaultLd_ = true;
-        isLd_ = !((value != 0.0) && (value_ == 0.0));
-        value_ = value;
+        isLd_ = !(!rungOn && prevEdgeInput_);
+        prevEdgeInput_ = rungOn;
+        value_ = isLd_ ? 1.0 : 0.0;
         checkEdge();
         isOldLd_ = isLd_;
         return isLdFalling_;
@@ -240,7 +250,8 @@ public class LadderIo {
     public synchronized boolean setValueTimer(double value, double time, long cycleTime) {
         isDefaultLd_ = false;
         if (value != 0.0) {
-            cumulativeValue_ += (cycleTime / 1000000.0);
+            long dt = Math.max(0L, cycleTime);
+            cumulativeValue_ += (dt / 1000000.0);
             if ((time <= cumulativeValue_)) {
                 value_ = value;
                 isLd_ = true;
@@ -268,7 +279,8 @@ public class LadderIo {
     public synchronized boolean setValueTimerNot(double value, double time, long cycleTime) {
         isDefaultLd_ = true;
         if (value != 0.0) {
-            cumulativeValue_ += (cycleTime / 1000000.0);
+            long dt = Math.max(0L, cycleTime);
+            cumulativeValue_ += (dt / 1000000.0);
             if (time > cumulativeValue_) {
                 value_ = value;
                 isLd_ = true;
@@ -340,16 +352,20 @@ public class LadderIo {
         return isLd_;
     }
 
+    private synchronized void clearDefaultLd() {
+        isDefaultLd_ = false;
+    }
+
     /**
      *
      * @param script
      * @return
      */
     public boolean setScript(String script) {
-        if ((webEngine_ == null) || (script == null)) {
+        if ((webEngine_ == null) || (script == null) || script.isEmpty()) {
             return false;
         }
-        isDefaultLd_ = false;
+        clearDefaultLd();
         boolean scheduleExecution;
         synchronized (lockScript_) {
             if (!isScriptLengthAcceptable(script_.length(), script.length())) {
@@ -360,28 +376,36 @@ public class LadderIo {
                 return false;
             }
             scheduleExecution = (script_.length() == 0);
-            script_.append(script).append(";");
+            script_.append(script).append("\n");
         }
         if (scheduleExecution) {
-            Platform.runLater(() -> {
-                String executeScript;
+            try {
+                Platform.runLater(() -> {
+                    String executeScript;
 
-                synchronized (lockScript_) {
-                    executeScript = script_.toString();
-                    script_.setLength(0);
-                }
-                if (executeScript.length() > 0) {
-                    WebEngine webEngine = webEngine_;
-                    if ((webEngine != null) && (state_ == Worker.State.SUCCEEDED)) {
-                        try {
-                            Object scriptResult = webEngine.executeScript(executeScript);
-                            setScriptValue(scriptResult);
-                        } catch (JSException | ClassCastException ex) {
-                            Console.writeStackTrace(LadderIo.class.getName(), ex);
+                    synchronized (lockScript_) {
+                        executeScript = script_.toString();
+                        script_.setLength(0);
+                    }
+                    if (executeScript.length() > 0) {
+                        WebEngine webEngine = webEngine_;
+                        if ((webEngine != null) && (state_ == Worker.State.SUCCEEDED)) {
+                            try {
+                                Object scriptResult = webEngine.executeScript(executeScript);
+                                setScriptValue(scriptResult);
+                            } catch (JSException | ClassCastException ex) {
+                                Console.writeStackTrace(LadderIo.class.getName(), ex);
+                            }
                         }
                     }
+                });
+            } catch (IllegalStateException ex) {
+                synchronized (lockScript_) {
+                    script_.setLength(0);
                 }
-            });
+                Console.writeStackTrace(LadderIo.class.getName(), ex);
+                return false;
+            }
         }
         return true;
     }
@@ -399,7 +423,7 @@ public class LadderIo {
                 value_ = number.doubleValue();
             }
         }
-        isLd_ = (value_ != 0.0);
+        isLd_ = Double.isFinite(value_) && (value_ != 0.0);
         checkEdge();
         isOldLd_ = isLd_;
     }

@@ -7,8 +7,10 @@ package ken.mizoguch.ladders;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +33,7 @@ public class Ladder {
     private final List<LadderGrid> outGrids_;
     private final Map<Integer, List<LadderGrid>> inConnectGrids_;
     private final Map<Integer, List<LadderGrid>> outConnectGrids_;
+    private LadderGrid[][] outConnectGridArray_;
 
     private int[] connectNumbers_;
     private int[] runConnectNumbers_;
@@ -39,6 +42,8 @@ public class Ladder {
      * only once, so that the cycle does not write a message at every cycle
      */
     private final Set<String> runIoErrorSet_;
+    private final Set<String> runDivZeroErrorSet_;
+    private final Set<LadderIo> writtenIoThisScan_;
     private int column_, row_;
     private int idx_;
     private String name_;
@@ -57,7 +62,10 @@ public class Ladder {
         outGrids_ = new ArrayList<>();
         inConnectGrids_ = new HashMap<>();
         outConnectGrids_ = new HashMap<>();
+        outConnectGridArray_ = new LadderGrid[0][];
         runIoErrorSet_ = new HashSet<>();
+        runDivZeroErrorSet_ = new HashSet<>();
+        writtenIoThisScan_ = Collections.newSetFromMap(new IdentityHashMap<>());
 
         column_ = gridColumn;
         row_ = gridRow;
@@ -166,6 +174,7 @@ public class Ladder {
         if (column_ != column) {
             column_ = column;
             connectNumbers_ = new int[column_ * row_];
+            runConnectNumbers_ = new int[column_ * row_];
         }
     }
 
@@ -185,6 +194,7 @@ public class Ladder {
         if (row_ != row) {
             row_ = row;
             connectNumbers_ = new int[column_ * row_];
+            runConnectNumbers_ = new int[column_ * row_];
         }
     }
 
@@ -279,7 +289,9 @@ public class Ladder {
         outGrids_.clear();
         inConnectGrids_.clear();
         outConnectGrids_.clear();
+        outConnectGridArray_ = new LadderGrid[0][];
         runIoErrorSet_.clear();
+        runDivZeroErrorSet_.clear();
         isConnectFailed_ = false;
 
         connectNumberLast = 1;
@@ -292,11 +304,65 @@ public class Ladder {
             grid = grid.getDownLadderGrid();
         }
         outGrids_.sort((LadderGrid t, LadderGrid t1) -> {
-            return t.getRowIndex() - t1.getRowIndex();
+            return Integer.compare(t.getRowIndex(), t1.getRowIndex());
         });
+
+        outConnectGridArray_ = new LadderGrid[connectNumberLast + 1][];
+        for (Map.Entry<Integer, List<LadderGrid>> entry : outConnectGrids_.entrySet()) {
+            int connectNumber = entry.getKey();
+            List<LadderGrid> grids = entry.getValue();
+            if ((connectNumber >= 0) && (connectNumber < outConnectGridArray_.length) && (grids != null)) {
+                outConnectGridArray_[connectNumber] = grids.toArray(new LadderGrid[0]);
+            }
+        }
+        detectConnectCycles();
 
         runConnectNumbers_ = new int[column_ * row_];
         return !isConnectFailed_;
+    }
+
+    private void detectConnectCycles() {
+        int[] color = new int[column_ * row_];
+        for (LadderGrid g : outGrids_) {
+            detectCycleFrom(g, color);
+        }
+        for (List<LadderGrid> list : outConnectGrids_.values()) {
+            if (list != null) {
+                for (LadderGrid g : list) {
+                    detectCycleFrom(g, color);
+                }
+            }
+        }
+    }
+
+    private void detectCycleFrom(LadderGrid grid, int[] color) {
+        if (grid == null) {
+            return;
+        }
+        int idx = blockIndex(grid);
+        if (color[idx] == 2) {
+            return;
+        }
+        if (color[idx] == 1) {
+            writeCycleError(grid);
+            return;
+        }
+        color[idx] = 1;
+        int connectNumber = grid.getInConnectNumber();
+        if ((connectNumber > 1) && (connectNumber < outConnectGridArray_.length)) {
+            LadderGrid[] upstreams = outConnectGridArray_[connectNumber];
+            if (upstreams != null) {
+                for (LadderGrid upstream : upstreams) {
+                    int upIdx = blockIndex(upstream);
+                    if (color[upIdx] == 1) {
+                        writeCycleError(upstream);
+                    } else if (color[upIdx] == 0) {
+                        detectCycleFrom(upstream, color);
+                    }
+                }
+            }
+        }
+        color[idx] = 2;
     }
 
     private int connectRoute(CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap,
@@ -463,12 +529,14 @@ public class Ladder {
                         connectNumberLast = connectRoute(ioMap, ioTreeTable, rgrid, connectNumberLast + 1,
                                 connectNumberLast + 1);
                     } else if (grid.getOutConnectNumber() == 0) {
-                        grid.setOutConnectNumber(
-                                connectNumbers_[blockIndex(rgrid)]);
-                        outConnectGrids_.putIfAbsent(
-                                connectNumbers_[blockIndex(rgrid)],
-                                new ArrayList<>());
-                        outConnectGrids_.get(connectNumbers_[blockIndex(rgrid)]).add(grid);
+                        int targetConnect = connectNumbers_[blockIndex(rgrid)];
+                        if (targetConnect == connectNumber) {
+                            writeConnectError(grid, rgrid);
+                        } else {
+                            grid.setOutConnectNumber(targetConnect);
+                            outConnectGrids_.putIfAbsent(targetConnect, new ArrayList<>());
+                            outConnectGrids_.get(targetConnect).add(grid);
+                        }
                     }
                 }
             }
@@ -492,11 +560,17 @@ public class Ladder {
      * @param cycleTime
      */
     public void run(CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap, long cycleTime) {
+        run(ioMap, cycleTime, true);
+    }
+
+    public void run(CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap, long cycleTime,
+            boolean scriptEnable) {
         LadderGrid grid;
         LadderIo io;
         int idx, index, size;
 
         Arrays.fill(runConnectNumbers_, 0);
+        writtenIoThisScan_.clear();
         for (index = 0, size = outGrids_.size(); index < size; index++) {
             grid = outGrids_.get(index);
             idx = addressIndex(grid.getAddress());
@@ -515,94 +589,119 @@ public class Ladder {
                 switch (grid.getBlock()) {
                     case OUT -> {
                         io.setValue(1);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case OUT_NOT -> {
                         io.setValueNot(0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case OUT_RISING -> {
                         io.setValueRising(1);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case OUT_RISING_NOT -> {
                         io.setValueRisingNot(0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case OUT_FALLING -> {
                         io.setValueFalling(1);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case OUT_FALLING_NOT -> {
                         io.setValueFallingNot(0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case SET -> {
                         io.setValue(1);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case RESET -> {
                         io.resetValue();
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case AND_BITS -> {
                         io.setValue(
                                 (long) functionValue(ioMap, grid, 0)
                                         & (long) functionValue(ioMap, grid, 1));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case OR_BITS -> {
                         io.setValue(
                                 (long) functionValue(ioMap, grid, 0)
                                         | (long) functionValue(ioMap, grid, 1));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case XOR_BITS -> {
                         io.setValue(
                                 (long) functionValue(ioMap, grid, 0)
                                         ^ (long) functionValue(ioMap, grid, 1));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case NOT_BITS -> {
                         io.setValue(~(long) functionValue(ioMap, grid, 0));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case ADDITION -> {
                         io.setValue(
                                 functionValue(ioMap, grid, 0) + functionValue(ioMap, grid, 1));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case SUBTRACTION -> {
                         io.setValue(
                                 functionValue(ioMap, grid, 0) - functionValue(ioMap, grid, 1));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case MULTIPLICATION -> {
                         io.setValue(
                                 functionValue(ioMap, grid, 0) * functionValue(ioMap, grid, 1));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case DIVISION -> {
-                        io.setValue(
-                                functionValue(ioMap, grid, 0) / functionValue(ioMap, grid, 1));
+                        double divisor = functionValue(ioMap, grid, 1);
+                        if ((divisor == 0.0) || !Double.isFinite(divisor)) {
+                            io.setValue(0.0);
+                            writeDivZeroError(grid);
+                        } else {
+                            io.setValue(functionValue(ioMap, grid, 0) / divisor);
+                        }
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case AVERAGE -> {
                         io.setValue(
                                 (functionValue(ioMap, grid, 0) + functionValue(ioMap, grid, 1))
                                         / 2.0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case SHIFT_LEFT_BITS -> {
-                        io.setValue(
-                                (long) functionValue(ioMap, grid, 0)
-                                        << (long) functionValue(ioMap, grid, 1));
+                        long lhs = (long) functionValue(ioMap, grid, 0);
+                        long shift = (long) functionValue(ioMap, grid, 1);
+                        io.setValue(((shift < 0L) || (shift >= 64L)) ? 0L : (lhs << shift));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case SHIFT_RIGHT_BITS -> {
-                        io.setValue(
-                                (long) functionValue(ioMap, grid, 0)
-                                        >> (long) functionValue(ioMap, grid, 1));
+                        long lhs = (long) functionValue(ioMap, grid, 0);
+                        long shift = (long) functionValue(ioMap, grid, 1);
+                        long res = (shift < 0L) ? 0L : ((shift >= 64L) ? ((lhs < 0L) ? -1L : 0L) : (lhs >> shift));
+                        io.setValue(res);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case SIGMOID -> {
@@ -610,34 +709,44 @@ public class Ladder {
                                 (Math.tanh(functionValue(ioMap, grid, 0)
                                         * functionValue(ioMap, grid, 1) / 2.0)
                                         + 1.0) / 2.0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case RANDOM -> {
                         io.setValue(Math.random());
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case TIMER -> {
                         io.setValueTimer(1, functionValue(ioMap, grid, 0), cycleTime);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case TIMER_NOT -> {
                         io.setValueTimerNot(1, functionValue(ioMap, grid, 0), cycleTime);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case COUNTER -> {
                         io.setValueCounter(1, functionValue(ioMap, grid, 0));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case COUNTER_NOT -> {
                         io.setValueCounterNot(1, functionValue(ioMap, grid, 0));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case MOVE -> {
                         io.setValue(functionValue(ioMap, grid, 0));
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     case SCRIPT -> {
-                        io.setScript(grid.getBlockScript());
+                        if (scriptEnable) {
+                            io.setScript(grid.getBlockScript());
+                        }
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
                     default -> {
@@ -647,41 +756,51 @@ public class Ladder {
                 switch (grid.getBlock()) {
                     case OUT -> {
                         io.setValue(0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     case OUT_NOT -> {
                         io.setValueNot(1);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     case OUT_RISING -> {
                         io.setValueRising(0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     case OUT_RISING_NOT -> {
                         io.setValueRisingNot(1);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     case OUT_FALLING -> {
                         io.setValueFalling(0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     case OUT_FALLING_NOT -> {
                         io.setValueFallingNot(1);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     case TIMER -> {
                         io.setValueTimer(0, 0, 0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     case TIMER_NOT -> {
                         io.setValueTimerNot(0, 0, 0);
+                        writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     case SET, RESET, AND_BITS, OR_BITS, XOR_BITS, NOT_BITS, ADDITION,
                             SUBTRACTION, MULTIPLICATION, DIVISION, AVERAGE, SHIFT_LEFT_BITS,
                             SHIFT_RIGHT_BITS, SIGMOID, RANDOM, COUNTER, COUNTER_NOT, MOVE,
                             SCRIPT -> {
-                        io.checkEdge();
+                        if (!writtenIoThisScan_.contains(io)) {
+                            io.checkEdge();
+                        }
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
                     default -> {
@@ -763,21 +882,23 @@ public class Ladder {
             int connectNumber = grid.getInConnectNumber();
 
             if (connectNumber > 1) {
-                List<LadderGrid> connectGrids = outConnectGrids_.get(connectNumber);
+                LadderGrid[] connectGrids = ((outConnectGridArray_ != null)
+                        && (connectNumber < outConnectGridArray_.length))
+                                ? outConnectGridArray_[connectNumber]
+                                : null;
                 if (connectGrids == null) {
                     return false;
                 }
-                LadderGrid ladderGrid;
-                int index, size;
-                for (index = 0, size = connectGrids.size(); index < size; index++) {
-                    ladderGrid = connectGrids.get(index);
-                    if (runConnectNumbers_[blockIndex(ladderGrid)] == 0) {
+                for (LadderGrid ladderGrid : connectGrids) {
+                    int bidx = blockIndex(ladderGrid);
+                    if (runConnectNumbers_[bidx] == 0) {
+                        runConnectNumbers_[bidx] = -2;
                         if (runRoute(ioMap, ladderGrid)) {
-                            runConnectNumbers_[blockIndex(ladderGrid)] = 1;
+                            runConnectNumbers_[bidx] = 1;
                             return true;
                         }
-                        runConnectNumbers_[blockIndex(ladderGrid)] = -1;
-                    } else if (runConnectNumbers_[blockIndex(ladderGrid)] > 0) {
+                        runConnectNumbers_[bidx] = -1;
+                    } else if (runConnectNumbers_[bidx] > 0) {
                         return true;
                     }
                 }
@@ -859,22 +980,23 @@ public class Ladder {
                 int connectNumber = grid.getInConnectNumber();
 
                 if (connectNumber > 1) {
-                    List<LadderGrid> connectGrids = outConnectGrids_.get(connectNumber);
+                    LadderGrid[] connectGrids = ((outConnectGridArray_ != null)
+                            && (connectNumber < outConnectGridArray_.length))
+                                    ? outConnectGridArray_[connectNumber]
+                                    : null;
                     if (connectGrids == null) {
                         return false;
                     }
-                    LadderGrid ladderGrid;
-                    int index, size;
-
-                    for (index = 0, size = connectGrids.size(); index < size; index++) {
-                        ladderGrid = connectGrids.get(index);
-                        if (runConnectNumbers_[blockIndex(ladderGrid)] == 0) {
+                    for (LadderGrid ladderGrid : connectGrids) {
+                        int bidx = blockIndex(ladderGrid);
+                        if (runConnectNumbers_[bidx] == 0) {
+                            runConnectNumbers_[bidx] = -2;
                             if (runRoute(ioMap, ladderGrid)) {
-                                runConnectNumbers_[blockIndex(ladderGrid)] = 1;
+                                runConnectNumbers_[bidx] = 1;
                                 return true;
                             }
-                            runConnectNumbers_[blockIndex(ladderGrid)] = -1;
-                        } else if (runConnectNumbers_[blockIndex(ladderGrid)] > 0) {
+                            runConnectNumbers_[bidx] = -1;
+                        } else if (runConnectNumbers_[bidx] > 0) {
                             return true;
                         }
                     }
@@ -1069,6 +1191,18 @@ public class Ladder {
      * @param grid
      * @param next the block the route goes to
      */
+    private void writeDivZeroError(LadderGrid grid) {
+        String key = grid.getColumnIndex() + "," + grid.getRowIndex();
+        if (runDivZeroErrorSet_.add(key)) {
+            writeLog(I18n.get("log.ladder.divisionByZero", grid.getColumnIndex(), grid.getRowIndex()), true);
+        }
+    }
+
+    private void writeCycleError(LadderGrid grid) {
+        writeLog(I18n.get("log.ladder.cycleGraphLoop", grid.getColumnIndex(), grid.getRowIndex()), true);
+        isConnectFailed_ = true;
+    }
+
     private void writeConnectError(LadderGrid grid, LadderGrid next) {
         writeLog(I18n.get("log.ladder.connectionFailedEdge", grid.getColumnIndex(), grid.getRowIndex(),
                 next.getColumnIndex(), next.getRowIndex()), true);

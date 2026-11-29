@@ -376,4 +376,161 @@ class LadderTest {
         ladder.setOutGrids(grids(emptyAddr));
         assertDoesNotThrow(() -> ladder.run(map, CYCLE_TIME));
     }
+
+    @Test
+    void cyclicContactGraphCompletesWithoutStackOverflow() {
+        Ladder ladder = newGridLadder(1, 5, 4);
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap();
+
+        ladder.findGrid(1, 1).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 1).setAddress("A");
+        ladder.findGrid(2, 1).setBlock(LadderBlock.CONNECT_LINE);
+        ladder.findGrid(2, 1).setVerticalOr(true);
+        ladder.findGrid(3, 1).setBlock(LadderBlock.CONNECT_LINE);
+        ladder.findGrid(3, 1).setVerticalOr(true);
+        ladder.findGrid(3, 2).setBlock(LadderBlock.CONNECT_LINE);
+        ladder.findGrid(3, 2).setVerticalOr(true);
+        ladder.findGrid(3, 3).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(3, 3).setAddress("D");
+        ladder.findGrid(4, 3).setBlock(LadderBlock.OUT);
+        ladder.findGrid(4, 3).setAddress("Y");
+
+        ladder.findGrid(2, 2).setBlock(LadderBlock.CONNECT_LINE);
+        ladder.findGrid(1, 2).setBlock(LadderBlock.CONNECT_LINE);
+        ladder.findGrid(1, 2).setVerticalOr(true);
+        ladder.findGrid(1, 3).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 3).setAddress("B");
+        ladder.findGrid(2, 3).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(2, 3).setAddress("C");
+
+        assertFalse(ladder.connectLadder(map, null));
+
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("A").setValue(0.0);
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("B").setValue(1.0);
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("C").setValue(1.0);
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("D").setValue(1.0);
+
+        assertDoesNotThrow(() -> ladder.run(map, CYCLE_TIME));
+        assertEquals(0.0, map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("Y").getValue());
+    }
+
+    @Test
+    void divisionByZeroSetsZeroAndDoesNotThrow() {
+        Ladder ladder = new Ladder(1, "ladder", 4, 3);
+        LadderGrid div = outGrid(1, 1, LadderBlock.DIVISION, "QUOT");
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap("QUOT", "DIV");
+
+        div.getBlockFunctions()[0].setNumber(true);
+        div.getBlockFunctions()[0].setValue(10.0);
+        div.getBlockFunctions()[1].setAddress("DIV");
+        ladder.addLadderGrid(div);
+        ladder.setOutGrids(grids(div));
+
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("DIV").setValue(0.0);
+        assertDoesNotThrow(() -> ladder.run(map, CYCLE_TIME));
+        assertEquals(0.0, map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("QUOT").getValue());
+
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("DIV").setValue(Double.NaN);
+        assertDoesNotThrow(() -> ladder.run(map, CYCLE_TIME));
+        assertEquals(0.0, map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("QUOT").getValue());
+    }
+
+    @Test
+    void shiftBitsHandlesOutOfRangeShiftCountsSafely() {
+        Ladder ladder = new Ladder(1, "ladder", 4, 4);
+        LadderGrid shl = outGrid(1, 1, LadderBlock.SHIFT_LEFT_BITS, "SFL");
+        LadderGrid shr = outGrid(2, 1, LadderBlock.SHIFT_RIGHT_BITS, "SFR");
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap("SFL", "SFR", "SRC", "SHIFT");
+
+        shl.getBlockFunctions()[0].setNumber(true);
+        shl.getBlockFunctions()[0].setValue(1.0);
+        shl.getBlockFunctions()[1].setAddress("SHIFT");
+
+        shr.getBlockFunctions()[0].setAddress("SRC");
+        shr.getBlockFunctions()[1].setAddress("SHIFT");
+
+        ladder.addLadderGrid(shl);
+        ladder.addLadderGrid(shr);
+        ladder.setOutGrids(grids(shl, shr));
+
+        LadderIo src = map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("SRC");
+        LadderIo shift = map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("SHIFT");
+        LadderIo sfl = map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("SFL");
+        LadderIo sfr = map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("SFR");
+
+        src.setValue(16.0);
+        shift.setValue(64.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(0.0, sfl.getValue());
+        assertEquals(0.0, sfr.getValue());
+
+        src.setValue(-16.0);
+        shift.setValue(64.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(-1.0, sfr.getValue());
+
+        src.setValue(16.0);
+        shift.setValue(-1.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(0.0, sfl.getValue());
+        assertEquals(0.0, sfr.getValue());
+
+        src.setValue(16.0);
+        shift.setValue(3.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(8.0, sfl.getValue());
+        assertEquals(2.0, sfr.getValue());
+    }
+
+    @Test
+    void setFollowedByInactiveResetPreservesRisingEdge() {
+        Ladder ladder = newGridLadder(1, 3, 3);
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap();
+
+        ladder.findGrid(1, 1).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 1).setAddress("EN");
+        ladder.findGrid(2, 1).setBlock(LadderBlock.SET);
+        ladder.findGrid(2, 1).setAddress("M0");
+
+        ladder.findGrid(1, 2).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 2).setAddress("RST");
+        ladder.findGrid(2, 2).setBlock(LadderBlock.RESET);
+        ladder.findGrid(2, 2).setAddress("M0");
+
+        assertTrue(ladder.connectLadder(map, null));
+
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("EN").setValue(1.0);
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("RST").setValue(0.0);
+        ladder.run(map, CYCLE_TIME);
+
+        LadderIo m0 = map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("M0");
+        assertTrue(m0.isLd());
+        assertTrue(m0.isLdRising());
+    }
+
+    @Test
+    void scriptBlockRespectsScriptEnableFlag() {
+        Ladder ladder = new Ladder(1, "ladder", 4, 3);
+        LadderGrid scriptGrid = outGrid(1, 1, LadderBlock.SCRIPT, "S0");
+        scriptGrid.setBlockScript("x = 1;");
+
+        List<String> calls = new ArrayList<>();
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap();
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).put("S0", new LadderIo("S0") {
+            @Override
+            public boolean setScript(String script) {
+                calls.add(script);
+                return true;
+            }
+        });
+
+        ladder.addLadderGrid(scriptGrid);
+        ladder.setOutGrids(grids(scriptGrid));
+
+        ladder.run(map, CYCLE_TIME, false);
+        assertTrue(calls.isEmpty());
+
+        ladder.run(map, CYCLE_TIME, true);
+        assertEquals(List.of("x = 1;"), calls);
+    }
 }

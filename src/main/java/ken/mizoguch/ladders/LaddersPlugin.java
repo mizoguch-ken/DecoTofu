@@ -41,6 +41,341 @@ public class LaddersPlugin implements WebViewerPlugin {
     private final Deque<String> pendingTraceEvents_ = new ArrayDeque<>();
     private String traceCallback_;
     private boolean traceFlushScheduled_;
+    private final JsApi jsApi_ = new JsApi();
+
+    public final class JsApi {
+
+        private JsApi() {
+        }
+
+        public Boolean isShowing() {
+            return LaddersPlugin.this.isShowing();
+        }
+
+        public void show() {
+            LaddersPlugin.this.show();
+        }
+
+        public void hide() {
+            LaddersPlugin.this.hide();
+        }
+
+        public Boolean isFocused() {
+            return LaddersPlugin.this.isFocused();
+        }
+
+        public void requestFocus() {
+            LaddersPlugin.this.requestFocus();
+        }
+
+        public String getTitle() {
+            return LaddersPlugin.this.getTitle();
+        }
+
+        public void setTitle(String title) {
+            LaddersPlugin.this.setTitle(title);
+        }
+
+        public Double getWidth() {
+            return LaddersPlugin.this.getWidth();
+        }
+
+        public void setWidth(double value) {
+            LaddersPlugin.this.setWidth(value);
+        }
+
+        public Double getMinWidth() {
+            return LaddersPlugin.this.getMinWidth();
+        }
+
+        public void setMinWidth(double value) {
+            LaddersPlugin.this.setMinWidth(value);
+        }
+
+        public Double getMaxWidth() {
+            return LaddersPlugin.this.getMaxWidth();
+        }
+
+        public void setMaxWidth(double value) {
+            LaddersPlugin.this.setMaxWidth(value);
+        }
+
+        public Double getHeight() {
+            return LaddersPlugin.this.getHeight();
+        }
+
+        public void setHeight(double value) {
+            LaddersPlugin.this.setHeight(value);
+        }
+
+        public Double getMinHeight() {
+            return LaddersPlugin.this.getMinHeight();
+        }
+
+        public void setMinHeight(double value) {
+            LaddersPlugin.this.setMinHeight(value);
+        }
+
+        public Double getMaxHeight() {
+            return LaddersPlugin.this.getMaxHeight();
+        }
+
+        public void setMaxHeight(double value) {
+            LaddersPlugin.this.setMaxHeight(value);
+        }
+
+        public Double getOpacity() {
+            return LaddersPlugin.this.getOpacity();
+        }
+
+        public void setOpacity(double value) {
+            LaddersPlugin.this.setOpacity(value);
+        }
+
+        public Boolean isAlwaysOnTop() {
+            return LaddersPlugin.this.isAlwaysOnTop();
+        }
+
+        public void setAlwaysOnTop(boolean state) {
+            LaddersPlugin.this.setAlwaysOnTop(state);
+        }
+
+        public Boolean isMaximized() {
+            return LaddersPlugin.this.isMaximized();
+        }
+
+        public void setMaximized(boolean state) {
+            LaddersPlugin.this.setMaximized(state);
+        }
+
+        public Double getX() {
+            return LaddersPlugin.this.getX();
+        }
+
+        public void setX(double value) {
+            LaddersPlugin.this.setX(value);
+        }
+
+        public Double getY() {
+            return LaddersPlugin.this.getY();
+        }
+
+        public void setY(double value) {
+            LaddersPlugin.this.setY(value);
+        }
+
+        public void toBack() {
+            LaddersPlugin.this.toBack();
+        }
+
+        public void toFront() {
+            LaddersPlugin.this.toFront();
+        }
+
+        public Integer getHistoryGeneration() {
+            return LaddersPlugin.this.getHistoryGeneration();
+        }
+
+        public void setHistoryGeneration(int historyGeneration) {
+            LaddersPlugin.this.setHistoryGeneration(historyGeneration);
+        }
+
+        public Long getIdealCycleTime() {
+            return LaddersPlugin.this.getIdealCycleTime();
+        }
+
+        public void setIdealCycleTime(long idealCycleTime) {
+            LaddersPlugin.this.setIdealCycleTime(idealCycleTime);
+        }
+
+        public Long getCycleTime() {
+            return LaddersPlugin.this.getCycleTime();
+        }
+
+        public Long getMinCycleTime() {
+            return LaddersPlugin.this.getMinCycleTime();
+        }
+
+        public Long getMaxCycleTime() {
+            return LaddersPlugin.this.getMaxCycleTime();
+        }
+
+        public Boolean isRunning() {
+            return LaddersPlugin.this.isRunning();
+        }
+
+        public Boolean isChanged() {
+            return LaddersPlugin.this.isChanged();
+        }
+
+        public Boolean isScriptEnable() {
+            return LaddersPlugin.this.isScriptEnable();
+        }
+
+        public void setScriptEnable(boolean enable) {
+            LaddersPlugin.this.setScriptEnable(enable);
+        }
+
+        public void registerWeb() {
+            LaddersPlugin.this.registerWeb();
+        }
+
+        public void unregisterWeb() {
+            LaddersPlugin.this.unregisterWeb();
+        }
+
+        public Boolean registerSoemIn(String address, int slave, long bitsOffset, long bitsMask) {
+            return LaddersPlugin.this.registerSoemIn(address, slave, bitsOffset, bitsMask);
+        }
+
+        public Boolean registerSoemOut(String address, int slave, long bitsOffset, long bitsMask) {
+            return LaddersPlugin.this.registerSoemOut(address, slave, bitsOffset, bitsMask);
+        }
+
+        public void unregisterSoem() {
+            LaddersPlugin.this.unregisterSoem();
+        }
+
+        public Double getValue(String address) {
+            return LaddersPlugin.this.getValue(address);
+        }
+
+        public void setValue(String address, double value) {
+            LaddersPlugin.this.setValue(address, value);
+        }
+
+        public String getComment(String address) {
+            return LaddersPlugin.this.getComment(address);
+        }
+
+        public Boolean connect() {
+            return LaddersPlugin.this.connect();
+        }
+
+        public Boolean run() {
+            return LaddersPlugin.this.run();
+        }
+
+        public void stop() {
+            LaddersPlugin.this.stop();
+        }
+
+        public Boolean fileNew() {
+            return LaddersPlugin.this.fileNew();
+        }
+
+        public Boolean fileOpen(String path) {
+            return LaddersPlugin.this.fileOpen(path);
+        }
+
+        public Boolean fileSave() {
+            return LaddersPlugin.this.fileSave();
+        }
+
+        public Boolean fileSaveAs() {
+            return LaddersPlugin.this.fileSaveAs();
+        }
+
+        public Boolean exportPdf() {
+            return LaddersPlugin.this.exportPdf();
+        }
+
+        public String getFileName() {
+            return LaddersPlugin.this.getFileName();
+        }
+
+        public String getFilePath() {
+            return LaddersPlugin.this.getFilePath();
+        }
+
+        public String snapshot() {
+            return LaddersPlugin.this.snapshot();
+        }
+
+        public String snapshot(String filterJson) {
+            return LaddersPlugin.this.snapshot(filterJson);
+        }
+
+        public String addresses() {
+            return LaddersPlugin.this.addresses();
+        }
+
+        public String addresses(boolean includeLocal) {
+            return LaddersPlugin.this.addresses(includeLocal);
+        }
+
+        public String structure() {
+            return LaddersPlugin.this.structure();
+        }
+
+        public String structure(boolean includeScripts) {
+            return LaddersPlugin.this.structure(includeScripts);
+        }
+
+        public String setValues(String valuesJson) {
+            return LaddersPlugin.this.setValues(valuesJson);
+        }
+
+        public String setWritableBounds(String boundsJson) {
+            return LaddersPlugin.this.setWritableBounds(boundsJson);
+        }
+
+        public String getWritableBounds() {
+            return LaddersPlugin.this.getWritableBounds();
+        }
+
+        public String applySafeAction(String actionJson) {
+            return LaddersPlugin.this.applySafeAction(actionJson);
+        }
+
+        public String startTrace() {
+            return LaddersPlugin.this.startTrace();
+        }
+
+        public String startTrace(String optionsJson) {
+            return LaddersPlugin.this.startTrace(optionsJson);
+        }
+
+        public void stopTrace() {
+            LaddersPlugin.this.stopTrace();
+        }
+
+        public void clearTrace() {
+            LaddersPlugin.this.clearTrace();
+        }
+
+        public String trace() {
+            return LaddersPlugin.this.trace();
+        }
+
+        public String trace(int limit) {
+            return LaddersPlugin.this.trace(limit);
+        }
+
+        public String drainTrace() {
+            return LaddersPlugin.this.drainTrace();
+        }
+
+        public String drainTrace(int limit) {
+            return LaddersPlugin.this.drainTrace(limit);
+        }
+
+        public String drainObservations() {
+            return LaddersPlugin.this.drainObservations();
+        }
+
+        public String drainObservations(int limit) {
+            return LaddersPlugin.this.drainObservations(limit);
+        }
+
+        public String recordFeedback(String feedbackJson) {
+            return LaddersPlugin.this.recordFeedback(feedbackJson);
+        }
+
+        public Boolean setOnTraceEvent(String callbackName) {
+            return LaddersPlugin.this.setOnTraceEvent(callbackName);
+        }
+    }
 
     /**
      *
@@ -718,9 +1053,18 @@ public class LaddersPlugin implements WebViewerPlugin {
         WebEngine engine = webEngine_;
         if ((engine != null) && (state_ == Worker.State.SUCCEEDED)) {
             for (String evJson : batch) {
-                engine.executeScript(callback + "(" + LadderTelemetry.GSON.toJson(evJson) + ");");
+                try {
+                    engine.executeScript(callback + "(" + LadderTelemetry.GSON.toJson(evJson) + ");");
+                } catch (RuntimeException ex) {
+                    writeStackTrace(LaddersPlugin.class.getName(), ex);
+                }
             }
         }
+    }
+
+    @Override
+    public Object jsApi() {
+        return jsApi_;
     }
 
     @Override
@@ -737,6 +1081,15 @@ public class LaddersPlugin implements WebViewerPlugin {
     @Override
     public void state(Worker.State state) {
         state_ = state;
+        if ((state == Worker.State.SCHEDULED) || (state == Worker.State.RUNNING)) {
+            synchronized (traceNotifyLock_) {
+                traceCallback_ = null;
+                pendingTraceEvents_.clear();
+            }
+            if (ladders_ != null) {
+                ladders_.getTelemetry().setEventListener(null);
+            }
+        }
         if (ladders_ != null) {
             if (Boolean.TRUE.equals(ladders_.isRegistered(webEngine_))) {
                 ladders_.register(webEngine_, state_);
@@ -752,6 +1105,7 @@ public class LaddersPlugin implements WebViewerPlugin {
         }
         if (ladders_ != null) {
             ladders_.getTelemetry().setEventListener(null);
+            ladders_.unregister(webEngine_);
         }
     }
 

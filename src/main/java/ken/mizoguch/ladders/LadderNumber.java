@@ -31,7 +31,7 @@ public class LadderNumber {
     public static final int RADIX_BINARY = 2;
 
     private static final Pattern PATTERN_REAL_NUMBER = Pattern.compile(
-            "^[\\+\\-]?(?:((?:\\d*\\.\\d+|\\d+\\.?\\d*)(?:[eE][\\+\\-]?\\d+|))|0[xX]([0-9a-fA-F]+)|0[bB]([0-1]+))$");
+            "^[\\+\\-]?(?:((?:\\d*\\.\\d+|\\d+\\.?\\d*)(?:[eE][\\+\\-]?\\d+|))|0[xX]([0-9a-fA-F]+)|0[bB]([0-1]+))\\z");
 
     /**
      * value of a parsed number and radix it was written with
@@ -111,15 +111,20 @@ public class LadderNumber {
         }
         try {
             if (matcher.group(1) != null) {
-                return new Value(Double.parseDouble(string), RADIX_DECIMAL);
+                double parsed = Double.parseDouble(string);
+                if (!Double.isFinite(parsed)) {
+                    return null;
+                }
+                return new Value(parsed, RADIX_DECIMAL);
             }
             boolean negative = (string.charAt(0) == '-');
 
             if (matcher.group(2) != null) {
-                return new Value(sign(negative, Long.parseLong(matcher.group(2), RADIX_HEXADECIMAL)),
-                        RADIX_HEXADECIMAL);
+                long unsigned = Long.parseUnsignedLong(matcher.group(2), RADIX_HEXADECIMAL);
+                return new Value(signUnsigned(negative, unsigned), RADIX_HEXADECIMAL);
             }
-            return new Value(sign(negative, Long.parseLong(matcher.group(3), RADIX_BINARY)), RADIX_BINARY);
+            long unsigned = Long.parseUnsignedLong(matcher.group(3), RADIX_BINARY);
+            return new Value(signUnsigned(negative, unsigned), RADIX_BINARY);
         } catch (NumberFormatException ex) {
             return null;
         }
@@ -127,11 +132,14 @@ public class LadderNumber {
 
     /**
      * @param negative true when the number carries a minus sign
-     * @param value value read without its sign
+     * @param unsigned value read without its sign
      * @return the value of the number
      */
-    private static double sign(boolean negative, long value) {
-        return negative ? -value : value;
+    private static double signUnsigned(boolean negative, long unsigned) {
+        double magnitude = (unsigned >= 0L)
+                ? (double) unsigned
+                : (((double) (unsigned >>> 1)) * 2.0) + (unsigned & 1L);
+        return negative ? -magnitude : magnitude;
     }
 
     /**

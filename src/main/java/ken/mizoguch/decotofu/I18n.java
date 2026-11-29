@@ -8,6 +8,8 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Application-wide bilingual (English / Japanese) localization helper for DecoTofu.
@@ -26,6 +28,8 @@ public final class I18n {
     private static final String BUNDLE_EN = "/ken/mizoguch/decotofu/i18n/messages.properties";
     private static final String BUNDLE_JA = "/ken/mizoguch/decotofu/i18n/messages_ja.properties";
 
+    private static final Logger LOGGER = Logger.getLogger(I18n.class.getName());
+    private static final Object STATE_LOCK = new Object();
     private static final Locale SYSTEM_DISPLAY_LOCALE = Locale.getDefault(Locale.Category.DISPLAY);
     private static final Properties EN_BUNDLE = loadBundle(BUNDLE_EN);
     private static final Properties JA_BUNDLE = loadBundle(BUNDLE_JA);
@@ -75,16 +79,19 @@ public final class I18n {
         if (normalized == null) {
             return false;
         }
-        Locale resolved = resolveLocale(normalized);
-        languageSetting_ = normalized;
-        locale_ = resolved;
-        System.setProperty(PROPERTY_LANGUAGE, resolved.getLanguage());
-        Locale.setDefault(Locale.Category.DISPLAY, resolved);
+        Locale resolved;
+        synchronized (STATE_LOCK) {
+            resolved = resolveLocale(normalized);
+            languageSetting_ = normalized;
+            locale_ = resolved;
+            System.setProperty(PROPERTY_LANGUAGE, resolved.getLanguage());
+            Locale.setDefault(Locale.Category.DISPLAY, resolved);
+        }
         for (Consumer<Locale> listener : LISTENERS) {
             try {
                 listener.accept(resolved);
             } catch (RuntimeException ex) {
-                // Keep notifying remaining listeners
+                LOGGER.log(Level.WARNING, "Language listener threw an exception", ex);
             }
         }
         return true;
@@ -174,10 +181,12 @@ public final class I18n {
     }
 
     public static void resetToSystemDefault() {
-        languageSetting_ = LANG_AUTO;
-        locale_ = resolveLocale(LANG_AUTO);
-        System.clearProperty(PROPERTY_LANGUAGE);
-        Locale.setDefault(Locale.Category.DISPLAY, SYSTEM_DISPLAY_LOCALE);
+        synchronized (STATE_LOCK) {
+            languageSetting_ = LANG_AUTO;
+            locale_ = resolveLocale(LANG_AUTO);
+            System.clearProperty(PROPERTY_LANGUAGE);
+            Locale.setDefault(Locale.Category.DISPLAY, SYSTEM_DISPLAY_LOCALE);
+        }
     }
 
     private static int parseNonNegativeInt(String text, int start, int end) {
@@ -187,7 +196,11 @@ public final class I18n {
             if ((c < '0') || (c > '9')) {
                 return -1;
             }
-            value = (value * 10) + (c - '0');
+            int digit = c - '0';
+            if (value > ((Integer.MAX_VALUE - digit) / 10)) {
+                return -1;
+            }
+            value = (value * 10) + digit;
         }
         return value;
     }
@@ -201,7 +214,7 @@ public final class I18n {
                 }
             }
         } catch (IOException ex) {
-            // Keep empty bundle on read error
+            LOGGER.log(Level.WARNING, "Failed to load i18n bundle: " + resourcePath, ex);
         }
         return props;
     }

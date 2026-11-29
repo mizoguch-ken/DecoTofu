@@ -163,4 +163,35 @@ class LadderGridTest {
         grid.getBlockFunctions()[0].setAddress("own");
         assertEquals("Z9", source.getBlockFunctions()[0].getAddress());
     }
+
+    @Test
+    void eightArgConstructorRetainsAllFourNeighbors() {
+        LadderGrid left = new LadderGrid(0, 1);
+        LadderGrid up = new LadderGrid(1, 0);
+        LadderGrid right = new LadderGrid(2, 1);
+        LadderGrid down = new LadderGrid(1, 2);
+
+        LadderGrid grid = new LadderGrid(1, 1, 1, 1, left, up, right, down);
+
+        assertSame(left, grid.getLeftLadderGrid());
+        assertSame(up, grid.getUpLadderGrid());
+        assertSame(right, grid.getRightLadderGrid());
+        assertSame(down, grid.getDownLadderGrid());
+    }
+
+    @Test
+    void clearPreservesSelectionState() {
+        LadderGrid grid = new LadderGrid(2, 3);
+        grid.setBlock(LadderBlock.OUT);
+        grid.setAddress("Y0");
+        grid.setSelect(true);
+        grid.setSelectRange(true);
+
+        grid.clear();
+
+        assertEquals(LadderBlock.EMPTY, grid.getBlock());
+        assertEquals("", grid.getAddress());
+        assertTrue(grid.isSelect());
+        assertTrue(grid.isSelectRange());
+    }
 }

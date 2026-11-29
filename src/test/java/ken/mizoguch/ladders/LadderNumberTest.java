@@ -78,8 +78,24 @@ class LadderNumberTest {
         assertNull(LadderNumber.parse(""));
         assertNull(LadderNumber.parse("OUT"));
         assertNull(LadderNumber.parse("12.3.4"));
+        assertNull(LadderNumber.parse("1e500"));
+        assertNull(LadderNumber.parse("123\n"));
+        assertFalse(LadderNumber.isNumber("123\n"));
         assertNull(LadderNumber.parse("0x10000000000000000"));
         assertNull(LadderNumber.parse("0b10000000000000000000000000000000000000000000000000000000000000000"));
+    }
+
+    @Test
+    void parseSupportsUnsigned64BitHexBoundaryAndSign() {
+        LadderNumber.Value pos = LadderNumber.parse("0x8000000000000000");
+        assertNotNull(pos);
+        assertEquals(0x1.0p63, pos.getValue());
+        assertEquals(LadderNumber.RADIX_HEXADECIMAL, pos.getRadix());
+
+        LadderNumber.Value neg = LadderNumber.parse("-0x8000000000000000");
+        assertNotNull(neg);
+        assertEquals(-0x1.0p63, neg.getValue());
+        assertEquals(LadderNumber.RADIX_HEXADECIMAL, neg.getRadix());
     }
 
     @Test

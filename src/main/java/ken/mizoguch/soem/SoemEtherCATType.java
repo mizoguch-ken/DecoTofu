@@ -558,7 +558,7 @@ public interface SoemEtherCATType {
     public static final int ECT_SII_MBXPROTO = 0x001c;
 
     public static final int ECT_MBX_CYCLE_TIME = 0x1000;
-    public static final int EC_MBX_MIN_COE = 0x08;
+    public static final int EC_MBX_MIN_COE = 10;
 
     /**
      * Mailbox types definitions

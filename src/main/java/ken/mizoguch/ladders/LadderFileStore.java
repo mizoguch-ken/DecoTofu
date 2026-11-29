@@ -13,10 +13,13 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Deque;
 import java.util.List;
 import javafx.stage.FileChooser;
 import ken.mizoguch.console.Console;
@@ -34,10 +37,20 @@ import ken.mizoguch.decotofu.JavaLibrary;
  */
 class LadderFileStore {
 
-    private final Gson gson_ = new GsonBuilder().setPrettyPrinting().create();
+    private static final long MAX_JSON_FILE_BYTES = 64L * 1024L * 1024L;
+
+    private final Gson gson_;
     private final String newLineCharacter_ = "\r\n";
 
     private Path filePath_;
+
+    LadderFileStore() {
+        this(new GsonBuilder().setPrettyPrinting().create());
+    }
+
+    LadderFileStore(Gson gson) {
+        gson_ = gson;
+    }
 
     /**
      *
@@ -127,7 +140,15 @@ class LadderFileStore {
         if (file != null) {
             if (Files.isRegularFile(file) && Files.isReadable(file)) {
                 try {
-                    return gson_.fromJson(Files.readString(file, StandardCharsets.UTF_8), LadderJson.class);
+                    if (Files.size(file) > MAX_JSON_FILE_BYTES) {
+                        writeLog(I18n.get("log.ladder.jsonParseError", file.getFileName()), true);
+                        return null;
+                    }
+                    LadderJson json = gson_.fromJson(Files.readString(file, StandardCharsets.UTF_8), LadderJson.class);
+                    if (json == null) {
+                        writeLog(I18n.get("log.ladder.jsonParseError", file.getFileName()), true);
+                    }
+                    return json;
                 } catch (JsonParseException ex) {
                     // the file is not a valid ladder json : the caller keeps the current ladder
                     writeLog(I18n.get("log.ladder.jsonParseError", file.getFileName()), true);
@@ -150,19 +171,48 @@ class LadderFileStore {
      */
     boolean writeJson(Path file, LadderJson ladderJson) {
         if ((file != null) && (ladderJson != null)) {
-            try (OutputStreamWriter outputStreamWriter = new OutputStreamWriter(Files.newOutputStream(file), StandardCharsets.UTF_8);
-                    BufferedReader bufferedReader = new BufferedReader(new StringReader(gson_.toJson(ladderJson)))) {
-                String line;
-
-                while ((line = bufferedReader.readLine()) != null) {
-                    outputStreamWriter.write(line);
-                    if (bufferedReader.ready()) {
-                        outputStreamWriter.write(newLineCharacter_);
+            Path target = file.toAbsolutePath().normalize();
+            Path parent = target.getParent();
+            if ((parent == null) || !Files.isDirectory(parent)) {
+                return false;
+            }
+            Path tmp = null;
+            try {
+                String serialized = gson_.toJson(ladderJson);
+                if (serialized == null) {
+                    return false;
+                }
+                StringBuilder formatted = new StringBuilder(serialized.length());
+                try (BufferedReader bufferedReader = new BufferedReader(new StringReader(serialized))) {
+                    String line;
+                    while ((line = bufferedReader.readLine()) != null) {
+                        formatted.append(line);
+                        if (bufferedReader.ready()) {
+                            formatted.append(newLineCharacter_);
+                        }
                     }
                 }
+                tmp = Files.createTempFile(parent, ".ladder-", ".tmp");
+                try (OutputStreamWriter outputStreamWriter = new OutputStreamWriter(
+                        Files.newOutputStream(tmp), StandardCharsets.UTF_8)) {
+                    outputStreamWriter.write(formatted.toString());
+                }
+                try {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException ex) {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+                tmp = null;
                 return true;
-            } catch (IOException ex) {
+            } catch (IOException | RuntimeException ex) {
                 Console.writeStackTrace(Ladders.class.getName(), ex);
+            } finally {
+                if (tmp != null) {
+                    try {
+                        Files.deleteIfExists(tmp);
+                    } catch (IOException ignored) {
+                    }
+                }
             }
         }
         return false;
@@ -198,31 +248,85 @@ class LadderFileStore {
      * @param ladderJson
      * @return
      */
+    private static int countScripts(LadderJsonLadder ladder) {
+        if (ladder == null) {
+            return 0;
+        }
+        List<LadderJsonBlock> blocks = ladder.getBlocks();
+        if (blocks == null) {
+            return 0;
+        }
+        int count = 0;
+        for (LadderJsonBlock block : blocks) {
+            if ((block != null) && block.hasScript()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int countScripts(Deque<LadderHistory> histories) {
+        if (histories == null) {
+            return 0;
+        }
+        int count = 0;
+        for (LadderHistory history : histories) {
+            if (history != null) {
+                count += countScripts(history.getOriginal());
+                count += countScripts(history.getRevised());
+            }
+        }
+        return count;
+    }
+
+    private static int removeScripts(LadderJsonLadder ladder) {
+        if (ladder == null) {
+            return 0;
+        }
+        List<LadderJsonBlock> blocks = ladder.getBlocks();
+        if (blocks == null) {
+            return 0;
+        }
+        int count = 0;
+        for (LadderJsonBlock block : blocks) {
+            if ((block != null) && block.hasScript()) {
+                block.removeScript();
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int removeScripts(Deque<LadderHistory> histories) {
+        if (histories == null) {
+            return 0;
+        }
+        int count = 0;
+        for (LadderHistory history : histories) {
+            if (history != null) {
+                count += removeScripts(history.getOriginal());
+                count += removeScripts(history.getRevised());
+            }
+        }
+        return count;
+    }
+
     static int countScripts(LadderJson ladderJson) {
-        List<LadderJsonLadder> ladders;
-        List<LadderJsonBlock> blocks;
         int count = 0;
 
         if (ladderJson == null) {
             return 0;
         }
-        ladders = ladderJson.getLadders();
-        if (ladders == null) {
-            return 0;
+        List<LadderJsonLadder> ladders = ladderJson.getLadders();
+        if (ladders != null) {
+            for (LadderJsonLadder ladder : ladders) {
+                count += countScripts(ladder);
+            }
         }
-        for (LadderJsonLadder ladder : ladders) {
-            if (ladder == null) {
-                continue;
-            }
-            blocks = ladder.getBlocks();
-            if (blocks == null) {
-                continue;
-            }
-            for (LadderJsonBlock block : blocks) {
-                if ((block != null) && block.hasScript()) {
-                    count++;
-                }
-            }
+        LadderHistoryManager historyManager = ladderJson.getHistoryManager();
+        if (historyManager != null) {
+            count += countScripts(historyManager.getPasts());
+            count += countScripts(historyManager.getFutures());
         }
         return count;
     }
@@ -235,31 +339,21 @@ class LadderFileStore {
      * @return the number of the removed scripts
      */
     static int removeScripts(LadderJson ladderJson) {
-        List<LadderJsonLadder> ladders;
-        List<LadderJsonBlock> blocks;
         int count = 0;
 
         if (ladderJson == null) {
             return 0;
         }
-        ladders = ladderJson.getLadders();
-        if (ladders == null) {
-            return 0;
+        List<LadderJsonLadder> ladders = ladderJson.getLadders();
+        if (ladders != null) {
+            for (LadderJsonLadder ladder : ladders) {
+                count += removeScripts(ladder);
+            }
         }
-        for (LadderJsonLadder ladder : ladders) {
-            if (ladder == null) {
-                continue;
-            }
-            blocks = ladder.getBlocks();
-            if (blocks == null) {
-                continue;
-            }
-            for (LadderJsonBlock block : blocks) {
-                if ((block != null) && block.hasScript()) {
-                    block.removeScript();
-                    count++;
-                }
-            }
+        LadderHistoryManager historyManager = ladderJson.getHistoryManager();
+        if (historyManager != null) {
+            count += removeScripts(historyManager.getPasts());
+            count += removeScripts(historyManager.getFutures());
         }
         return count;
     }

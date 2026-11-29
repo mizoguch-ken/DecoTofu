@@ -205,6 +205,7 @@ class SoemTest {
         assertTrue(soem.setPackedMode(true));
         assertTrue(soem.isPackedMode());
 
+        ecatThread.setPortOpenForTest(true);
         assertFalse(soem.enableCyclicMailbox(0));
         assertFalse(soem.enableCyclicMailbox(3));
         assertTrue(soem.enableCyclicMailbox(1));
@@ -273,5 +274,101 @@ class SoemTest {
         assertTrue(soem2.close(null));
         assertTrue(calls2.contains("ec_stop"));
         assertTrue(calls2.contains("ec_wait_thread"));
+    }
+
+    @Test
+    void verifyNativeAbiRejectsNonSoemLibrariesWithoutLegacyFallbackSymbols() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemLibrary missingBoth = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> {
+                    if ("ec_max_slave".equals(method.getName()) || "ec_nextmbxcnt".equals(method.getName())) {
+                        throw new UnsatisfiedLinkError(method.getName());
+                    }
+                    return defaultPrimitiveReturn(method.getReturnType());
+                });
+        assertFalse(Soem.verifyNativeAbi(missingBoth, runtime));
+    }
+
+    @Test
+    void closedPortAndBoundaryGuardsRejectInvalidCallsAndDuplicateClose() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        context.slavecount.set(1);
+
+        int[] freeContextCalls = { 0 };
+        int[] freeParcelCalls = { 0 };
+        int[] closePortCalls = { 0 };
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ec_stop" -> 1;
+                    case "ecx_close" -> {
+                        closePortCalls[0]++;
+                        yield null;
+                    }
+                    case "ec_free_context" -> {
+                        freeContextCalls[0]++;
+                        yield null;
+                    }
+                    case "ec_free_parcel" -> {
+                        freeParcelCalls[0]++;
+                        yield null;
+                    }
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        SoemEcatThread ecatThread = new SoemEcatThread(lib, parcel, context, new Object());
+        Soem soem = new Soem(lib, runtime, context, parcel, ecatThread);
+
+        // Port closed: all operational calls must be rejected without touching native SDO/DC calls
+        assertNull(soem.sdoRead(1, 0x1018, 1, false, 4));
+        assertNull(soem.sdoWrite(1, 0x1018, 1, false, new byte[] { 1 }));
+        assertNull(soem.slaveinfo(false, false));
+        assertFalse(soem.dcsync0(1, true, 1000L, 0));
+        assertFalse(soem.dcsync01(1, true, 1000L, 2000L, 0));
+        assertFalse(soem.enableCyclicMailbox(1));
+        assertFalse(soem.start("if0", null, 0L, null));
+
+        // Open port still guards slave==0, cyclTime0==0, and negative cyclTime1
+        ecatThread.setPortOpenForTest(true);
+        assertNull(soem.sdoRead(0, 0x1018, 1, false, 4));
+        assertNull(soem.sdoWrite(0, 0x1018, 1, false, new byte[] { 1 }));
+        assertFalse(soem.dcsync01(1, true, 0L, 1000L, 0));
+        assertFalse(soem.dcsync01(1, true, 1000L, -1L, 0));
+
+        assertTrue(soem.close(null));
+        assertTrue(soem.close(null));
+        assertEquals(1, closePortCalls[0]);
+        assertEquals(1, freeContextCalls[0]);
+        assertEquals(1, freeParcelCalls[0]);
+    }
+
+    @Test
+    void ecatThreadInitRejectsIoMapOverflowAndInitFailResetsSlaveCount() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        Pointer ioMap = Memory.allocateDirect(runtime, 64, true);
+
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ecx_init", "ecx_config_init" -> {
+                        context.slavecount.set(2);
+                        yield 1;
+                    }
+                    case "ecx_config_overlap_map" -> 128; // exceeds 64-byte buffer
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        SoemEcatThread ecatThread = new SoemEcatThread(lib, parcel, context, new Object());
+        assertFalse(ecatThread.init("if0", null, ioMap, 64L));
+        assertEquals(0, context.slavecount.get());
+        assertFalse(ecatThread.isPortOpen());
     }
 }

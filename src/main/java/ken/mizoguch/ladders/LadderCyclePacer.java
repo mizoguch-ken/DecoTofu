@@ -22,6 +22,7 @@ final class LadderCyclePacer {
     static final long MARGIN_HEADROOM_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
     static final long MARGIN_DECAY_STEP_NANOS = TimeUnit.MICROSECONDS.toNanos(250);
     static final long MAX_SLEEP_SLICE_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+    static final int SPIN_ONLY_DECAY_INTERVAL = 16;
 
     @FunctionalInterface
     interface SleepAction {
@@ -32,6 +33,7 @@ final class LadderCyclePacer {
     private final SleepAction sleeper_;
     private final Runnable spinAction_;
     private long sleepMarginNanos_;
+    private int consecutiveSpinOnlyCycles_;
 
     LadderCyclePacer() {
         this(System::nanoTime, TimeUnit.NANOSECONDS::sleep, Thread::onSpinWait);
@@ -42,6 +44,7 @@ final class LadderCyclePacer {
         sleeper_ = Objects.requireNonNull(sleeper, "sleeper");
         spinAction_ = Objects.requireNonNull(spinAction, "spinAction");
         sleepMarginNanos_ = MIN_SLEEP_MARGIN_NANOS;
+        consecutiveSpinOnlyCycles_ = 0;
     }
 
     long sleepMarginNanos() {
@@ -103,9 +106,18 @@ final class LadderCyclePacer {
     }
 
     private void maybeDecaySleepMargin(boolean didSleep, long maxNeededMarginNanos) {
-        if (didSleep && (sleepMarginNanos_ > MIN_SLEEP_MARGIN_NANOS)
-                && (maxNeededMarginNanos <= (sleepMarginNanos_ - MARGIN_DECAY_STEP_NANOS))) {
-            sleepMarginNanos_ = Math.max(MIN_SLEEP_MARGIN_NANOS, sleepMarginNanos_ - MARGIN_DECAY_STEP_NANOS);
+        if (didSleep) {
+            consecutiveSpinOnlyCycles_ = 0;
+            if ((sleepMarginNanos_ > MIN_SLEEP_MARGIN_NANOS)
+                    && (maxNeededMarginNanos <= (sleepMarginNanos_ - MARGIN_DECAY_STEP_NANOS))) {
+                sleepMarginNanos_ = Math.max(MIN_SLEEP_MARGIN_NANOS, sleepMarginNanos_ - MARGIN_DECAY_STEP_NANOS);
+            }
+        } else if (sleepMarginNanos_ > MIN_SLEEP_MARGIN_NANOS) {
+            consecutiveSpinOnlyCycles_++;
+            if (consecutiveSpinOnlyCycles_ >= SPIN_ONLY_DECAY_INTERVAL) {
+                consecutiveSpinOnlyCycles_ = 0;
+                sleepMarginNanos_ = Math.max(MIN_SLEEP_MARGIN_NANOS, sleepMarginNanos_ - MARGIN_DECAY_STEP_NANOS);
+            }
         }
     }
 

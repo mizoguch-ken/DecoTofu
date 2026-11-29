@@ -54,7 +54,24 @@ public class LadderJson {
     public void sortLadders() {
         if (ladders != null) {
             ladders.sort((o1, o2) -> {
-                return o1.getIdx() - o2.getIdx();
+                if (o1 == o2) {
+                    return 0;
+                }
+                if (o1 == null) {
+                    return -1;
+                }
+                if (o2 == null) {
+                    return 1;
+                }
+                Integer i1 = o1.getIdx();
+                Integer i2 = o2.getIdx();
+                if (i1 == null) {
+                    return (i2 == null) ? 0 : -1;
+                }
+                if (i2 == null) {
+                    return 1;
+                }
+                return Integer.compare(i1, i2);
             });
         }
     }

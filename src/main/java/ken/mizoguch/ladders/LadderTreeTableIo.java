@@ -18,6 +18,7 @@ public class LadderTreeTableIo {
 
     private final StringProperty address_, comment_;
     private final DoubleProperty value_;
+    private int displayRadix_;
 
     /**
      *
@@ -55,6 +56,7 @@ public class LadderTreeTableIo {
         address_ = new SimpleStringProperty(address);
         comment_ = new SimpleStringProperty(comment);
         value_ = new SimpleDoubleProperty(value);
+        displayRadix_ = LadderNumber.RADIX_DECIMAL;
     }
 
     /**
@@ -131,5 +133,21 @@ public class LadderTreeTableIo {
      */
     public DoubleProperty valueProperty() {
         return value_;
+    }
+
+    /**
+     *
+     * @return
+     */
+    public int getDisplayRadix() {
+        return displayRadix_;
+    }
+
+    /**
+     *
+     * @param displayRadix
+     */
+    public void setDisplayRadix(int displayRadix) {
+        displayRadix_ = displayRadix;
     }
 }

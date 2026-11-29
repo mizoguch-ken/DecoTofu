@@ -205,8 +205,28 @@ public class LadderJsonLadder {
     public void sortBlocks(int column, int row) {
         if (blocks != null) {
             blocks.sort((o1, o2) -> {
-                return (o1.getColumnIndex() + (o1.getRowIndex() * column))
-                        - (o2.getColumnIndex() + (o2.getRowIndex() * column));
+                if (o1 == o2) {
+                    return 0;
+                }
+                if (o1 == null) {
+                    return -1;
+                }
+                if (o2 == null) {
+                    return 1;
+                }
+                Integer c1 = o1.getColumnIndex();
+                Integer r1 = o1.getRowIndex();
+                Integer c2 = o2.getColumnIndex();
+                Integer r2 = o2.getRowIndex();
+                if ((c1 == null) || (r1 == null)) {
+                    return ((c2 == null) || (r2 == null)) ? 0 : -1;
+                }
+                if ((c2 == null) || (r2 == null)) {
+                    return 1;
+                }
+                long pos1 = c1.longValue() + (r1.longValue() * column);
+                long pos2 = c2.longValue() + (r2.longValue() * column);
+                return Long.compare(pos1, pos2);
             });
         }
     }

@@ -6,11 +6,17 @@
 package ken.mizoguch.soem;
 
 import com.google.gson.Gson;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 import javafx.application.Platform;
 import javafx.concurrent.Worker;
 import jnr.ffi.LibraryLoader;
@@ -34,8 +40,12 @@ public class Soem {
     private volatile SoemEcatThread ecatThread_;
 
     private volatile Pointer pIOmap_;
+    private volatile long ioMapSize_;
+    private volatile boolean notifyCheck_;
 
     private final Gson gson_ = new Gson();
+    private final Object lifecycleLock_ = new Object();
+    private final ReentrantReadWriteLock ioLock_ = new ReentrantReadWriteLock();
 
     /**
      * time to wait the end of the java tasks of the ecat thread at the close
@@ -65,13 +75,106 @@ public class Soem {
     private static final int ADAPTERS_MAX = 1024;
 
     /**
+     * Coordination lock for native SOEM context calls. Supports re-entrant
+     * PO2SO callback execution delegated to the FX thread while a monitor thread
+     * holds the primary lock during slave reconfiguration/recovery.
+     */
+    static final class SoemContextLock {
+
+        private final ReentrantLock ecatLock_ = new ReentrantLock();
+        private final ReentrantLock po2soCallLock_ = new ReentrantLock();
+        private final AtomicBoolean po2soActive_ = new AtomicBoolean(false);
+
+        boolean isHeldByCurrentThread() {
+            return ecatLock_.isHeldByCurrentThread();
+        }
+
+        void beginPo2soDelegation() {
+            po2soActive_.set(true);
+        }
+
+        void endPo2soDelegation() {
+            po2soActive_.set(false);
+            po2soCallLock_.lock();
+            po2soCallLock_.unlock();
+        }
+
+        void lockRaw() {
+            ecatLock_.lock();
+        }
+
+        void unlockRaw() {
+            ecatLock_.unlock();
+        }
+
+        <T> T execute(Supplier<T> action) {
+            if (Platform.isFxApplicationThread() && po2soActive_.get()) {
+                po2soCallLock_.lock();
+                try {
+                    if (po2soActive_.get()) {
+                        return action.get();
+                    }
+                } finally {
+                    po2soCallLock_.unlock();
+                }
+            }
+            ecatLock_.lock();
+            try {
+                return action.get();
+            } finally {
+                ecatLock_.unlock();
+            }
+        }
+
+        void run(Runnable action) {
+            if (Platform.isFxApplicationThread() && po2soActive_.get()) {
+                po2soCallLock_.lock();
+                try {
+                    if (po2soActive_.get()) {
+                        action.run();
+                        return;
+                    }
+                } finally {
+                    po2soCallLock_.unlock();
+                }
+            }
+            ecatLock_.lock();
+            try {
+                action.run();
+            } finally {
+                ecatLock_.unlock();
+            }
+        }
+
+        static void runWithLock(Object lock, Runnable action) {
+            if (lock instanceof SoemContextLock contextLock) {
+                contextLock.run(action);
+            } else {
+                synchronized (lock) {
+                    action.run();
+                }
+            }
+        }
+
+        static <T> T callWithLock(Object lock, Supplier<T> action) {
+            if (lock instanceof SoemContextLock contextLock) {
+                return contextLock.execute(action);
+            } else {
+                synchronized (lock) {
+                    return action.get();
+                }
+            }
+        }
+    }
+
+    /**
      * lock of the native calls of the context of SOEM. The monitor task, the
      * leave of the ecat thread and the calls of the java side (sdo read, sdo
      * write and slaveinfo) never use the context at the same time. The cyclic
      * thread of the process data is a native thread that never takes this lock,
      * so the lock only serializes the java calls.
      */
-    private final Object ecatLock_ = new Object();
+    private final SoemContextLock ecatLock_ = new SoemContextLock();
 
     /**
      *
@@ -83,6 +186,8 @@ public class Soem {
         context_ = null;
         ecatThread_ = null;
         pIOmap_ = null;
+        ioMapSize_ = 0;
+        notifyCheck_ = false;
     }
 
     Soem(SoemLibrary soem, jnr.ffi.Runtime runtime) {
@@ -92,6 +197,8 @@ public class Soem {
         context_ = null;
         ecatThread_ = null;
         pIOmap_ = null;
+        ioMapSize_ = 0;
+        notifyCheck_ = false;
     }
 
     Soem(SoemLibrary soem, jnr.ffi.Runtime runtime, SoemEtherCATMain.ecx_contextt context,
@@ -102,47 +209,53 @@ public class Soem {
         parcel_ = parcel;
         ecatThread_ = ecatThread;
         pIOmap_ = null;
+        ioMapSize_ = 0;
+        notifyCheck_ = false;
     }
 
     public Boolean load(Path libraryPath) {
-        if ((soem_ == null) && (runtime_ == null)) {
-            try {
-                String libraryName = JavaLibrary.removeFileExtension(libraryPath.getFileName());
-
-                if (JavaLibrary.isLinux() || JavaLibrary.isMac()) {
-                    // the loader of jnr-ffi adds the "lib" prefix of the file by
-                    // himself : only the name of the library is needed
-                    libraryName = JavaLibrary.stripLibraryPrefix(libraryName);
-                }
-
-                Path parent = libraryPath.getParent();
-                if (parent != null) {
-                    // only the search path is registered here : jnr-ffi loads the
-                    // library. JavaLibrary answers false when the name of the
-                    // library is already registered, that is not a failure
-                    JavaLibrary.addLibraryPath(parent, libraryName, false);
-                }
-                SoemLibrary soem = LibraryLoader.create(SoemLibrary.class).load(libraryName);
-                jnr.ffi.Runtime runtime = jnr.ffi.Runtime.getRuntime(soem);
-                if (!verifyNativeAbi(soem, runtime)) {
+        synchronized (lifecycleLock_) {
+            if ((soem_ == null) && (runtime_ == null)) {
+                if ((libraryPath == null) || !Files.isRegularFile(libraryPath)) {
+                    Console.write(Soem.class.getName(), I18n.get("log.soem.libraryLoadFailed", libraryPath), true);
                     return null;
                 }
-                soem_ = soem;
-                runtime_ = runtime;
-                return true;
-            } catch (UnsatisfiedLinkError ex) {
-                Console.write(Soem.class.getName(), I18n.get("log.soem.libraryLoadFailed", libraryPath), true);
-                soem_ = null;
-                runtime_ = null;
-                return null;
-            } catch (Exception ex) {
-                Console.writeStackTrace(Soem.class.getName(), ex);
-                soem_ = null;
-                runtime_ = null;
-                return null;
+                try {
+                    Path canonical = libraryPath.toRealPath();
+                    String libraryName = JavaLibrary.removeFileExtension(canonical.getFileName());
+
+                    if (JavaLibrary.isLinux() || JavaLibrary.isMac()) {
+                        // the loader of jnr-ffi adds the "lib" prefix of the file by
+                        // himself : only the name of the library is needed
+                        libraryName = JavaLibrary.stripLibraryPrefix(libraryName);
+                    }
+
+                    Path parent = canonical.getParent();
+                    if (parent != null) {
+                        JavaLibrary.addLibraryPath(parent, libraryName, false);
+                    }
+                    SoemLibrary soem = LibraryLoader.create(SoemLibrary.class).load(canonical.toString());
+                    jnr.ffi.Runtime runtime = jnr.ffi.Runtime.getRuntime(soem);
+                    if (!verifyNativeAbi(soem, runtime)) {
+                        return null;
+                    }
+                    soem_ = soem;
+                    runtime_ = runtime;
+                    return true;
+                } catch (UnsatisfiedLinkError ex) {
+                    Console.write(Soem.class.getName(), I18n.get("log.soem.libraryLoadFailed", libraryPath), true);
+                    soem_ = null;
+                    runtime_ = null;
+                    return null;
+                } catch (IOException | RuntimeException ex) {
+                    Console.writeStackTrace(Soem.class.getName(), ex);
+                    soem_ = null;
+                    runtime_ = null;
+                    return null;
+                }
             }
+            return false;
         }
-        return false;
     }
 
     /**
@@ -196,7 +309,12 @@ public class Soem {
                 return false;
             }
         } catch (UnsatisfiedLinkError ex) {
-            return true;
+            try {
+                soem.ec_nextmbxcnt(0);
+                return true;
+            } catch (UnsatisfiedLinkError ex2) {
+                return false;
+            }
         }
         return true;
     }
@@ -223,69 +341,112 @@ public class Soem {
     }
 
     public Boolean init(int ioSize) {
-        if (soem_ != null) {
-            if (ioSize <= 0) {
+        synchronized (lifecycleLock_) {
+            if (soem_ != null) {
+                if (ioSize <= 0) {
+                    return false;
+                }
+                if ((parcel_ == null) && (context_ == null) && (pIOmap_ == null) && (ecatThread_ == null)) {
+                    SoemEtherCATMain.ecx_contextt ctx = soem_.ec_malloc_context();
+                    if (ctx == null) {
+                        return false;
+                    }
+                    ctx = ctx.register();
+                    SoemEtherCAT.ecx_parcelt parcel = soem_.ec_malloc_parcel(ctx);
+                    if (parcel == null) {
+                        soem_.ec_free_context(ctx);
+                        return false;
+                    }
+                    parcel = parcel.register();
+                    Pointer pIOmap;
+                    try {
+                        pIOmap = Memory.allocateDirect(runtime_, ioSize, true);
+                    } catch (Throwable t) {
+                        soem_.ec_free_parcel(parcel);
+                        soem_.ec_free_context(ctx);
+                        if (t instanceof OutOfMemoryError) {
+                            Console.writeStackTrace(Soem.class.getName(), t);
+                            return false;
+                        }
+                        if (t instanceof Error err) {
+                            throw err;
+                        }
+                        Console.writeStackTrace(Soem.class.getName(), t);
+                        return false;
+                    }
+                    pIOmap_ = pIOmap;
+                    ioMapSize_ = ioSize;
+                    context_ = ctx;
+                    parcel_ = parcel;
+                    SoemEcatThread ecatThread = new SoemEcatThread(soem_, parcel_, context_, ecatLock_);
+                    ecatThread.setNotifyCheck(notifyCheck_);
+                    ecatThread_ = ecatThread;
+                    return true;
+                }
                 return false;
             }
-            if ((parcel_ == null) && (context_ == null) && (pIOmap_ == null) && (ecatThread_ == null)) {
-                SoemEtherCATMain.ecx_contextt ctx = soem_.ec_malloc_context();
-                if (ctx == null) {
-                    return false;
-                }
-                ctx = ctx.register();
-                SoemEtherCAT.ecx_parcelt parcel = soem_.ec_malloc_parcel(ctx);
-                if (parcel == null) {
-                    soem_.ec_free_context(ctx);
-                    return false;
-                }
-                parcel = parcel.register();
-                pIOmap_ = Memory.allocateDirect(runtime_, ioSize, true);
-                context_ = ctx;
-                parcel_ = parcel;
-                ecatThread_ = new SoemEcatThread(soem_, parcel_, context_, ecatLock_);
-                return true;
-            }
-            return false;
+            return null;
         }
-        return null;
     }
 
     public Boolean po2so(int slave, long eep_man, long eep_id, Callable<Integer> func) {
-        if (soem_ != null) {
-            SoemEcatThread ecatThread = ecatThread_;
-            if (ecatThread != null) {
-                ecatThread.po2so(slave, eep_man, eep_id, func);
-                return true;
+        ioLock_.readLock().lock();
+        try {
+            if (soem_ != null) {
+                SoemEcatThread ecatThread = ecatThread_;
+                if (ecatThread != null) {
+                    ecatThread.po2so(slave, eep_man, eep_id, func);
+                    return true;
+                }
+                return false;
             }
-            return false;
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Boolean start(String ifname, String ifname2, long cycletime, SoemPluginListener listener) {
-        if (soem_ != null) {
-            SoemEcatThread ecatThread = ecatThread_;
-            SoemEtherCAT.ecx_parcelt parcel = parcel_;
-            Pointer pIOmap = pIOmap_;
-            if ((ecatThread != null) && (parcel != null) && (pIOmap != null)) {
-                ecatThread.addSoemEcatListener(listener);
-                if (ecatThread.init(ifname, ifname2, pIOmap)) {
-                    parcel.wkc.set(0);
-                    parcel.cycletime.set(cycletime);
-                    parcel.dorun.set(SoemOsal.TRUE);
-                    if (Platform.isFxApplicationThread()) {
-                        runEcatThread();
-                    } else {
-                        Platform.runLater(() -> {
-                            runEcatThread();
-                        });
-                    }
-                    return true;
+        synchronized (lifecycleLock_) {
+            if (soem_ != null) {
+                if (cycletime <= 0) {
+                    Console.write(Soem.class.getName(), I18n.get("log.soem.invalidCycleTime", cycletime), true);
+                    return false;
                 }
+                SoemEcatThread ecatThread = ecatThread_;
+                SoemEtherCAT.ecx_parcelt parcel = parcel_;
+                Pointer pIOmap = pIOmap_;
+                long ioSize = ioMapSize_;
+                if ((ecatThread != null) && (parcel != null) && (pIOmap != null)) {
+                    ecatThread.addSoemEcatListener(listener);
+                    if (ecatThread.init(ifname, ifname2, pIOmap, ioSize)) {
+                        parcel.wkc.set(0);
+                        parcel.cycletime.set(cycletime);
+                        parcel.dorun.set(SoemOsal.TRUE);
+                        if (!ecatThread.startMonitor()) {
+                            parcel.dorun.set(SoemOsal.FALSE);
+                            ecatThread.initFail();
+                            return false;
+                        }
+                        if (Platform.isFxApplicationThread()) {
+                            runEcatThread();
+                        } else {
+                            try {
+                                Platform.runLater(this::runEcatThread);
+                            } catch (IllegalStateException ex) {
+                                parcel.dorun.set(SoemOsal.FALSE);
+                                ecatThread.initFail();
+                                Console.writeStackTrace(Soem.class.getName(), ex);
+                                return false;
+                            }
+                        }
+                        return true;
+                    }
+                }
+                return false;
             }
-            return false;
+            return null;
         }
-        return null;
     }
 
     private void runEcatThread() {
@@ -301,68 +462,88 @@ public class Soem {
     }
 
     public Boolean setNotifyCheck(boolean state) {
-        SoemEcatThread ecatThread = ecatThread_;
-        if (ecatThread != null) {
-            return ecatThread.setNotifyCheck(state);
+        ioLock_.readLock().lock();
+        try {
+            notifyCheck_ = state;
+            SoemEcatThread ecatThread = ecatThread_;
+            if (ecatThread != null) {
+                return ecatThread.setNotifyCheck(state);
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Boolean close(SoemPluginListener listener) {
-        if (soem_ != null) {
-            SoemEcatThread ecatThread = ecatThread_;
-            SoemEtherCAT.ecx_parcelt parcel = parcel_;
-            SoemEtherCATMain.ecx_contextt context = context_;
-            // the port of SOEM is closed only when ecx_init() opened it
-            boolean closePort = (ecatThread == null) || ecatThread.isPortOpen();
+        synchronized (lifecycleLock_) {
+            if (soem_ != null) {
+                SoemEcatThread ecatThread = ecatThread_;
+                SoemEtherCAT.ecx_parcelt parcel = parcel_;
+                SoemEtherCATMain.ecx_contextt context = context_;
+                // the port of SOEM is closed only when ecx_init() opened it
+                boolean closePort = (ecatThread != null) && ecatThread.isPortOpen();
 
-            if ((ecatThread != null) && (parcel != null)) {
-                // stop the cyclic process before to wait the end of the native calls
-                parcel.dorun.set(SoemOsal.FALSE);
-            }
-            if (ecatThread != null) {
-                ecatThread.exit();
-                if (Platform.isFxApplicationThread()) {
-                    ecatThread.cancel();
-                } else {
-                    try {
-                        Platform.runLater(ecatThread::cancel);
-                    } catch (IllegalStateException ex) {
+                if ((ecatThread != null) && (parcel != null)) {
+                    // stop the cyclic process before to wait the end of the native calls
+                    parcel.dorun.set(SoemOsal.FALSE);
+                }
+                if (ecatThread != null) {
+                    ecatThread.exit();
+                    if (Platform.isFxApplicationThread()) {
+                        ecatThread.cancel();
+                    } else {
+                        try {
+                            Platform.runLater(ecatThread::cancel);
+                        } catch (IllegalStateException ex) {
+                        }
                     }
+                    ecatThread.removeSoemEcatListener(listener);
+                    if (!ecatThread.awaitTermination(ECAT_TERMINATION_WAIT_MILLIS)) {
+                        // the native calls of the java tasks are still running : keep the native
+                        // memory to avoid a crash
+                        Console.write(Soem.class.getName(), I18n.get("log.soem.ecatTasksRunning"), true);
+                        return false;
+                    }
+                    // the thread of the process data is a thread of the shared library and not a
+                    // java task : it has to be out of ecatthread() before the parcel is freed
+                    if (!waitEcatThread(soem_, parcel)) {
+                        Console.write(Soem.class.getName(), I18n.get("log.soem.ecatThreadRunning"), true);
+                        return false;
+                    }
+                    // every native call is over : the slaves can be left in INIT state
+                    ecatThread.shutdown();
                 }
-                ecatThread.removeSoemEcatListener(listener);
-                if (!ecatThread.awaitTermination(ECAT_TERMINATION_WAIT_MILLIS)) {
-                    // the native calls of the java tasks are still running : keep the native
-                    // memory to avoid a crash
-                    Console.write(Soem.class.getName(), I18n.get("log.soem.ecatTasksRunning"), true);
-                    return false;
+                ioLock_.writeLock().lock();
+                try {
+                    ecatLock_.lockRaw();
+                    try {
+                        ecatThread_ = null;
+                        parcel_ = null;
+                        context_ = null;
+                        pIOmap_ = null;
+                        ioMapSize_ = 0;
+
+                        if (parcel != null) {
+                            parcel.dorun.set(SoemOsal.FALSE);
+                            soem_.ec_free_parcel(parcel);
+                        }
+                        if (context != null) {
+                            if (closePort) {
+                                soem_.ecx_close(context);
+                            }
+                            soem_.ec_free_context(context);
+                        }
+                    } finally {
+                        ecatLock_.unlockRaw();
+                    }
+                } finally {
+                    ioLock_.writeLock().unlock();
                 }
-                // the thread of the process data is a thread of the shared library and not a
-                // java task : it has to be out of ecatthread() before the parcel is freed
-                if (!waitEcatThread(soem_, parcel)) {
-                    Console.write(Soem.class.getName(), I18n.get("log.soem.ecatThreadRunning"), true);
-                    return false;
-                }
-                // every native call is over : the slaves can be left in INIT state
-                ecatThread.shutdown();
-                ecatThread_ = null;
+                return true;
             }
-            if (parcel != null) {
-                parcel.dorun.set(SoemOsal.FALSE);
-                soem_.ec_free_parcel(parcel);
-                parcel_ = null;
-            }
-            if (context != null) {
-                if (closePort) {
-                    soem_.ecx_close(context);
-                }
-                soem_.ec_free_context(context);
-                context_ = null;
-            }
-            pIOmap_ = null;
-            return true;
+            return null;
         }
-        return null;
     }
 
     /**
@@ -409,12 +590,21 @@ public class Soem {
         return true;
     }
 
+    private static boolean isPortOpen(SoemEcatThread ecatThread) {
+        return (ecatThread != null) && ecatThread.isPortOpen();
+    }
+
     public Integer slavecount() {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (context != null) {
-            return context.slavecount.get();
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (context != null) {
+                return context.slavecount.get();
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     /**
@@ -430,163 +620,247 @@ public class Soem {
     }
 
     public Integer state(int slave) {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (checkSlave(context, slave)) {
-            return context.slavelist[slave].state.get();
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (checkSlave(context, slave)) {
+                return context.slavelist[slave].state.get();
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Boolean islost(int slave) {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (checkSlave(context, slave)) {
-            return (context.slavelist[slave].islost.get() == SoemOsal.TRUE);
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (checkSlave(context, slave)) {
+                return (context.slavelist[slave].islost.get() == SoemOsal.TRUE);
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Boolean docheckstate() {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (context != null) {
-            return (context.grouplist[0].docheckstate.get() == SoemOsal.TRUE);
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (context != null) {
+                return (context.grouplist[0].docheckstate.get() == SoemOsal.TRUE);
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Boolean setOverlappedMode(boolean enable) {
-        if (soem_ == null) {
-            return null;
+        synchronized (lifecycleLock_) {
+            if (soem_ == null) {
+                return null;
+            }
+            SoemEtherCATMain.ecx_contextt context = context_;
+            SoemEcatThread ecatThread = ecatThread_;
+            if ((context != null) && ((ecatThread == null) || (!ecatThread.isPortOpen() && !ecatThread.isInitialized()))) {
+                context.overlappedMode.set((short) (enable ? SoemOsal.TRUE : SoemOsal.FALSE));
+                return true;
+            }
+            return false;
         }
-        SoemEtherCATMain.ecx_contextt context = context_;
-        SoemEcatThread ecatThread = ecatThread_;
-        if ((context != null) && ((ecatThread == null) || (!ecatThread.isPortOpen() && !ecatThread.isInitialized()))) {
-            context.overlappedMode.set((short) (enable ? SoemOsal.TRUE : SoemOsal.FALSE));
-            return true;
-        }
-        return false;
     }
 
     public Boolean isOverlappedMode() {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (context != null) {
-            return (context.overlappedMode.get() == SoemOsal.TRUE);
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (context != null) {
+                return (context.overlappedMode.get() == SoemOsal.TRUE);
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Boolean setPackedMode(boolean enable) {
-        if (soem_ == null) {
-            return null;
+        synchronized (lifecycleLock_) {
+            if (soem_ == null) {
+                return null;
+            }
+            SoemEtherCATMain.ecx_contextt context = context_;
+            SoemEcatThread ecatThread = ecatThread_;
+            if ((context != null) && ((ecatThread == null) || (!ecatThread.isPortOpen() && !ecatThread.isInitialized()))) {
+                context.packedMode.set((short) (enable ? SoemOsal.TRUE : SoemOsal.FALSE));
+                return true;
+            }
+            return false;
         }
-        SoemEtherCATMain.ecx_contextt context = context_;
-        SoemEcatThread ecatThread = ecatThread_;
-        if ((context != null) && ((ecatThread == null) || (!ecatThread.isPortOpen() && !ecatThread.isInitialized()))) {
-            context.packedMode.set((short) (enable ? SoemOsal.TRUE : SoemOsal.FALSE));
-            return true;
-        }
-        return false;
     }
 
     public Boolean isPackedMode() {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (context != null) {
-            return (context.packedMode.get() == SoemOsal.TRUE);
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (context != null) {
+                return (context.packedMode.get() == SoemOsal.TRUE);
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Boolean enableCyclicMailbox(int slave) {
-        SoemLibrary soem = soem_;
-        if (soem == null) {
-            return null;
-        }
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if ((slave >= 1) && checkSlave(context, slave)) {
-            synchronized (ecatLock_) {
-                return soem.ecx_slavembxcyclic(context, slave) > 0;
+        ioLock_.readLock().lock();
+        try {
+            SoemLibrary soem = soem_;
+            if (soem == null) {
+                return null;
             }
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if ((slave >= 1) && checkSlave(context, slave) && isPortOpen(ecatThread_)) {
+                return ecatLock_.execute(() -> {
+                    if ((context_ == context) && isPortOpen(ecatThread_)) {
+                        return soem.ecx_slavembxcyclic(context, slave) > 0;
+                    }
+                    return false;
+                });
+            }
+            return false;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return false;
     }
 
     public Boolean dcsync0(int slave, boolean act, long cyclTime, int cyclShift) {
-        SoemLibrary soem = soem_;
-        if (soem == null) {
-            return null;
-        }
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if ((slave >= 1) && checkSlave(context, slave) && (cyclTime >= 0) && (cyclTime <= 0xFFFFFFFFL)) {
-            synchronized (ecatLock_) {
-                soem.ecx_dcsync0(context, slave, act ? SoemOsal.TRUE : SoemOsal.FALSE, cyclTime, cyclShift);
+        ioLock_.readLock().lock();
+        try {
+            SoemLibrary soem = soem_;
+            if (soem == null) {
+                return null;
             }
-            return true;
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if ((slave >= 1) && checkSlave(context, slave) && isPortOpen(ecatThread_)
+                    && (cyclTime >= 0) && (cyclTime <= 0xFFFFFFFFL)) {
+                return ecatLock_.execute(() -> {
+                    if ((context_ == context) && isPortOpen(ecatThread_)) {
+                        soem.ecx_dcsync0(context, slave, act ? SoemOsal.TRUE : SoemOsal.FALSE, cyclTime, cyclShift);
+                        return true;
+                    }
+                    return false;
+                });
+            }
+            return false;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return false;
     }
 
     public Boolean dcsync01(int slave, boolean act, long cyclTime0, long cyclTime1, int cyclShift) {
-        SoemLibrary soem = soem_;
-        if (soem == null) {
-            return null;
-        }
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if ((slave >= 1) && checkSlave(context, slave) && (cyclTime0 >= 0) && (cyclTime0 <= 0xFFFFFFFFL)
-                && (cyclTime1 >= 0) && (cyclTime1 <= 0xFFFFFFFFL)) {
-            synchronized (ecatLock_) {
-                soem.ecx_dcsync01(context, slave, act ? SoemOsal.TRUE : SoemOsal.FALSE, cyclTime0, cyclTime1,
-                        cyclShift);
+        ioLock_.readLock().lock();
+        try {
+            SoemLibrary soem = soem_;
+            if (soem == null) {
+                return null;
             }
-            return true;
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if ((slave >= 1) && checkSlave(context, slave) && isPortOpen(ecatThread_)
+                    && (cyclTime0 > 0) && (cyclTime0 <= 0xFFFFFFFFL)
+                    && (cyclTime1 >= 0) && (cyclTime1 <= 0xFFFFFFFFL)) {
+                return ecatLock_.execute(() -> {
+                    if ((context_ == context) && isPortOpen(ecatThread_)) {
+                        soem.ecx_dcsync01(context, slave, act ? SoemOsal.TRUE : SoemOsal.FALSE, cyclTime0, cyclTime1,
+                                cyclShift);
+                        return true;
+                    }
+                    return false;
+                });
+            }
+            return false;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return false;
     }
 
     public Integer wkc() {
-        SoemEtherCAT.ecx_parcelt parcel = parcel_;
-        if (parcel != null) {
-            return parcel.wkc.get();
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCAT.ecx_parcelt parcel = parcel_;
+            if (parcel != null) {
+                return parcel.wkc.get();
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Integer expectedWkc() {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (context != null) {
-            return (context.grouplist[0].outputsWKC.get() * 2) + context.grouplist[0].inputsWKC.get();
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (context != null) {
+                return (context.grouplist[0].outputsWKC.get() * 2) + context.grouplist[0].inputsWKC.get();
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Long dcTime() {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (context != null) {
-            return context.DCtime.get();
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (context != null) {
+                return context.DCtime.get();
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Boolean isError() {
-        SoemLibrary soem = soem_;
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if ((soem != null) && (context != null)) {
-            synchronized (ecatLock_) {
-                return soem.ecx_iserror(context) == SoemOsal.TRUE;
+        ioLock_.readLock().lock();
+        try {
+            SoemLibrary soem = soem_;
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if ((soem != null) && (context != null)) {
+                return ecatLock_.execute(() -> {
+                    if (context_ == context) {
+                        return soem.ecx_iserror(context) == SoemOsal.TRUE;
+                    }
+                    return null;
+                });
             }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public String popError() {
-        SoemLibrary soem = soem_;
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if ((soem != null) && (context != null)) {
-            synchronized (ecatLock_) {
-                if (soem.ecx_iserror(context) == SoemOsal.TRUE) {
-                    return soem.ecx_elist2string(context);
-                }
+        ioLock_.readLock().lock();
+        try {
+            SoemLibrary soem = soem_;
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if ((soem != null) && (context != null)) {
+                return ecatLock_.execute(() -> {
+                    if ((context_ == context) && (soem.ecx_iserror(context) == SoemOsal.TRUE)) {
+                        return soem.ecx_elist2string(context);
+                    }
+                    return null;
+                });
             }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Byte[] sdoRead(int slave, int index, int subIndex, int byteSize) {
@@ -594,36 +868,46 @@ public class Soem {
     }
 
     public Byte[] sdoRead(int slave, int index, int subIndex, boolean completeAccess, int byteSize) {
-        SoemLibrary soem = soem_;
-        jnr.ffi.Runtime runtime = runtime_;
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if ((soem != null) && (runtime != null) && checkSlave(context, slave) && (byteSize > 0)) {
-            Pointer psize = Memory.allocate(runtime, Integer.BYTES);
-            Pointer p = Memory.allocate(runtime, byteSize);
-            int wkc;
+        ioLock_.readLock().lock();
+        try {
+            SoemLibrary soem = soem_;
+            jnr.ffi.Runtime runtime = runtime_;
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if ((soem != null) && (runtime != null) && (slave >= 1) && checkSlave(context, slave)
+                    && isPortOpen(ecatThread_) && (byteSize > 0)) {
+                Pointer psize = Memory.allocate(runtime, Integer.BYTES);
+                Pointer p = Memory.allocate(runtime, byteSize);
 
-            psize.putInt(0, byteSize);
-            // the mailbox of the slave is shared with the monitor task
-            synchronized (ecatLock_) {
-                wkc = soem.ecx_SDOread(context, slave, index, subIndex,
-                        completeAccess ? SoemOsal.TRUE : SoemOsal.FALSE, psize, p, SoemEtherCATType.EC_TIMEOUTRXM);
-            }
-            if (wkc > 0) {
-                int size = psize.getInt(0);
-                if ((size < 0) || (size > byteSize)) {
-                    Console.write(Soem.class.getName(),
-                            I18n.get("log.soem.sdoReadSizeMismatch", slave, Integer.toHexString(index), size, byteSize),
-                            true);
-                    return null;
+                psize.putInt(0, byteSize);
+                // the mailbox of the slave is shared with the monitor task
+                int wkc = ecatLock_.execute(() -> {
+                    if ((context_ == context) && isPortOpen(ecatThread_)) {
+                        return soem.ecx_SDOread(context, slave, index, subIndex,
+                                completeAccess ? SoemOsal.TRUE : SoemOsal.FALSE, psize, p,
+                                SoemEtherCATType.EC_TIMEOUTRXM);
+                    }
+                    return 0;
+                });
+                if (wkc > 0) {
+                    int size = psize.getInt(0);
+                    if ((size < 0) || (size > byteSize)) {
+                        Console.write(Soem.class.getName(),
+                                I18n.get("log.soem.sdoReadSizeMismatch", slave, Integer.toHexString(index), size,
+                                        byteSize),
+                                true);
+                        return null;
+                    }
+                    Byte[] result = new Byte[size];
+                    for (int i = 0; i < result.length; i++) {
+                        result[i] = p.getByte(i);
+                    }
+                    return result;
                 }
-                Byte[] result = new Byte[size];
-                for (int i = 0; i < result.length; i++) {
-                    result[i] = p.getByte(i);
-                }
-                return result;
             }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Integer sdoWrite(int slave, int index, int subIndex, byte[] value) {
@@ -631,42 +915,60 @@ public class Soem {
     }
 
     public Integer sdoWrite(int slave, int index, int subIndex, boolean completeAccess, byte[] value) {
-        SoemLibrary soem = soem_;
-        jnr.ffi.Runtime runtime = runtime_;
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if ((soem != null) && (runtime != null) && checkSlave(context, slave) && (value != null)
-                && (value.length > 0)) {
-            Pointer p = Memory.allocate(runtime, value.length);
+        ioLock_.readLock().lock();
+        try {
+            SoemLibrary soem = soem_;
+            jnr.ffi.Runtime runtime = runtime_;
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if ((soem != null) && (runtime != null) && (slave >= 1) && checkSlave(context, slave)
+                    && isPortOpen(ecatThread_) && (value != null) && (value.length > 0)) {
+                Pointer p = Memory.allocate(runtime, value.length);
 
-            p.put(0, value, 0, value.length);
-            // the mailbox of the slave is shared with the monitor task
-            synchronized (ecatLock_) {
-                return soem.ecx_SDOwrite(context, slave, index, subIndex,
-                        completeAccess ? SoemOsal.TRUE : SoemOsal.FALSE, value.length, p,
-                        SoemEtherCATType.EC_TIMEOUTRXM);
+                p.put(0, value, 0, value.length);
+                // the mailbox of the slave is shared with the monitor task
+                return ecatLock_.execute(() -> {
+                    if ((context_ == context) && isPortOpen(ecatThread_)) {
+                        return soem.ecx_SDOwrite(context, slave, index, subIndex,
+                                completeAccess ? SoemOsal.TRUE : SoemOsal.FALSE, value.length, p,
+                                SoemEtherCATType.EC_TIMEOUTRXM);
+                    }
+                    return null;
+                });
             }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Long in(int slave, long bitsOffset, long bitsMask) {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (checkSlave(context, slave)) {
-            SoemEtherCATMain.ec_slavet sl = context.slavelist[slave];
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (checkSlave(context, slave)) {
+                SoemEtherCATMain.ec_slavet sl = context.slavelist[slave];
 
-            return readBits(bitsOffset, bitsMask, sl.inputs.get(), sl.Istartbit.get(), sl.Ibits.get());
+                return readBits(bitsOffset, bitsMask, sl.inputs.get(), sl.Istartbit.get(), sl.Ibits.get());
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     public Long out(int slave, long bitsOffset, long bitsMask) {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        if (checkSlave(context, slave)) {
-            SoemEtherCATMain.ec_slavet sl = context.slavelist[slave];
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            if (checkSlave(context, slave)) {
+                SoemEtherCATMain.ec_slavet sl = context.slavelist[slave];
 
-            return readBits(bitsOffset, bitsMask, sl.outputs.get(), sl.Ostartbit.get(), sl.Obits.get());
+                return readBits(bitsOffset, bitsMask, sl.outputs.get(), sl.Ostartbit.get(), sl.Obits.get());
+            }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     /**
@@ -698,14 +1000,19 @@ public class Soem {
     }
 
     public Long out(int slave, long bitsOffset, long bitsMask, long value) {
-        SoemEtherCATMain.ecx_contextt context = context_;
-        SoemEcatThread ecatThread = ecatThread_;
-        if (checkSlave(context, slave) && (ecatThread != null)) {
-            if ((bitsOffset >= 0) && (bitsOffset < context.slavelist[slave].Obits.get())) {
-                return ecatThread.out(slave, bitsOffset, bitsMask, value);
+        ioLock_.readLock().lock();
+        try {
+            SoemEtherCATMain.ecx_contextt context = context_;
+            SoemEcatThread ecatThread = ecatThread_;
+            if (checkSlave(context, slave) && (ecatThread != null)) {
+                if ((bitsOffset >= 0) && (bitsOffset < context.slavelist[slave].Obits.get())) {
+                    return ecatThread.out(slave, bitsOffset, bitsMask, value);
+                }
             }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 
     /**
@@ -735,8 +1042,16 @@ public class Soem {
 
                         if ((name != null) && !name.isEmpty()) {
                             String desc = adapter.desc.get();
-
-                            adapters.put((desc == null) ? name : desc, name);
+                            String label = ((desc == null) || desc.trim().isEmpty()) ? name : desc;
+                            if (adapters.containsKey(label)) {
+                                String base = label + " (" + name + ")";
+                                label = base;
+                                int suffix = 2;
+                                while (adapters.containsKey(label)) {
+                                    label = base + " #" + suffix++;
+                                }
+                            }
+                            adapters.put(label, name);
                         }
                         adapter = adapter.getNext(runtime);
                     }
@@ -761,18 +1076,26 @@ public class Soem {
     }
 
     public String slaveinfo(boolean printSDO, boolean printMAP) {
-        SoemLibrary soem = soem_;
-        jnr.ffi.Runtime runtime = runtime_;
-        SoemEtherCATMain.ecx_contextt context = context_;
-        Pointer pIOmap = pIOmap_;
-        if ((soem != null) && (runtime != null)) {
-            // the mailboxes and the state of the slaves are read : the monitor
-            // task and the sdo calls of the java side use them at the same time
-            synchronized (ecatLock_) {
-                SoemSlaveInfo soemSlaveInfo = new SoemSlaveInfo(soem, runtime, context, pIOmap);
-                return gson_.toJson(soemSlaveInfo.info(printSDO, printMAP));
+        ioLock_.readLock().lock();
+        try {
+            SoemLibrary soem = soem_;
+            jnr.ffi.Runtime runtime = runtime_;
+            SoemEtherCATMain.ecx_contextt context = context_;
+            Pointer pIOmap = pIOmap_;
+            if ((soem != null) && (runtime != null) && (context != null) && isPortOpen(ecatThread_)) {
+                // the mailboxes and the state of the slaves are read : the monitor
+                // task and the sdo calls of the java side use them at the same time
+                return ecatLock_.execute(() -> {
+                    if ((context_ == context) && isPortOpen(ecatThread_)) {
+                        SoemSlaveInfo soemSlaveInfo = new SoemSlaveInfo(soem, runtime, context, pIOmap);
+                        return gson_.toJson(soemSlaveInfo.info(printSDO, printMAP));
+                    }
+                    return null;
+                });
             }
+            return null;
+        } finally {
+            ioLock_.readLock().unlock();
         }
-        return null;
     }
 }

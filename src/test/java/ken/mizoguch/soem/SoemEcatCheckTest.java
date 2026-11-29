@@ -1,7 +1,12 @@
 package ken.mizoguch.soem;
 
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.event.EventListenerList;
 import jnr.ffi.Memory;
 import jnr.ffi.Pointer;
+import jnr.ffi.Struct;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -74,5 +79,118 @@ class SoemEcatCheckTest {
 
         assertEquals(SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue(), slave.state.get());
         assertEquals(SoemEtherCATMain.ECT_MBXH_CYCLIC, slave.mbxhandlerstate.get());
+    }
+
+    private static SoemEtherCATMain.ecx_contextt allocateContext(jnr.ffi.Runtime runtime) {
+        SoemEtherCATMain.ecx_contextt context = new SoemEtherCATMain.ecx_contextt(runtime);
+        Pointer mem = Memory.allocateDirect(runtime, (int) context.expectedByteSize(), true);
+        context.useMemory(mem);
+        return context.register();
+    }
+
+    private static SoemEtherCAT.ecx_parcelt allocateParcel(jnr.ffi.Runtime runtime,
+            SoemEtherCATMain.ecx_contextt context) {
+        SoemEtherCAT.ecx_parcelt parcel = new SoemEtherCAT.ecx_parcelt(runtime);
+        int ptrSize = runtime.addressSize();
+        Pointer mem = Memory.allocateDirect(runtime, Struct.size(parcel), true);
+        mem.putPointer(0L, Struct.getMemory(context));
+        mem.putPointer(2L * ptrSize, Memory.allocateDirect(runtime, Integer.BYTES, true));
+        mem.putPointer(3L * ptrSize, Memory.allocateDirect(runtime, Long.BYTES, true));
+        mem.putPointer(4L * ptrSize, Memory.allocateDirect(runtime, Byte.BYTES, true));
+        mem.putPointer(5L * ptrSize, Memory.allocateDirect(runtime, Byte.BYTES, true));
+        parcel.useMemory(mem);
+        return parcel.register();
+    }
+
+    @Test
+    void checkSlavesHandlesSafeOpAndInitReconfigAndClearsLostOnDirectOperational() {
+        jnr.ffi.Runtime runtime = jnr.ffi.Runtime.getSystemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        context.slavecount.set(1);
+
+        int[] reconfigResult = { 4 }; // EC_STATE_SAFE_OP
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ecx_reconfig_slave" -> {
+                        int slave = ((Number) args[1]).intValue();
+                        context.slavelist[slave].state.set(reconfigResult[0]);
+                        yield reconfigResult[0];
+                    }
+                    case "ecx_recover_slave" -> 0;
+                    default -> 0;
+                });
+
+        List<String> events = new ArrayList<>();
+        EventListenerList listeners = new EventListenerList();
+        listeners.add(SoemPluginListener.class, new SoemPluginListener() {
+            @Override
+            public void errorSafeOpErrorSoemEcatCheck(int slave) {
+                events.add("safeOpError:" + slave);
+            }
+
+            @Override
+            public void errorLostSoemEcatCheck(int slave) {
+                events.add("lost:" + slave);
+            }
+
+            @Override
+            public void warningSafeOpSoemEcatCheck(int slave) {
+                events.add("warningSafeOp:" + slave);
+            }
+
+            @Override
+            public void messageReconfiguredSoemEcatCheck(int slave) {
+                events.add("reconfigured:" + slave);
+            }
+
+            @Override
+            public void messageRecoveredSoemEcatCheck(int slave) {
+                events.add("recovered:" + slave);
+            }
+
+            @Override
+            public void messageFoundSoemEcatCheck(int slave) {
+                events.add("found:" + slave);
+            }
+
+            @Override
+            public void messageAllSlavesResumedOperationalSoemEcatCheck() {
+                events.add("allResumed");
+            }
+        });
+
+        SoemEcatCheck check = new SoemEcatCheck(listeners, lib, parcel, context, new Object());
+        check.setExpectedWKC(4);
+        check.setNotifyCheck(true);
+        check.init();
+
+        // 1. Reconfig returning SAFE_OP (4 >= PRE_OP) clears lost & notifies reconfigured
+        context.slavelist[1].group.set((short) 0);
+        context.slavelist[1].state.set(SoemEtherCATType.ec_state.EC_STATE_PRE_OP.intValue());
+        context.slavelist[1].islost.set((short) SoemOsal.TRUE);
+        parcel.wkc.set(0);
+        check.checkSlaves();
+        assertEquals(SoemOsal.FALSE, context.slavelist[1].islost.get());
+        assertTrue(events.contains("reconfigured:1"));
+
+        // 2. Reconfig returning INIT (1 < PRE_OP) fails without reconfigured notification
+        events.clear();
+        reconfigResult[0] = SoemEtherCATType.ec_state.EC_STATE_INIT.intValue();
+        context.slavelist[1].state.set(SoemEtherCATType.ec_state.EC_STATE_PRE_OP.intValue());
+        context.slavelist[1].islost.set((short) SoemOsal.TRUE);
+        check.checkSlaves();
+        assertFalse(events.contains("reconfigured:1"));
+        assertEquals(SoemOsal.TRUE, context.slavelist[1].islost.get());
+
+        // 3. Lost slave returning directly to OPERATIONAL clears islost even when state == OPERATIONAL
+        events.clear();
+        context.slavelist[1].state.set(SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue());
+        context.slavelist[1].islost.set((short) SoemOsal.TRUE);
+        check.checkSlaves();
+        assertEquals(SoemOsal.FALSE, context.slavelist[1].islost.get());
+        assertTrue(events.contains("found:1"));
     }
 }

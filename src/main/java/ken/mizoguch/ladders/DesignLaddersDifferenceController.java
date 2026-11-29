@@ -102,6 +102,14 @@ public class DesignLaddersDifferenceController implements Initializable {
     private Path pathOriginal_, pathRevised_;
     private Consumer<Locale> languageListener_;
     private final Map<String, Deltab> deltabs_ = new HashMap<>();
+    private boolean syncingSplit_, syncingTab_, syncingScroll_;
+
+    public void cleanUp() {
+        if (languageListener_ != null) {
+            I18n.removeListener(languageListener_);
+            languageListener_ = null;
+        }
+    }
 
     private void addEventDesign() {
         // root
@@ -110,10 +118,7 @@ public class DesignLaddersDifferenceController implements Initializable {
             splitIoLadderRevised.setDividerPositions(0.382);
         });
         stage_.setOnHidden((WindowEvent event) -> {
-            if (languageListener_ != null) {
-                I18n.removeListener(languageListener_);
-                languageListener_ = null;
-            }
+            cleanUp();
         });
         languageListener_ = locale -> {
             if (Platform.isFxApplicationThread()) {
@@ -127,14 +132,24 @@ public class DesignLaddersDifferenceController implements Initializable {
         // split
         splitIoLadderOriginal.getDividers().get(0).positionProperty()
                 .addListener((ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
-                    if (newValue != null) {
-                        splitIoLadderRevised.setDividerPositions(newValue.doubleValue());
+                    if (!syncingSplit_ && (newValue != null)) {
+                        syncingSplit_ = true;
+                        try {
+                            splitIoLadderRevised.setDividerPositions(newValue.doubleValue());
+                        } finally {
+                            syncingSplit_ = false;
+                        }
                     }
                 });
         splitIoLadderRevised.getDividers().get(0).positionProperty()
                 .addListener((ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
-                    if (newValue != null) {
-                        splitIoLadderOriginal.setDividerPositions(newValue.doubleValue());
+                    if (!syncingSplit_ && (newValue != null)) {
+                        syncingSplit_ = true;
+                        try {
+                            splitIoLadderOriginal.setDividerPositions(newValue.doubleValue());
+                        } finally {
+                            syncingSplit_ = false;
+                        }
                     }
                 });
 
@@ -159,24 +174,30 @@ public class DesignLaddersDifferenceController implements Initializable {
         // tabpane
         tabLadderOriginal.getSelectionModel().selectedIndexProperty()
                 .addListener((ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
-                    if ((newValue != null) && (newValue.intValue() >= 0)
+                    if (!syncingTab_ && (newValue != null) && (newValue.intValue() >= 0)
                             && (newValue.intValue() < tabLadderOriginal.getTabs().size())) {
                         String name = tabLadderOriginal.getTabs().get(newValue.intValue()).getText();
-                        if (deltabs_.containsKey(name)) {
-                            if (deltabs_.get(name).tabRevised != null) {
+                        if (deltabs_.containsKey(name) && (deltabs_.get(name).tabRevised != null)) {
+                            syncingTab_ = true;
+                            try {
                                 tabLadderRevised.getSelectionModel().select(deltabs_.get(name).indexRevised);
+                            } finally {
+                                syncingTab_ = false;
                             }
                         }
                     }
                 });
         tabLadderRevised.getSelectionModel().selectedIndexProperty()
                 .addListener((ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
-                    if ((newValue != null) && (newValue.intValue() >= 0)
+                    if (!syncingTab_ && (newValue != null) && (newValue.intValue() >= 0)
                             && (newValue.intValue() < tabLadderRevised.getTabs().size())) {
                         String name = tabLadderRevised.getTabs().get(newValue.intValue()).getText();
-                        if (deltabs_.containsKey(name)) {
-                            if (deltabs_.get(name).tabOriginal != null) {
+                        if (deltabs_.containsKey(name) && (deltabs_.get(name).tabOriginal != null)) {
+                            syncingTab_ = true;
+                            try {
                                 tabLadderOriginal.getSelectionModel().select(deltabs_.get(name).indexOriginal);
+                            } finally {
+                                syncingTab_ = false;
                             }
                         }
                     }
@@ -272,19 +293,22 @@ public class DesignLaddersDifferenceController implements Initializable {
             commentMapRevised.add(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, new ConcurrentHashMap<>());
 
             // connect
-            ladders_.ladderJsonLoad(null, tabLadderOriginal, treeTableIoOriginal, ioMapOriginal, commentMapOriginal,
-                    null, ladderJsonOriginal);
+            if (!ladders_.ladderJsonLoad(null, tabLadderOriginal, treeTableIoOriginal, ioMapOriginal,
+                    commentMapOriginal, null, ladderJsonOriginal)) {
+                return;
+            }
             ladders_.checkConnectLadder(tabLadderOriginal, treeTableIoOriginal, ioMapOriginal);
-            ladders_.ladderJsonLoad(null, tabLadderRevised, treeTableIoRevised, ioMapRevised, commentMapRevised, null,
-                    ladderJsonRevised);
+            if (!ladders_.ladderJsonLoad(null, tabLadderRevised, treeTableIoRevised, ioMapRevised,
+                    commentMapRevised, null, ladderJsonRevised)) {
+                return;
+            }
             ladders_.checkConnectLadder(tabLadderRevised, treeTableIoRevised, ioMapRevised);
 
             // diff
             Chunk<String> chunk;
-            List<LadderJsonBlock> blocks;
+            List<LadderJsonBlock> blocksOriginal;
+            List<LadderJsonBlock> blocksRevised;
             LadderJsonBlock block;
-            LadderGridPane gridPane;
-            LadderGrid grid, gridNew, gridBuf;
             Patch<String> patch;
             AbstractDelta<String> delta;
             Tab tab;
@@ -318,120 +342,77 @@ public class DesignLaddersDifferenceController implements Initializable {
                     // scroll synchronization
                     scrollPaneOriginal.vvalueProperty().addListener(
                             (ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
-                                if (newValue != null) {
-                                    scrollPaneRevised.setVvalue(newValue.doubleValue());
+                                if (!syncingScroll_ && (newValue != null)) {
+                                    syncingScroll_ = true;
+                                    try {
+                                        scrollPaneRevised.setVvalue(newValue.doubleValue());
+                                    } finally {
+                                        syncingScroll_ = false;
+                                    }
                                 }
                             });
                     scrollPaneOriginal.hvalueProperty().addListener(
                             (ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
-                                if (newValue != null) {
-                                    scrollPaneRevised.setHvalue(newValue.doubleValue());
+                                if (!syncingScroll_ && (newValue != null)) {
+                                    syncingScroll_ = true;
+                                    try {
+                                        scrollPaneRevised.setHvalue(newValue.doubleValue());
+                                    } finally {
+                                        syncingScroll_ = false;
+                                    }
                                 }
                             });
                     scrollPaneRevised.vvalueProperty().addListener(
                             (ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
-                                if (newValue != null) {
-                                    scrollPaneOriginal.setVvalue(newValue.doubleValue());
+                                if (!syncingScroll_ && (newValue != null)) {
+                                    syncingScroll_ = true;
+                                    try {
+                                        scrollPaneOriginal.setVvalue(newValue.doubleValue());
+                                    } finally {
+                                        syncingScroll_ = false;
+                                    }
                                 }
                             });
                     scrollPaneRevised.hvalueProperty().addListener(
                             (ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
-                                if (newValue != null) {
-                                    scrollPaneOriginal.setHvalue(newValue.doubleValue());
+                                if (!syncingScroll_ && (newValue != null)) {
+                                    syncingScroll_ = true;
+                                    try {
+                                        scrollPaneOriginal.setHvalue(newValue.doubleValue());
+                                    } finally {
+                                        syncingScroll_ = false;
+                                    }
                                 }
                             });
 
+                    LadderJsonLadder origJsonLadder = ladderJsonOriginal.getLadders().get(entry.getValue().indexOriginal);
+                    LadderJsonLadder revJsonLadder = ladderJsonRevised.getLadders().get(entry.getValue().indexRevised);
+                    if ((origJsonLadder == null) || (revJsonLadder == null)
+                            || (origJsonLadder.getRow() == null) || (revJsonLadder.getRow() == null)
+                            || (origJsonLadder.getColumn() == null) || (revJsonLadder.getColumn() == null)) {
+                        continue;
+                    }
+
                     // to match grid size
-                    if (ladderJsonOriginal.getLadders().get(entry.getValue().indexOriginal).getRow() < ladderJsonRevised
-                            .getLadders().get(entry.getValue().indexRevised).getRow()) {
-                        for (rowIndex = ladderJsonOriginal.getLadders().get(entry.getValue().indexOriginal)
-                                .getRow(), rowSize = ladderJsonRevised.getLadders().get(entry.getValue().indexRevised)
-                                        .getRow(); rowIndex < rowSize; rowIndex++) {
-                            LadderGridPane prevRowPane = paneOriginal.findGridPane(0, rowIndex - 1);
-                            if (prevRowPane == null) {
-                                break;
-                            }
-                            grid = prevRowPane.getLadderGrid();
-                            gridBuf = null;
-                            for (columnIndex = 0, columnSize = ladderJsonOriginal.getLadders()
-                                    .get(entry.getValue().indexOriginal)
-                                    .getColumn(); (columnIndex < columnSize) && (grid != null); columnIndex++) {
-                                gridPane = paneOriginal.addGrid(columnIndex, rowIndex);
-                                gridNew = gridPane.getLadderGrid();
-                                gridNew.setLeftLadderGrid(gridBuf);
-                                gridNew.setUpLadderGrid(grid);
-                                if (gridBuf != null) {
-                                    gridBuf.setRightLadderGrid(gridNew);
-                                }
-                                gridNew.setDownLadderGrid(grid.getDownLadderGrid());
-                                if (columnIndex == 0) {
-                                    gridNew.setBlock(LadderBlock.CONTENTS);
-                                    gridPane.changeBlock();
-                                } else {
-                                    gridPane.changeDifference(LadderGridPane.DifferenceType.DELETE);
-                                }
-                                gridBuf = gridNew;
-                                if (grid.getDownLadderGrid() != null) {
-                                    grid.getDownLadderGrid().setUpLadderGrid(gridNew);
-                                }
-                                grid.setDownLadderGrid(gridNew);
-                                grid = grid.getRightLadderGrid();
-                            }
-                        }
-                    } else if (ladderJsonOriginal.getLadders().get(entry.getValue().indexOriginal)
-                            .getRow() > ladderJsonRevised.getLadders().get(entry.getValue().indexRevised).getRow()) {
-                        for (rowIndex = ladderJsonRevised.getLadders().get(entry.getValue().indexRevised)
-                                .getRow(), rowSize = ladderJsonOriginal.getLadders().get(entry.getValue().indexOriginal)
-                                        .getRow(); rowIndex < rowSize; rowIndex++) {
-                            LadderGridPane prevRowPane = paneRevised.findGridPane(0, rowIndex - 1);
-                            if (prevRowPane == null) {
-                                break;
-                            }
-                            grid = prevRowPane.getLadderGrid();
-                            gridBuf = null;
-                            for (columnIndex = 0, columnSize = ladderJsonRevised.getLadders()
-                                    .get(entry.getValue().indexRevised)
-                                    .getColumn(); (columnIndex < columnSize) && (grid != null); columnIndex++) {
-                                gridPane = paneRevised.addGrid(columnIndex, rowIndex);
-                                gridNew = gridPane.getLadderGrid();
-                                gridNew.setLeftLadderGrid(gridBuf);
-                                gridNew.setUpLadderGrid(grid);
-                                if (gridBuf != null) {
-                                    gridBuf.setRightLadderGrid(gridNew);
-                                }
-                                gridNew.setDownLadderGrid(grid.getDownLadderGrid());
-                                if (columnIndex == 0) {
-                                    gridNew.setBlock(LadderBlock.CONTENTS);
-                                    gridPane.changeBlock();
-                                } else {
-                                    gridPane.changeDifference(LadderGridPane.DifferenceType.DELETE);
-                                }
-                                gridBuf = gridNew;
-                                if (grid.getDownLadderGrid() != null) {
-                                    grid.getDownLadderGrid().setUpLadderGrid(gridNew);
-                                }
-                                grid.setDownLadderGrid(gridNew);
-                                grid = grid.getRightLadderGrid();
-                            }
-                        }
+                    int origRows = origJsonLadder.getRow();
+                    int revRows = revJsonLadder.getRow();
+                    if (origRows < revRows) {
+                        padMissingRows(paneOriginal, origRows, revRows, origJsonLadder.getColumn());
+                    } else if (origRows > revRows) {
+                        padMissingRows(paneRevised, revRows, origRows, revJsonLadder.getColumn());
                     }
 
-                    // original block list
+                    // canonical block lists
                     jsonOriginal.clear();
-                    blocks = ladderJsonOriginal.getLadders().get(entry.getValue().indexOriginal).getBlocks();
-                    if (blocks != null) {
-                        for (index = 0, size = blocks.size(); index < size; index++) {
-                            jsonOriginal.add(gson.toJson(blocks.get(index)));
-                        }
+                    blocksOriginal = sortedBlocksCopy(origJsonLadder.getBlocks());
+                    for (index = 0, size = blocksOriginal.size(); index < size; index++) {
+                        jsonOriginal.add(gson.toJson(blocksOriginal.get(index)));
                     }
 
-                    // revised block list
                     jsonRevised.clear();
-                    blocks = ladderJsonRevised.getLadders().get(entry.getValue().indexRevised).getBlocks();
-                    if (blocks != null) {
-                        for (index = 0, size = blocks.size(); index < size; index++) {
-                            jsonRevised.add(gson.toJson(blocks.get(index)));
-                        }
+                    blocksRevised = sortedBlocksCopy(revJsonLadder.getBlocks());
+                    for (index = 0, size = blocksRevised.size(); index < size; index++) {
+                        jsonRevised.add(gson.toJson(blocksRevised.get(index)));
                     }
 
                     // diff patch
@@ -441,69 +422,17 @@ public class DesignLaddersDifferenceController implements Initializable {
                         switch (delta.getType()) {
                             case CHANGE:
                                 chunk = delta.getSource();
-                                blocks = ladderJsonOriginal.getLadders().get(entry.getValue().indexOriginal)
-                                        .getBlocks();
-                                if (blocks != null) {
-                                    for (index2 = 0, size2 = chunk.getLines().size(); index2 < size2; index2++) {
-                                        block = blocks.get(chunk.getPosition() + index2);
-                                        LadderGridPane target = paneOriginal.findGridPane(block.getColumnIndex(),
-                                                block.getRowIndex());
-                                        if (target != null) {
-                                            target.changeDifference(LadderGridPane.DifferenceType.CHANGE);
-                                        }
-                                    }
-                                }
+                                markBlocks(paneOriginal, blocksOriginal, chunk, LadderGridPane.DifferenceType.CHANGE);
                                 chunk = delta.getTarget();
-                                blocks = ladderJsonRevised.getLadders().get(entry.getValue().indexRevised).getBlocks();
-                                if (blocks != null) {
-                                    for (index2 = 0, size2 = chunk.getLines().size(); index2 < size2; index2++) {
-                                        block = blocks.get(chunk.getPosition() + index2);
-                                        LadderGridPane target = paneRevised.findGridPane(block.getColumnIndex(),
-                                                block.getRowIndex());
-                                        if (target != null) {
-                                            target.changeDifference(LadderGridPane.DifferenceType.CHANGE);
-                                        }
-                                    }
-                                }
+                                markBlocks(paneRevised, blocksRevised, chunk, LadderGridPane.DifferenceType.CHANGE);
                                 break;
                             case DELETE:
                                 chunk = delta.getSource();
-                                blocks = ladderJsonOriginal.getLadders().get(entry.getValue().indexOriginal)
-                                        .getBlocks();
-                                if (blocks != null) {
-                                    for (index2 = 0, size2 = chunk.getLines().size(); index2 < size2; index2++) {
-                                        block = blocks.get(chunk.getPosition() + index2);
-                                        LadderGridPane origPane = paneOriginal.findGridPane(block.getColumnIndex(),
-                                                block.getRowIndex());
-                                        if (origPane != null) {
-                                            origPane.changeDifference(LadderGridPane.DifferenceType.DELETE);
-                                        }
-                                        LadderGridPane revPane = paneRevised.findGridPane(block.getColumnIndex(),
-                                                block.getRowIndex());
-                                        if (revPane != null) {
-                                            revPane.changeDifference(LadderGridPane.DifferenceType.INSERT);
-                                        }
-                                    }
-                                }
+                                markBlocks(paneOriginal, blocksOriginal, chunk, LadderGridPane.DifferenceType.DELETE);
                                 break;
                             case INSERT:
                                 chunk = delta.getTarget();
-                                blocks = ladderJsonRevised.getLadders().get(entry.getValue().indexRevised).getBlocks();
-                                if (blocks != null) {
-                                    for (index2 = 0, size2 = chunk.getLines().size(); index2 < size2; index2++) {
-                                        block = blocks.get(chunk.getPosition() + index2);
-                                        LadderGridPane revPane = paneRevised.findGridPane(block.getColumnIndex(),
-                                                block.getRowIndex());
-                                        if (revPane != null) {
-                                            revPane.changeDifference(LadderGridPane.DifferenceType.INSERT);
-                                        }
-                                        LadderGridPane origPane = paneOriginal.findGridPane(block.getColumnIndex(),
-                                                block.getRowIndex());
-                                        if (origPane != null) {
-                                            origPane.changeDifference(LadderGridPane.DifferenceType.DELETE);
-                                        }
-                                    }
-                                }
+                                markBlocks(paneRevised, blocksRevised, chunk, LadderGridPane.DifferenceType.INSERT);
                                 break;
                         }
                     }
@@ -537,6 +466,88 @@ public class DesignLaddersDifferenceController implements Initializable {
         // design
         addEventDesign();
         runInitDesign();
+    }
+
+    private static void padMissingRows(LadderPane pane, int fromRow, int toRow, int columnSize) {
+        if ((fromRow <= 0) || (fromRow >= toRow)) {
+            return;
+        }
+        for (int rowIndex = fromRow; rowIndex < toRow; rowIndex++) {
+            LadderGridPane prevRowPane = pane.findGridPane(0, rowIndex - 1);
+            if (prevRowPane == null) {
+                break;
+            }
+            LadderGrid grid = prevRowPane.getLadderGrid();
+            LadderGrid gridBuf = null;
+            for (int columnIndex = 0; (columnIndex < columnSize) && (grid != null); columnIndex++) {
+                LadderGridPane gridPane = pane.addGrid(columnIndex, rowIndex);
+                LadderGrid gridNew = gridPane.getLadderGrid();
+                gridNew.setLeftLadderGrid(gridBuf);
+                gridNew.setUpLadderGrid(grid);
+                if (gridBuf != null) {
+                    gridBuf.setRightLadderGrid(gridNew);
+                }
+                gridNew.setDownLadderGrid(grid.getDownLadderGrid());
+                if (columnIndex == 0) {
+                    gridNew.setBlock(LadderBlock.CONTENTS);
+                    gridPane.changeBlock();
+                } else {
+                    gridPane.changeDifference(LadderGridPane.DifferenceType.DELETE);
+                }
+                gridBuf = gridNew;
+                if (grid.getDownLadderGrid() != null) {
+                    grid.getDownLadderGrid().setUpLadderGrid(gridNew);
+                }
+                grid.setDownLadderGrid(gridNew);
+                grid = grid.getRightLadderGrid();
+            }
+        }
+        pane.getLadder().setRow(toRow);
+    }
+
+    private static List<LadderJsonBlock> sortedBlocksCopy(List<LadderJsonBlock> source) {
+        List<LadderJsonBlock> copy = new ArrayList<>();
+        if (source != null) {
+            for (LadderJsonBlock block : source) {
+                if (block != null) {
+                    copy.add(block);
+                }
+            }
+            copy.sort((a, b) -> {
+                int r1 = (a.getRowIndex() != null) ? a.getRowIndex() : Integer.MIN_VALUE;
+                int r2 = (b.getRowIndex() != null) ? b.getRowIndex() : Integer.MIN_VALUE;
+                int cmp = Integer.compare(r1, r2);
+                if (cmp != 0) {
+                    return cmp;
+                }
+                int c1 = (a.getColumnIndex() != null) ? a.getColumnIndex() : Integer.MIN_VALUE;
+                int c2 = (b.getColumnIndex() != null) ? b.getColumnIndex() : Integer.MIN_VALUE;
+                return Integer.compare(c1, c2);
+            });
+        }
+        return copy;
+    }
+
+    private static void markBlocks(LadderPane pane, List<LadderJsonBlock> blocks, Chunk<String> chunk,
+            LadderGridPane.DifferenceType diffType) {
+        if ((blocks == null) || (chunk == null)) {
+            return;
+        }
+        int base = chunk.getPosition();
+        for (int i = 0, size = chunk.getLines().size(); i < size; i++) {
+            int idx = base + i;
+            if ((idx < 0) || (idx >= blocks.size())) {
+                continue;
+            }
+            LadderJsonBlock block = blocks.get(idx);
+            if ((block == null) || (block.getColumnIndex() == null) || (block.getRowIndex() == null)) {
+                continue;
+            }
+            LadderGridPane target = pane.findGridPane(block.getColumnIndex(), block.getRowIndex());
+            if (target != null) {
+                target.changeDifference(diffType);
+            }
+        }
     }
 
     @Override

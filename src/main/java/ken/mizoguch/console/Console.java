@@ -83,14 +83,18 @@ public class Console {
             if (printStream != null) {
                 StringWriter stringWriter = new StringWriter();
                 PrintWriter printWriter = new PrintWriter(stringWriter, true);
+                String methodName = null;
                 for (StackTraceElement ste : throwable.getStackTrace()) {
                     if (ste.getClassName().equals(loggerName)) {
-                        stringWriter.append(
-                                LocalDateTime.now().format(DATE_FORMAT) + " " + loggerName + " " + ste.getMethodName()
-                                        + "\n");
+                        methodName = ste.getMethodName();
                         break;
                     }
                 }
+                stringWriter.append(LocalDateTime.now().format(DATE_FORMAT)).append(' ').append(loggerName);
+                if (methodName != null) {
+                    stringWriter.append(' ').append(methodName);
+                }
+                stringWriter.append(System.lineSeparator());
                 throwable.printStackTrace(printWriter);
 
                 printStream.println(stringWriter.getBuffer().toString());
