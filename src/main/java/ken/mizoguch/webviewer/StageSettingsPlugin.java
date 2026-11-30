@@ -7,11 +7,12 @@ package ken.mizoguch.webviewer;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import javafx.application.Platform;
 import javafx.concurrent.Worker;
 import javafx.scene.control.Alert;
@@ -19,6 +20,7 @@ import javafx.scene.control.TextArea;
 import javafx.scene.image.Image;
 import javafx.scene.web.WebEngine;
 import javafx.stage.Stage;
+import ken.mizoguch.console.Console;
 import ken.mizoguch.decotofu.DecoTofu;
 import ken.mizoguch.decotofu.I18n;
 import ken.mizoguch.webviewer.plugin.WebViewerPlugin;
@@ -29,10 +31,13 @@ import ken.mizoguch.webviewer.plugin.WebViewerPlugin;
  */
 public class StageSettingsPlugin implements WebViewerPlugin {
 
-    private WebViewerPlugin webViewer_;
     private static final String FUNCTION_NAME = "stage";
+    private static volatile String cachedLicensesText_;
 
-    private javafx.stage.Stage stage_;
+    private volatile WebViewerPlugin webViewer_;
+    private volatile Stage stage_;
+    private Alert licensesAlert_;
+    private Alert versionAlert_;
     private final JsApi jsApi_ = new JsApi();
 
     /**
@@ -226,44 +231,81 @@ public class StageSettingsPlugin implements WebViewerPlugin {
         }
     }
 
+    static boolean isValidPositiveSize(double value) {
+        return Double.isFinite(value) && (value > 0.0);
+    }
+
+    static boolean isValidNonNegativeSize(double value) {
+        return Double.isFinite(value) && (value >= 0.0);
+    }
+
+    static double clampOpacity(double value) {
+        return Math.clamp(value, 0.0, 1.0);
+    }
+
+    private void configureAlert(Alert alert, String titleKey) {
+        Stage stage = stage_;
+        if (stage != null) {
+            alert.initOwner(stage);
+        }
+        List<Image> icons = icons();
+        if ((icons != null) && !icons.isEmpty()) {
+            ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
+        }
+        alert.setResizable(true);
+        alert.setTitle(I18n.get(titleKey));
+    }
+
+    private String loadLicensesText() {
+        String cached = cachedLicensesText_;
+        if (cached != null) {
+            return cached;
+        }
+        StringBuilder stringBuilder = new StringBuilder();
+        try (InputStream licenseStream = this.getClass().getClassLoader().getResourceAsStream("LICENSES")) {
+            if (licenseStream != null) {
+                try (BufferedReader bufferedReader = new BufferedReader(
+                        new InputStreamReader(licenseStream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = bufferedReader.readLine()) != null) {
+                        stringBuilder.append(line).append('\n');
+                    }
+                }
+                String loaded = stringBuilder.toString();
+                cachedLicensesText_ = loaded;
+                return loaded;
+            }
+            write(StageSettingsPlugin.class.getName(), I18n.get("log.stage.licensesNotFound"), true);
+        } catch (IOException ex) {
+            writeStackTrace(StageSettingsPlugin.class.getName(), ex);
+        }
+        return "";
+    }
+
     /**
      *
      */
     public void showLicenses() {
         runOnFx(() -> {
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
-            TextArea textArea = new TextArea();
-            StringBuilder stringBuilder = new StringBuilder();
-
-            try (InputStream licenseStream = this.getClass().getClassLoader().getResourceAsStream("LICENSES")) {
-                if (licenseStream != null) {
-                    try (BufferedReader bufferedReader = new BufferedReader(
-                            new InputStreamReader(licenseStream, StandardCharsets.UTF_8))) {
-                        String line;
-                        while ((line = bufferedReader.readLine()) != null) {
-                            stringBuilder.append(line).append('\n');
-                        }
-                    }
-                } else {
-                    write(StageSettingsPlugin.class.getName(), I18n.get("log.stage.licensesNotFound"), true);
+            if ((licensesAlert_ != null) && licensesAlert_.isShowing()) {
+                licensesAlert_.setTitle(I18n.get("stage.licenses.title"));
+                Stage alertStage = (Stage) licensesAlert_.getDialogPane().getScene().getWindow();
+                if (alertStage != null) {
+                    alertStage.toFront();
+                    alertStage.requestFocus();
                 }
-            } catch (IOException ex) {
-                writeStackTrace(StageSettingsPlugin.class.getName(), ex);
+                return;
             }
-            textArea.setText(stringBuilder.toString());
-            if (stage_ != null) {
-                alert.initOwner(stage_);
-            }
-            List<Image> icons = icons();
-            if ((icons != null) && !icons.isEmpty()) {
-                ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
-            }
-            alert.setResizable(true);
-            alert.setTitle(I18n.get("stage.licenses.title"));
+            Alert alert = new Alert(Alert.AlertType.INFORMATION);
+            TextArea textArea = new TextArea(loadLicensesText());
+
+            configureAlert(alert, "stage.licenses.title");
             alert.getDialogPane().setHeaderText(null);
             textArea.setEditable(false);
             textArea.setWrapText(true);
             alert.getDialogPane().setContent(textArea);
+            alert.setOnHidden(event -> licensesAlert_ = null);
+            licensesAlert_ = alert;
             alert.show();
         });
     }
@@ -273,20 +315,24 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public void showVersion() {
         runOnFx(() -> {
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
             String version = I18n.get("stage.version.content", getVersion());
+            if ((versionAlert_ != null) && versionAlert_.isShowing()) {
+                versionAlert_.setTitle(I18n.get("stage.version.title"));
+                versionAlert_.setContentText(version);
+                Stage alertStage = (Stage) versionAlert_.getDialogPane().getScene().getWindow();
+                if (alertStage != null) {
+                    alertStage.toFront();
+                    alertStage.requestFocus();
+                }
+                return;
+            }
+            Alert alert = new Alert(Alert.AlertType.INFORMATION);
 
-            if (stage_ != null) {
-                alert.initOwner(stage_);
-            }
-            List<Image> icons = icons();
-            if ((icons != null) && !icons.isEmpty()) {
-                ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons);
-            }
-            alert.setResizable(true);
-            alert.setTitle(I18n.get("stage.version.title"));
+            configureAlert(alert, "stage.version.title");
             alert.setHeaderText("DecoTofu");
             alert.setContentText(version);
+            alert.setOnHidden(event -> versionAlert_ = null);
+            versionAlert_ = alert;
             alert.show();
         });
     }
@@ -309,22 +355,26 @@ public class StageSettingsPlugin implements WebViewerPlugin {
     }
 
     public Boolean isFullScreen() {
-        return (stage_ != null) ? stage_.isFullScreen() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.isFullScreen() : null;
     }
 
     public void setFullScreen(boolean state) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setFullScreen(state));
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(() -> stage.setFullScreen(state));
         }
     }
 
     public Boolean isIconified() {
-        return (stage_ != null) ? stage_.isIconified() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.isIconified() : null;
     }
 
     public void setIconified(boolean state) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setIconified(state));
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(() -> stage.setIconified(state));
         }
     }
 
@@ -333,15 +383,17 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Boolean isShowing() {
-        return (stage_ != null) ? stage_.isShowing() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.isShowing() : null;
     }
 
     /**
      *
      */
     public void show() {
-        if (stage_ != null) {
-            runOnFx(stage_::show);
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(stage::show);
         }
     }
 
@@ -349,8 +401,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      *
      */
     public void hide() {
-        if (stage_ != null) {
-            runOnFx(stage_::hide);
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(stage::hide);
         }
     }
 
@@ -359,15 +412,17 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Boolean isFocused() {
-        return (stage_ != null) ? stage_.isFocused() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.isFocused() : null;
     }
 
     /**
      *
      */
     public void requestFocus() {
-        if (stage_ != null) {
-            runOnFx(stage_::requestFocus);
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(stage::requestFocus);
         }
     }
 
@@ -376,7 +431,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public String getTitle() {
-        return (stage_ != null) ? stage_.getTitle() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getTitle() : null;
     }
 
     /**
@@ -384,8 +440,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param title
      */
     public void setTitle(String title) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setTitle(title));
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(() -> stage.setTitle(title));
         }
     }
 
@@ -394,7 +451,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getWidth() {
-        return (stage_ != null) ? stage_.getWidth() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getWidth() : null;
     }
 
     /**
@@ -402,8 +460,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setWidth(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setWidth(value));
+        Stage stage = stage_;
+        if ((stage != null) && isValidPositiveSize(value)) {
+            runOnFx(() -> stage.setWidth(value));
         }
     }
 
@@ -412,7 +471,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getMinWidth() {
-        return (stage_ != null) ? stage_.getMinWidth() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getMinWidth() : null;
     }
 
     /**
@@ -420,8 +480,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setMinWidth(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setMinWidth(value));
+        Stage stage = stage_;
+        if ((stage != null) && isValidNonNegativeSize(value)) {
+            runOnFx(() -> stage.setMinWidth(value));
         }
     }
 
@@ -430,7 +491,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getMaxWidth() {
-        return (stage_ != null) ? stage_.getMaxWidth() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getMaxWidth() : null;
     }
 
     /**
@@ -438,8 +500,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setMaxWidth(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setMaxWidth(value));
+        Stage stage = stage_;
+        if ((stage != null) && isValidNonNegativeSize(value)) {
+            runOnFx(() -> stage.setMaxWidth(value));
         }
     }
 
@@ -448,7 +511,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getHeight() {
-        return (stage_ != null) ? stage_.getHeight() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getHeight() : null;
     }
 
     /**
@@ -456,8 +520,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setHeight(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setHeight(value));
+        Stage stage = stage_;
+        if ((stage != null) && isValidPositiveSize(value)) {
+            runOnFx(() -> stage.setHeight(value));
         }
     }
 
@@ -466,7 +531,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getMinHeight() {
-        return (stage_ != null) ? stage_.getMinHeight() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getMinHeight() : null;
     }
 
     /**
@@ -474,8 +540,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setMinHeight(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setMinHeight(value));
+        Stage stage = stage_;
+        if ((stage != null) && isValidNonNegativeSize(value)) {
+            runOnFx(() -> stage.setMinHeight(value));
         }
     }
 
@@ -484,7 +551,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getMaxHeight() {
-        return (stage_ != null) ? stage_.getMaxHeight() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getMaxHeight() : null;
     }
 
     /**
@@ -492,8 +560,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setMaxHeight(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setMaxHeight(value));
+        Stage stage = stage_;
+        if ((stage != null) && isValidNonNegativeSize(value)) {
+            runOnFx(() -> stage.setMaxHeight(value));
         }
     }
 
@@ -502,7 +571,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getOpacity() {
-        return (stage_ != null) ? stage_.getOpacity() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getOpacity() : null;
     }
 
     /**
@@ -510,8 +580,10 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setOpacity(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setOpacity(value));
+        Stage stage = stage_;
+        if ((stage != null) && Double.isFinite(value)) {
+            double clamped = clampOpacity(value);
+            runOnFx(() -> stage.setOpacity(clamped));
         }
     }
 
@@ -520,7 +592,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Boolean isAlwaysOnTop() {
-        return (stage_ != null) ? stage_.isAlwaysOnTop() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.isAlwaysOnTop() : null;
     }
 
     /**
@@ -528,8 +601,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param state
      */
     public void setAlwaysOnTop(boolean state) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setAlwaysOnTop(state));
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(() -> stage.setAlwaysOnTop(state));
         }
     }
 
@@ -538,7 +612,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Boolean isMaximized() {
-        return (stage_ != null) ? stage_.isMaximized() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.isMaximized() : null;
     }
 
     /**
@@ -546,8 +621,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param state
      */
     public void setMaximized(boolean state) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setMaximized(state));
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(() -> stage.setMaximized(state));
         }
     }
 
@@ -556,7 +632,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getX() {
-        return (stage_ != null) ? stage_.getX() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getX() : null;
     }
 
     /**
@@ -564,8 +641,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setX(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setX(value));
+        Stage stage = stage_;
+        if ((stage != null) && Double.isFinite(value)) {
+            runOnFx(() -> stage.setX(value));
         }
     }
 
@@ -574,7 +652,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @return
      */
     public Double getY() {
-        return (stage_ != null) ? stage_.getY() : null;
+        Stage stage = stage_;
+        return (stage != null) ? stage.getY() : null;
     }
 
     /**
@@ -582,8 +661,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      * @param value
      */
     public void setY(double value) {
-        if (stage_ != null) {
-            runOnFx(() -> stage_.setY(value));
+        Stage stage = stage_;
+        if ((stage != null) && Double.isFinite(value)) {
+            runOnFx(() -> stage.setY(value));
         }
     }
 
@@ -591,8 +671,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      *
      */
     public void toBack() {
-        if (stage_ != null) {
-            runOnFx(stage_::toBack);
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(stage::toBack);
         }
     }
 
@@ -600,8 +681,9 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      *
      */
     public void toFront() {
-        if (stage_ != null) {
-            runOnFx(stage_::toFront);
+        Stage stage = stage_;
+        if (stage != null) {
+            runOnFx(stage::toFront);
         }
     }
 
@@ -632,40 +714,52 @@ public class StageSettingsPlugin implements WebViewerPlugin {
     }
 
     @Override
-    public javafx.stage.Stage stage() {
-        return (webViewer_ != null) ? webViewer_.stage() : null;
+    public Stage stage() {
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.stage() : null;
     }
 
     @Override
     public List<Image> icons() {
-        return (webViewer_ != null) ? webViewer_.icons() : null;
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.icons() : null;
     }
 
     @Override
     public WebEngine webEngine() {
-        return (webViewer_ != null) ? webViewer_.webEngine() : null;
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.webEngine() : null;
     }
 
     @Override
     public Path webPath() {
-        return (webViewer_ != null) ? webViewer_.webPath() : null;
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.webPath() : null;
+    }
+
+    @Override
+    public Locale locale() {
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.locale() : I18n.getLocale();
     }
 
     @Override
     public void writeStackTrace(String name, Throwable throwable) {
-        if (webViewer_ != null) {
-            webViewer_.writeStackTrace(name, throwable);
+        WebViewerPlugin viewer = webViewer_;
+        if (viewer != null) {
+            viewer.writeStackTrace(name, throwable);
         } else {
-            ken.mizoguch.console.Console.writeStackTrace(name, throwable);
+            Console.writeStackTrace(name, throwable);
         }
     }
 
     @Override
     public void write(String name, String msg, boolean err) {
-        if (webViewer_ != null) {
-            webViewer_.write(name, msg, err);
+        WebViewerPlugin viewer = webViewer_;
+        if (viewer != null) {
+            viewer.write(name, msg, err);
         } else {
-            ken.mizoguch.console.Console.write(name, msg, err);
+            Console.write(name, msg, err);
         }
     }
 }

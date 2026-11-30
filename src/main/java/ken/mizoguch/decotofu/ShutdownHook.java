@@ -45,9 +45,9 @@ public class ShutdownHook extends Thread {
                         latch.countDown();
                     }
                 });
-                boolean completed = latch.await(CLEANUP_WAIT_SECONDS, TimeUnit.SECONDS);
-                if (!completed && !controller_.isExit()) {
-                    // JavaFX 21 silently drops runLater tasks after toolkit exit without throwing
+                latch.await(CLEANUP_WAIT_SECONDS, TimeUnit.SECONDS);
+                if (!controller_.isExit()) {
+                    // FX toolkit dropped runLater after exit, timed out, or cleanUp() was blocked in a confirmation dialog
                     controller_.cleanUpNonUi();
                 }
             } catch (IllegalStateException ex) {

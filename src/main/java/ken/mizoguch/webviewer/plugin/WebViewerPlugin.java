@@ -20,39 +20,102 @@ import javafx.stage.Stage;
 public interface WebViewerPlugin {
 
     // webviewer -> plugin
-    public void initialize(WebViewerPlugin webViewer);
+    /**
+     * Initializes this plug-in with its host WebViewer.
+     * Invoked on the JavaFX Application Thread.
+     *
+     * @param webViewer host WebViewer instance
+     */
+    void initialize(WebViewerPlugin webViewer);
 
-    public String functionName();
+    /**
+     * Returns the JavaScript property name under {@code window} where {@link #jsApi()} is bound.
+     * May be invoked before {@link #initialize(WebViewerPlugin)} to check for duplicate names.
+     *
+     * @return member name, or {@code null}/empty if no JavaScript object is exposed
+     */
+    String functionName();
 
-    public void state(Worker.State state);
+    /**
+     * Notifies this plug-in of the WebEngine load worker state for trusted pages.
+     * Invoked on the JavaFX Application Thread.
+     *
+     * @param state current load worker state (never {@code SUCCEEDED} for untrusted origins)
+     */
+    void state(Worker.State state);
 
-    public void close();
+    /**
+     * Releases resources held by this plug-in.
+     * May be invoked either on the JavaFX Application Thread during normal window shutdown
+     * or on a JVM shutdown hook thread during non-UI fallback cleanup.
+     */
+    void close();
 
     /**
      * Returns the facade object bound onto {@code window.<functionName>} in WebView JavaScript.
      * Built-in plug-ins override this to expose only intended script API methods while hiding host
      * lifecycle and internal accessors.
+     *
+     * @return object exposed to WebView JavaScript
      */
-    public default Object jsApi() {
+    default Object jsApi() {
         return this;
     }
 
     // plugin -> webviewer
-    public Stage stage();
+    /**
+     * Returns the primary JavaFX stage hosting the WebView.
+     *
+     * @return host stage, or {@code null} when detached
+     */
+    Stage stage();
 
-    public List<Image> icons();
+    /**
+     * Returns the window icon list shared by the host stage.
+     *
+     * @return icon list, or {@code null} when detached
+     */
+    List<Image> icons();
 
-    public WebEngine webEngine();
+    /**
+     * Returns the JavaFX {@link WebEngine} for the host WebView.
+     *
+     * @return host web engine, or {@code null} when detached
+     */
+    WebEngine webEngine();
 
-    public Path webPath();
+    /**
+     * Returns the root web directory trusted for script bridge injection.
+     *
+     * @return web root directory path, or {@code null} when detached
+     */
+    Path webPath();
 
     // console
-    public void writeStackTrace(String name, Throwable throwable);
+    /**
+     * Writes an exception stack trace to the host console log.
+     *
+     * @param name logger/source name
+     * @param throwable exception to log
+     */
+    void writeStackTrace(String name, Throwable throwable);
 
-    public void write(String name, String msg, boolean err);
+    /**
+     * Writes a log message to the host console log.
+     *
+     * @param name logger/source name
+     * @param msg message text
+     * @param err {@code true} to log as an error/warning
+     */
+    void write(String name, String msg, boolean err);
 
     // localization
-    public default Locale locale() {
+    /**
+     * Returns the active display locale configured for the host application.
+     *
+     * @return active locale ({@link Locale#JAPANESE} or {@link Locale#ENGLISH})
+     */
+    default Locale locale() {
         String prop = System.getProperty("decotofu.language");
         if (prop != null) {
             String norm = prop.trim().toLowerCase(Locale.ROOT);
@@ -69,6 +132,12 @@ public interface WebViewerPlugin {
         return Locale.ENGLISH;
     }
 
-    public default void onLanguageChanged(Locale locale) {
+    /**
+     * Called when the application display language changes at runtime.
+     * Invoked on the JavaFX Application Thread.
+     *
+     * @param locale newly selected display locale
+     */
+    default void onLanguageChanged(Locale locale) {
     }
 }
