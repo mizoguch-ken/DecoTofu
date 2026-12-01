@@ -1,6 +1,94 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckMenuItem?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.MenuButton?>
+<?import javafx.scene.control.MenuItem?>
+<?import javafx.scene.control.ProgressBar?>
+<?import javafx.scene.control.RadioMenuItem?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.SeparatorMenuItem?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.ToolBar?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
 <?import javafx.scene.web.WebView?>
 
-
-<WebView fx:id="webView" prefHeight="320.0" prefWidth="480.0" xmlns="http://javafx.com/javafx/19" xmlns:fx="http://javafx.com/fxml/1" fx:controller="ken.mizoguch.webviewer.DesignWebController" />
+<VBox fx:id="paneRoot" prefHeight="480.0" prefWidth="640.0" xmlns="http://javafx.com/javafx/19" xmlns:fx="http://javafx.com/fxml/1" fx:controller="ken.mizoguch.webviewer.DesignWebController">
+   <children>
+      <ToolBar fx:id="webToolBar">
+         <items>
+            <Button fx:id="btnBack" focusTraversable="false" mnemonicParsing="false" text="←" />
+            <Button fx:id="btnForward" focusTraversable="false" mnemonicParsing="false" text="→" />
+            <Button fx:id="btnReloadStop" focusTraversable="false" mnemonicParsing="false" text="↻" />
+            <Button fx:id="btnHome" focusTraversable="false" mnemonicParsing="false" text="Home" />
+            <Button fx:id="btnOpenFile" focusTraversable="false" mnemonicParsing="false" text="Open..." />
+            <Separator orientation="VERTICAL" />
+            <Button fx:id="btnLadders" focusTraversable="false" mnemonicParsing="false" text="Ladders" />
+            <Button fx:id="btnSoem" focusTraversable="false" mnemonicParsing="false" text="SOEM" />
+            <Button fx:id="btnConsole" focusTraversable="false" mnemonicParsing="false" text="Console" />
+            <Button fx:id="btnPlugins" focusTraversable="false" mnemonicParsing="false" text="Plug-ins" />
+            <Separator orientation="VERTICAL" />
+            <Button fx:id="btnZoomOut" focusTraversable="false" mnemonicParsing="false" text="-" />
+            <Button fx:id="btnZoomReset" focusTraversable="false" mnemonicParsing="false" text="100%" />
+            <Button fx:id="btnZoomIn" focusTraversable="false" mnemonicParsing="false" text="+" />
+            <Button fx:id="btnTheme" focusTraversable="false" mnemonicParsing="false" text="Dark" />
+            <MenuButton fx:id="menuLanguage" focusTraversable="false" mnemonicParsing="false" text="Lang">
+               <items>
+                  <RadioMenuItem fx:id="menuLangAuto" mnemonicParsing="false" text="Auto (System)" />
+                  <RadioMenuItem fx:id="menuLangEn" mnemonicParsing="false" text="English" />
+                  <RadioMenuItem fx:id="menuLangJa" mnemonicParsing="false" text="日本語" />
+               </items>
+            </MenuButton>
+            <MenuButton fx:id="menuMore" focusTraversable="false" mnemonicParsing="false" text="⋮">
+               <items>
+                  <CheckMenuItem fx:id="menuShowToolbar" mnemonicParsing="false" selected="true" text="Toolbar" />
+                  <CheckMenuItem fx:id="menuShowStatusBar" mnemonicParsing="false" selected="true" text="Status Bar" />
+                  <MenuItem fx:id="menuFindInPage" mnemonicParsing="false" text="Find in Page..." />
+                  <CheckMenuItem fx:id="menuFullScreen" mnemonicParsing="false" text="Full Screen" />
+                  <SeparatorMenuItem mnemonicParsing="false" />
+                  <MenuItem fx:id="menuOpenLocalPage" mnemonicParsing="false" text="Open Local Page..." />
+                  <SeparatorMenuItem mnemonicParsing="false" />
+                  <MenuItem fx:id="menuLicenses" mnemonicParsing="false" text="Licenses" />
+                  <MenuItem fx:id="menuVersion" mnemonicParsing="false" text="Version" />
+               </items>
+            </MenuButton>
+         </items>
+      </ToolBar>
+      <ProgressBar fx:id="progressLoad" managed="false" maxWidth="1.7976931348623157E308" prefHeight="3.0" progress="0.0" styleClass="web-progress-bar" visible="false" />
+      <HBox fx:id="boxUntrustedBanner" alignment="CENTER_LEFT" managed="false" spacing="8.0" styleClass="web-untrusted-banner" visible="false">
+         <children>
+            <Label fx:id="lblUntrustedBanner" maxWidth="1.7976931348623157E308" styleClass="web-untrusted-banner-label" text="Untrusted origin" HBox.hgrow="ALWAYS" />
+            <Button fx:id="btnBannerHome" focusTraversable="false" mnemonicParsing="false" text="Return Home" />
+         </children>
+      </HBox>
+      <HBox fx:id="boxFindBar" alignment="CENTER_LEFT" managed="false" spacing="6.0" styleClass="web-find-bar" visible="false">
+         <children>
+            <TextField fx:id="txtFind" prefColumnCount="20" promptText="Find in page..." />
+            <Button fx:id="btnFindPrev" focusTraversable="false" mnemonicParsing="false" text="Previous" />
+            <Button fx:id="btnFindNext" focusTraversable="false" mnemonicParsing="false" text="Next" />
+            <Label fx:id="lblFindStatus" styleClass="web-find-status" text="" />
+            <Region HBox.hgrow="ALWAYS" />
+            <Button fx:id="btnFindClose" focusTraversable="false" mnemonicParsing="false" text="×" />
+         </children>
+      </HBox>
+      <WebView fx:id="webView" VBox.vgrow="ALWAYS" />
+      <HBox fx:id="webStatusBar" alignment="CENTER_LEFT" spacing="6.0" styleClass="status-bar">
+         <padding>
+            <Insets bottom="2.0" left="6.0" right="6.0" top="2.0" />
+         </padding>
+         <children>
+            <Label fx:id="lblTrustBadge" minWidth="-Infinity" styleClass="status-badge,status-stopped" text="Trusted" />
+            <Separator orientation="VERTICAL" />
+            <Label fx:id="lblStatusLocation" maxWidth="1.7976931348623157E308" minWidth="0.0" styleClass="web-location-label" text="" HBox.hgrow="ALWAYS" />
+            <Separator orientation="VERTICAL" />
+            <Label fx:id="lblLadderStatus" minWidth="-Infinity" styleClass="status-badge,status-stopped,web-status-clickable" text="Stopped" />
+            <Separator orientation="VERTICAL" />
+            <Label fx:id="lblZoomStatus" minWidth="-Infinity" styleClass="web-status-clickable" text="100%" />
+         </children>
+      </HBox>
+   </children>
+</VBox>

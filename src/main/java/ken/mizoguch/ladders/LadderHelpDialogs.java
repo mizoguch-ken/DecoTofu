@@ -93,7 +93,9 @@ final class LadderHelpDialogs {
                 shortcutRow("cat.view", "Ctrl+Shift+C", "action.console"),
                 shortcutRow("cat.tools", "F7 / F5 / Shift+F5", "action.connectRunStop"),
                 shortcutRow("cat.tools", "Ctrl+Shift+M", "action.soemMonitor"),
-                shortcutRow("cat.web", "F5 / Ctrl+R / Ctrl+Shift+L", "action.webShortcuts"));
+                shortcutRow("cat.web", "F5 / Ctrl+R / Ctrl+Shift+L", "action.webShortcuts"),
+                shortcutRow("cat.web", "Alt+Left / Alt+Right / Alt+Home / Ctrl+F", "action.webNav"),
+                shortcutRow("cat.web", "Ctrl+Shift+B / F11 / Ctrl+Shift+M", "action.webView"));
 
         FilteredList<ShortcutRow> filtered = new FilteredList<>(rows, r -> true);
         txtFilter.textProperty().addListener((obs, o, n) -> {

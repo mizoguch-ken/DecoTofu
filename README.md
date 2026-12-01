@@ -61,12 +61,14 @@ mvn test
 java -jar target/DecoTofu.jar
 ```
 
-* **Initial HTML Page (`web/index.html`)**: Loaded automatically at startup. If `web/index.html` does not exist, DecoTofu creates a default HTML5 template with `<title>DecoTofu</title>` and an empty `<body>`.
-  * **初期 HTML ページ (`web/index.html`)**: 起動時に自動で読み込まれます。存在しない場合は、`<title>DecoTofu</title>` と空の `<body>` を持つテンプレートから自動生成されます。
-* **Window Title**: Synchronized with the `<title>` of the loaded HTML page.
-  * **ウィンドウタイトル**: 読み込まれた HTML ページの `<title>` がウィンドウタイトルになります。
-* **Window Settings (`properties.xml`)**: Persists `STAGE_MAXIMIZED`, `STAGE_WIDTH`, `STAGE_HEIGHT`, and `LANGUAGE` (`auto` / `en` / `ja`). If `properties.xml` contains a corrupted value, it is reported to the console and replaced with its default value (`640.0` × `480.0`, `LANGUAGE` `auto`).
-  * **ウィンドウ設定 (`properties.xml`)**: `STAGE_MAXIMIZED`、`STAGE_WIDTH`、`STAGE_HEIGHT`、および `LANGUAGE`（`auto` / `en` / `ja`）を保存します。破損した値がある場合はコンソールに報告され、既定値（`640.0` × `480.0`、`LANGUAGE` は `auto`）が使用されます。
+* **Initial HTML Page (`web/index.html`)**: Loaded automatically at startup. If `web/index.html` does not exist, DecoTofu creates a theme-aware HTML5 welcome page with `<title>DecoTofu</title>` and quick actions (`Open Ladder Editor`, `Version`, `Licenses`, `Theme`, `EN` / `日本語`).
+  * **初期 HTML ページ (`web/index.html`)**: 起動時に自動で読み込まれます。存在しない場合は、現在のテーマに連動した初期ページ（`<title>DecoTofu</title>` およびラダーエディタ・バージョン・ライセンス・テーマ・言語切替ボタン付き）を自動生成します。
+* **WebViewer Shell & Shortcuts**: Features a collapsible toolbar (`Ctrl+Shift+B`) and status bar (`VIEW_TOOLBAR` / `VIEW_STATUS_BAR`) with Back (`Alt+Left`), Forward (`Alt+Right`), Smart Reload/Stop (`F5` / `Ctrl+R` / `Esc`), Home (`Alt+Home`), Open Local Page, direct launchers for `Ladders` (`Ctrl+Shift+L`), `SOEM` (`Ctrl+Shift+M`), `Console` (`Ctrl+Shift+C`, with unread error badge), `Plug-ins` diagnostics, zoom (`Ctrl+=` / `Ctrl+-` / `Ctrl+0` / `Ctrl+Scroll`), in-page search (`Ctrl+F`), full-screen (`F11`), Light/Dark theme sync, and an inline warning banner when viewing an untrusted origin.
+  * **WebViewer シェルとショートカット**: 開閉可能なツールバー（`Ctrl+Shift+B`）およびステータスバー（`VIEW_TOOLBAR` / `VIEW_STATUS_BAR`）を備え、戻る（`Alt+Left`）・進む（`Alt+Right`）・スマート再読み込み/停止（`F5` / `Ctrl+R` / `Esc`）・ホーム（`Alt+Home`）・ローカル HTML 開く・`Ladders`（`Ctrl+Shift+L`）/ `SOEM`（`Ctrl+Shift+M`）/ `Console`（`Ctrl+Shift+C`、未読エラー件数表示）/ `Plug-ins` 一覧、ズーム（`Ctrl+=` / `Ctrl+-` / `Ctrl+0` / `Ctrl+ホイール`）、ページ内検索（`Ctrl+F`）、フルスクリーン（`F11`）、Light/Dark テーマ同期、および信頼外オリジン遷移時の警告バナーを提供します。
+* **Window Title**: Synchronized with the `<title>` of the loaded HTML page (appending `— [Untrusted]` / `— [信頼外オリジン]` when visiting an untrusted origin).
+  * **ウィンドウタイトル**: 読み込まれた HTML ページの `<title>` がウィンドウタイトルになります（信頼外オリジン表示時は `— [信頼外オリジン]` が付きます）。
+* **Window Settings (`properties.xml`)**: Persists `STAGE_MAXIMIZED`, `STAGE_WIDTH`, `STAGE_HEIGHT`, `STAGE_X`, `STAGE_Y`, `THEME`, `WEB_ZOOM`, `VIEW_TOOLBAR`, `VIEW_STATUS_BAR`, and `LANGUAGE` (`auto` / `en` / `ja`). If `properties.xml` contains a corrupted value, it is reported to the console and replaced with its default value (`640.0` × `480.0`, `THEME` `LIGHT`, `WEB_ZOOM` `1.0`, `LANGUAGE` `auto`).
+  * **ウィンドウ設定 (`properties.xml`)**: `STAGE_MAXIMIZED`、`STAGE_WIDTH`、`STAGE_HEIGHT`、`STAGE_X`、`STAGE_Y`、`THEME`、`WEB_ZOOM`、`VIEW_TOOLBAR`、`VIEW_STATUS_BAR`、および `LANGUAGE`（`auto` / `en` / `ja`）を保存します。破損した値がある場合はコンソールに報告され、既定値（`640.0` × `480.0`、`THEME` `LIGHT`、`WEB_ZOOM` `1.0`、`LANGUAGE` `auto`）が使用されます。
 * **Multilingual Support (`en` / `ja`)**: UI menus, dialogs, ladder command catalog, diff viewer, console logs, and `WebPlugins` messages support English and Japanese, automatically following the OS display locale (`auto`) or switching live via the Ladder Editor `View > Language` menu and `stage.setLanguage(...)` (propagated via system property `decotofu.language` and `WebViewerPlugin.onLanguageChanged(Locale)`).
   * **多言語対応 (`en` / `ja`)**: 各種メニュー、ダイアログ、ラダーコマンド一覧、差分比較画面、コンソールログ、および `WebPlugins` プラグインのメッセージが英語・日本語に対応しています。初期設定は OS の表示ロケール（`auto`）に従い、ラダーエディタの「表示 > 言語」メニューおよび `stage.setLanguage(...)` から実行時に動的に切り替えられます（システムプロパティ `decotofu.language` および `WebViewerPlugin.onLanguageChanged(Locale)` 経由でプラグインへ即時反映されます）。
 * **Application Directory Resolution**: Uses the current working directory if it contains `properties.xml` or `web`; otherwise resolves from the directory containing `DecoTofu.jar` (or its classes directory, searching up to 3 parent directories), falling back to `java.class.path` (up to 3 parents) and finally `user.dir`.
@@ -83,7 +85,7 @@ java -jar target/DecoTofu.jar
 | Path / パス | Description / 説明 |
 | :--- | :--- |
 | `src/main/java/ken/mizoguch/decotofu` | Application entry point (`DecoTofu`), path resolution (`PathResolver`), shutdown hooks, and native library loader (`JavaLibrary`)<br>アプリケーションエントリポイント、パス解決、シャットダウンフック、ネイティブライブラリローダー |
-| `src/main/java/ken/mizoguch/webviewer` | `WebViewer`, `StageSettingsPlugin` (`stage`), and `WebViewerPlugin` interface (`ken.mizoguch.webviewer.plugin`)<br>`WebViewer`、`StageSettingsPlugin` (`stage`)、およびプラグインインターフェース |
+| `src/main/java/ken/mizoguch/webviewer` | `WebViewer`, `DesignWebController`, `StageSettingsPlugin` (`stage`), `WebOriginPolicy`, `WebSettingsStore`, `WebPluginManager`, `WebPluginsDialog`, and `WebViewerPlugin` (`ken.mizoguch.webviewer.plugin`)<br>`WebViewer`、`DesignWebController`、`StageSettingsPlugin` (`stage`)、オリジン/設定/プラグイン管理およびプラグインインターフェース |
 | `src/main/java/ken/mizoguch/ladders` | Visual ladder editor, cyclic ladder engine (`Ladders`), and `LaddersPlugin` (`ladders`)<br>ラダーエディタ、ラダーサイクルエンジン、および `LaddersPlugin` (`ladders`) |
 | `src/main/java/ken/mizoguch/soem` | SOEM (EtherCAT) JNR-FFI binding (`Soem`, `SoemLibrary`, `SoemEtherCAT`) and `SoemPlugin` (`soem`)<br>SOEM (EtherCAT) の `jnr-ffi` バインディングおよび `SoemPlugin` (`soem`) |
 | `src/main/java/ken/mizoguch/console` | Console output and log writer (`Console`)<br>コンソール出力・ログ書き出し |
@@ -303,7 +305,7 @@ function setup() {
 }
 ```
 
-#### Function Reference / 関数リファレンス (41 API methods)
+#### Function Reference / 関数リファレンス (53 API methods)
 
 | Signature / シグネチャ | Description / 説明 |
 | :--- | :--- |
@@ -311,6 +313,12 @@ function setup() {
 | `void stage.showVersion()` | Opens a non-blocking `INFORMATION` dialog titled `"VERSION"` displaying `"DecoTofu"` / `"VERSION <version>"`.<br>バージョン情報ダイアログを非ブロッキングで表示します。 |
 | `void stage.showLicenses()` | Opens a non-blocking resizable dialog displaying third-party license texts from classpath resource `LICENSES` (UTF-8).<br>第三者ライセンス全文（`LICENSES`）を表示するダイアログを開きます。 |
 | `String stage.getLanguage()` / `String stage.getResolvedLanguage()` / `Boolean stage.setLanguage(String lang)` | Gets or sets the configured language (`"auto"` / `"en"` / `"ja"`), or queries the active resolved language (`"en"` / `"ja"`). Switches DecoTofu UI, console logs, and plugins live.<br>設定言語（`"auto"` / `"en"` / `"ja"`）および実際に適用されている解決済み言語（`"en"` / `"ja"`）を取得・変更します。変更は画面・ログ・プラグインへ即時に反映されます。 |
+| `String stage.getTheme()` / `boolean stage.setTheme(String theme)` | Gets or sets the application theme (`"light"` / `"dark"`), synchronized with the Ladder Editor, Console Viewer, SOEM Monitor, and dialogs.<br>アプリケーションテーマ（`"light"` / `"dark"`）を取得・変更し、ラダー画面・コンソール・SOEM モニタ・各ダイアログと即時同期します。 |
+| `Double stage.getZoom()` / `void stage.setZoom(double value)` / `void stage.resetZoom()` | Gets, sets (clamped to `0.5`–`2.0`), or resets WebView zoom factor.<br>WebView の表示倍率（`0.5`〜`2.0`）を取得・設定・リセットします。 |
+| `Boolean stage.isToolbarVisible()` / `void stage.setToolbarVisible(boolean visible)` | Queries or toggles the WebViewer toolbar (useful for kiosk/HMI fullscreen layouts).<br>WebViewer ツールバーの表示状態を取得・切り替えます（HMI 全画面用途など）。 |
+| `Boolean stage.isStatusBarVisible()` / `void stage.setStatusBarVisible(boolean visible)` | Queries or toggles the WebViewer bottom status bar.<br>WebViewer 下部ステータスバーの表示状態を取得・切り替えます。 |
+| `void stage.reload()` / `void stage.goHome()` | Reloads the active page (retrying the failed target if on an error page) or navigates back to `web/index.html`.<br>現在ページを再読み込み（エラー画面からは元のページを再試行）、または `web/index.html` へ戻ります。 |
+| `String stage.getPlugins()` | Returns JSON array metadata for loaded, skipped, and failed WebViewer plug-ins.<br>読み込み済み・スキップ・失敗したプラグイン一覧の JSON 配列文字列を返します。 |
 | `Boolean stage.isShowing()` / `void stage.show()` / `void stage.hide()` | Queries, shows, or hides the main window (`null` if uninitialized).<br>メインウィンドウの表示状態取得・表示・非表示を行います。 |
 | `Boolean stage.isFocused()` / `void stage.requestFocus()` | Queries focus state or requests window focus (`null` if uninitialized).<br>フォーカス状態の取得およびフォーカス要求を行います。 |
 | `String stage.getTitle()` / `void stage.setTitle(String title)` | Gets or sets the main window title (`null` if uninitialized).<br>メインウィンドウのタイトルを取得・設定します。 |

@@ -23,6 +23,7 @@ import javafx.stage.Stage;
 import ken.mizoguch.console.Console;
 import ken.mizoguch.decotofu.DecoTofu;
 import ken.mizoguch.decotofu.I18n;
+import ken.mizoguch.ladders.LadderTheme;
 import ken.mizoguch.webviewer.plugin.WebViewerPlugin;
 
 /**
@@ -35,6 +36,8 @@ public class StageSettingsPlugin implements WebViewerPlugin {
     private static volatile String cachedLicensesText_;
 
     private volatile WebViewerPlugin webViewer_;
+    private volatile WebShellHost shellHost_;
+    private volatile LadderTheme theme_ = LadderTheme.LIGHT;
     private volatile Stage stage_;
     private Alert licensesAlert_;
     private Alert versionAlert_;
@@ -211,6 +214,54 @@ public class StageSettingsPlugin implements WebViewerPlugin {
         public void toFront() {
             StageSettingsPlugin.this.toFront();
         }
+
+        public String getTheme() {
+            return StageSettingsPlugin.this.getTheme();
+        }
+
+        public boolean setTheme(String theme) {
+            return StageSettingsPlugin.this.setTheme(theme);
+        }
+
+        public Double getZoom() {
+            return StageSettingsPlugin.this.getZoom();
+        }
+
+        public void setZoom(double value) {
+            StageSettingsPlugin.this.setZoom(value);
+        }
+
+        public void resetZoom() {
+            StageSettingsPlugin.this.resetZoom();
+        }
+
+        public Boolean isToolbarVisible() {
+            return StageSettingsPlugin.this.isToolbarVisible();
+        }
+
+        public void setToolbarVisible(boolean visible) {
+            StageSettingsPlugin.this.setToolbarVisible(visible);
+        }
+
+        public Boolean isStatusBarVisible() {
+            return StageSettingsPlugin.this.isStatusBarVisible();
+        }
+
+        public void setStatusBarVisible(boolean visible) {
+            StageSettingsPlugin.this.setStatusBarVisible(visible);
+        }
+
+        public void reload() {
+            StageSettingsPlugin.this.reload();
+        }
+
+        public void goHome() {
+            StageSettingsPlugin.this.goHome();
+        }
+
+        public String getPlugins() {
+            return StageSettingsPlugin.this.getPlugins();
+        }
     }
 
     /**
@@ -218,6 +269,31 @@ public class StageSettingsPlugin implements WebViewerPlugin {
      */
     public StageSettingsPlugin() {
         stage_ = null;
+    }
+
+    void setShellHost(WebShellHost shellHost) {
+        shellHost_ = shellHost;
+    }
+
+    void applyTheme(LadderTheme theme) {
+        LadderTheme resolved = (theme != null) ? theme : LadderTheme.LIGHT;
+        theme_ = resolved;
+        runOnFx(() -> {
+            if ((licensesAlert_ != null) && licensesAlert_.isShowing()) {
+                LadderTheme.applyToScene(licensesAlert_.getDialogPane().getScene(), resolved);
+            }
+            if ((versionAlert_ != null) && versionAlert_.isShowing()) {
+                LadderTheme.applyToScene(versionAlert_.getDialogPane().getScene(), resolved);
+            }
+        });
+    }
+
+    private LadderTheme activeTheme() {
+        WebShellHost host = shellHost_;
+        if ((host != null) && (host.currentTheme() != null)) {
+            return host.currentTheme();
+        }
+        return theme_;
     }
 
     private static void runOnFx(Runnable action) {
@@ -254,6 +330,7 @@ public class StageSettingsPlugin implements WebViewerPlugin {
         }
         alert.setResizable(true);
         alert.setTitle(I18n.get(titleKey));
+        LadderTheme.applyToScene(alert.getDialogPane().getScene(), activeTheme());
     }
 
     private String loadLicensesText() {
@@ -685,6 +762,99 @@ public class StageSettingsPlugin implements WebViewerPlugin {
         if (stage != null) {
             runOnFx(stage::toFront);
         }
+    }
+
+    public String getTheme() {
+        WebShellHost host = shellHost_;
+        return (host != null) ? host.getTheme() : theme_.id();
+    }
+
+    public boolean setTheme(String theme) {
+        if (theme == null) {
+            return false;
+        }
+        String norm = theme.trim().toLowerCase(Locale.ROOT);
+        LadderTheme parsed;
+        if ("light".equals(norm)) {
+            parsed = LadderTheme.LIGHT;
+        } else if ("dark".equals(norm)) {
+            parsed = LadderTheme.DARK;
+        } else {
+            return false;
+        }
+        WebShellHost host = shellHost_;
+        if (host != null) {
+            return host.setTheme(parsed.id());
+        }
+        applyTheme(parsed);
+        return true;
+    }
+
+    public Double getZoom() {
+        WebShellHost host = shellHost_;
+        return (host != null) ? host.getZoom() : null;
+    }
+
+    public void setZoom(double value) {
+        WebShellHost host = shellHost_;
+        if ((host != null) && Double.isFinite(value)) {
+            host.setZoom(WebSettingsStore.clampZoom(value));
+        }
+    }
+
+    public void resetZoom() {
+        setZoom(WebSettingsStore.DEFAULT_ZOOM);
+    }
+
+    public Boolean isToolbarVisible() {
+        WebShellHost host = shellHost_;
+        return (host != null) ? host.isToolbarVisible() : null;
+    }
+
+    public void setToolbarVisible(boolean visible) {
+        WebShellHost host = shellHost_;
+        if (host != null) {
+            host.setToolbarVisible(visible);
+        }
+    }
+
+    public Boolean isStatusBarVisible() {
+        WebShellHost host = shellHost_;
+        return (host != null) ? host.isStatusBarVisible() : null;
+    }
+
+    public void setStatusBarVisible(boolean visible) {
+        WebShellHost host = shellHost_;
+        if (host != null) {
+            host.setStatusBarVisible(visible);
+        }
+    }
+
+    public void reload() {
+        WebShellHost host = shellHost_;
+        if (host != null) {
+            host.reload();
+            return;
+        }
+        WebViewerPlugin viewer = webViewer_;
+        if (viewer != null) {
+            WebEngine engine = viewer.webEngine();
+            if (engine != null) {
+                runOnFx(engine::reload);
+            }
+        }
+    }
+
+    public void goHome() {
+        WebShellHost host = shellHost_;
+        if (host != null) {
+            host.goHome();
+        }
+    }
+
+    public String getPlugins() {
+        WebShellHost host = shellHost_;
+        return (host != null) ? host.getPluginsJson() : "[]";
     }
 
     @Override

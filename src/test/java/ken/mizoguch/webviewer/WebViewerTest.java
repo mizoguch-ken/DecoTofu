@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
@@ -18,10 +19,13 @@ import javafx.concurrent.Worker;
 import javafx.scene.image.Image;
 import javafx.scene.web.WebEngine;
 import javafx.stage.Stage;
+import ken.mizoguch.decotofu.I18n;
+import ken.mizoguch.ladders.LadderTheme;
 import ken.mizoguch.ladders.LaddersPlugin;
 import ken.mizoguch.soem.Soem;
 import ken.mizoguch.soem.SoemPlugin;
 import ken.mizoguch.webviewer.plugin.WebViewerPlugin;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,13 +33,14 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Unit tests for {@link WebViewer} origin checks, plugin lifecycle, and minimal {@code jsApi()} surface exposure.
+ * Unit tests for {@link WebViewer} origin checks, plugin lifecycle, error pages, and minimal {@code jsApi()} surface exposure.
  */
 class WebViewerTest {
 
     private static final List<String> INIT_ORDER = new ArrayList<>();
     private static final List<String> CLOSE_ORDER = new ArrayList<>();
     private static final List<Worker.State> FIRST_STATES = new ArrayList<>();
+    private static final List<String> FIRST_THEMES = new ArrayList<>();
     private static final List<Worker.State> SECOND_STATES = new ArrayList<>();
     private static int duplicateInitializeCalls;
     private static int duplicateCloseCalls;
@@ -45,9 +50,17 @@ class WebViewerTest {
         INIT_ORDER.clear();
         CLOSE_ORDER.clear();
         FIRST_STATES.clear();
+        FIRST_THEMES.clear();
         SECOND_STATES.clear();
         duplicateInitializeCalls = 0;
         duplicateCloseCalls = 0;
+    }
+
+    @AfterEach
+    void resetLocale() {
+        System.clearProperty("decotofu.language");
+        System.clearProperty("decotofu.theme");
+        I18n.resetToSystemDefault();
     }
 
     public abstract static class AbstractStubPlugin implements WebViewerPlugin {
@@ -96,6 +109,11 @@ class WebViewerTest {
         @Override
         public void state(Worker.State state) {
             FIRST_STATES.add(state);
+        }
+
+        @Override
+        public void onThemeChanged(String theme) {
+            FIRST_THEMES.add(theme);
         }
 
         @Override
@@ -161,8 +179,9 @@ class WebViewerTest {
 
     private static final Set<String> FORBIDDEN_FACADE_METHODS = Set.of(
             "initialize", "functionName", "state", "close", "jsApi",
-            "stage", "icons", "webEngine", "webPath", "locale",
-            "writeStackTrace", "write", "onLanguageChanged", "getSoem",
+            "stage", "icons", "webEngine", "webPath", "locale", "theme", "themeStylesheetUrl",
+            "writeStackTrace", "write", "onLanguageChanged", "onThemeChanged", "setShellHost",
+            "applyTheme", "getSoem",
             "errorSafeOpErrorSoemEcatCheck", "errorLostSoemEcatCheck",
             "warningSafeOpSoemEcatCheck", "messageReconfiguredSoemEcatCheck",
             "messageRecoveredSoemEcatCheck", "messageFoundSoemEcatCheck",
@@ -275,7 +294,10 @@ class WebViewerTest {
         assertEquals(StageSettingsPlugin.JsApi.class, stageJsApi.getClass());
         Set<String> stageMethods = publicApiMethodNames(stageJsApi.getClass());
         assertTrue(stageMethods.containsAll(Set.of(
-                "getVersion", "getLanguage", "setLanguage", "getTitle", "setTitle")));
+                "getVersion", "getLanguage", "setLanguage", "getTitle", "setTitle",
+                "getTheme", "setTheme", "getZoom", "setZoom", "resetZoom",
+                "isToolbarVisible", "setToolbarVisible", "isStatusBarVisible", "setStatusBarVisible",
+                "reload", "goHome", "getPlugins")));
         for (String forbidden : FORBIDDEN_FACADE_METHODS) {
             assertFalse(stageMethods.contains(forbidden), "StageSettings JsApi leaked " + forbidden);
         }
@@ -303,6 +325,77 @@ class WebViewerTest {
                 "snapshot", "setValues", "applySafeAction", "startTrace", "drainTrace")));
         for (String forbidden : FORBIDDEN_FACADE_METHODS) {
             assertFalse(laddersMethods.contains(forbidden), "Ladders JsApi leaked " + forbidden);
+        }
+    }
+
+    @Test
+    void buildLoadErrorHtmlRendersEscapedDetailsThemesAndActions(@TempDir Path tempDir) throws Exception {
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        Path home = Files.writeString(webRoot.resolve("index.html"), "");
+        Path missingPage = webRoot.resolve("missing.html");
+
+        I18n.setLanguage(I18n.LANG_EN);
+        String darkHtml = WebViewer.buildLoadErrorHtml(
+                missingPage.toUri().toString(),
+                "FileNotFoundException: <missing>",
+                webRoot,
+                home.toUri().toString(),
+                LadderTheme.DARK);
+        assertTrue(darkHtml.contains("background:#151a20"));
+        assertTrue(darkHtml.contains(missingPage.toUri().toString()));
+        assertTrue(darkHtml.contains("FileNotFoundException: &lt;missing&gt;"));
+        assertTrue(darkHtml.contains("Retry"));
+        assertTrue(darkHtml.contains("Return Home"));
+
+        String untrustedHtml = WebViewer.buildLoadErrorHtml(
+                "https://untrusted.example/<bad>",
+                "Timeout",
+                webRoot,
+                home.toUri().toString(),
+                LadderTheme.LIGHT);
+        assertTrue(untrustedHtml.contains("background:#f8fafc"));
+        assertTrue(untrustedHtml.contains("https://untrusted.example/&lt;bad&gt;"));
+        assertFalse(untrustedHtml.contains(">Retry<"));
+        assertTrue(untrustedHtml.contains("Return Home"));
+    }
+
+    @Test
+    void hostThemeContractAndAutoLocaleFallthroughWork(@TempDir Path tempDir) throws Exception {
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        Path pluginsDir = Files.createDirectory(webRoot.resolve("plugins"));
+        writeManifestPluginJar(pluginsDir.resolve("01-first.jar"), FirstJarPlugin.class.getName());
+
+        WebViewer viewer = new WebViewer();
+        try {
+            viewer.startUp(null, null, webRoot);
+            assertEquals("light", viewer.theme());
+            assertEquals(LadderTheme.resolveStylesheetUrl(LadderTheme.LIGHT), viewer.themeStylesheetUrl());
+
+            viewer.setTheme(LadderTheme.DARK);
+            assertEquals("dark", viewer.theme());
+            assertEquals(LadderTheme.resolveStylesheetUrl(LadderTheme.DARK), viewer.themeStylesheetUrl());
+
+            viewer.dispatchPluginThemeChanged(viewer.theme());
+            assertEquals(List.of("dark"), FIRST_THEMES);
+
+            WebViewerPlugin stub = new FirstJarPlugin();
+            Locale prevDisplay = Locale.getDefault(Locale.Category.DISPLAY);
+            try {
+                Locale.setDefault(Locale.Category.DISPLAY, Locale.JAPAN);
+                System.setProperty("decotofu.language", "auto");
+                assertEquals(Locale.JAPANESE, stub.locale());
+
+                System.setProperty("decotofu.language", "en");
+                assertEquals(Locale.ENGLISH, stub.locale());
+
+                System.setProperty("decotofu.theme", "dark");
+                assertEquals("dark", stub.theme());
+                assertNull(stub.themeStylesheetUrl());
+            } finally {
+                Locale.setDefault(Locale.Category.DISPLAY, prevDisplay);
+            }
+        } finally {
+            viewer.cleanUpNonUi();
         }
     }
 }

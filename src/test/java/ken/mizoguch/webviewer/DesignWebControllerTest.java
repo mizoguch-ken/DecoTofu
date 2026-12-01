@@ -1,13 +1,23 @@
 package ken.mizoguch.webviewer;
 
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.Properties;
+import java.util.Set;
+import javafx.fxml.FXML;
+import javax.xml.parsers.DocumentBuilderFactory;
 import ken.mizoguch.decotofu.I18n;
+import ken.mizoguch.ladders.LadderTheme;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -60,5 +70,68 @@ class DesignWebControllerTest {
         assertEquals("false", loaded.getProperty("STAGE_MAXIMIZED"));
         assertEquals("640.0", loaded.getProperty("STAGE_WIDTH"));
         assertEquals("480.0", loaded.getProperty("STAGE_HEIGHT"));
+        assertEquals("LIGHT", loaded.getProperty("THEME"));
+        assertEquals("1.0", loaded.getProperty("WEB_ZOOM"));
+        assertEquals("true", loaded.getProperty("VIEW_TOOLBAR"));
+        assertEquals("true", loaded.getProperty("VIEW_STATUS_BAR"));
+    }
+
+    @Test
+    void buildDefaultIndexHtmlSupportsLightAndDarkThemes() {
+        String light = DesignWebController.buildDefaultIndexHtml(LadderTheme.LIGHT);
+        String dark = DesignWebController.buildDefaultIndexHtml(LadderTheme.DARK);
+
+        assertTrue(light.contains("<!DOCTYPE html>"));
+        assertTrue(light.contains("<title>DecoTofu</title>"));
+        assertTrue(light.contains("#f8fafc"));
+        assertTrue(light.contains("stage.setTheme"));
+
+        assertTrue(dark.contains("<!DOCTYPE html>"));
+        assertTrue(dark.contains("#151a20"));
+        assertTrue(dark.contains("ladders.show()"));
+    }
+
+    @Test
+    void fxmlIdsMatchControllerFieldsWithoutDuplicatesOrMissingBindings() throws Exception {
+        Document doc;
+        try (InputStream stream = DesignWebControllerTest.class.getResourceAsStream("/fxml/DesignWeb.fxml")) {
+            assertNotNull(stream, "DesignWeb.fxml resource must exist");
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(false);
+            doc = factory.newDocumentBuilder().parse(stream);
+            doc.getDocumentElement().normalize();
+        }
+        Set<String> fxmlIds = new HashSet<>();
+        collectFxIds(doc.getDocumentElement(), fxmlIds);
+        assertFalse(fxmlIds.isEmpty());
+
+        Set<String> controllerFields = new HashSet<>();
+        for (Field field : DesignWebController.class.getDeclaredFields()) {
+            if (field.isAnnotationPresent(FXML.class)) {
+                controllerFields.add(field.getName());
+            }
+        }
+
+        Set<String> missingInController = new HashSet<>(fxmlIds);
+        missingInController.removeAll(controllerFields);
+        assertTrue(missingInController.isEmpty(), "Missing @FXML fields: " + missingInController);
+
+        Set<String> missingInFxml = new HashSet<>(controllerFields);
+        missingInFxml.removeAll(fxmlIds);
+        assertTrue(missingInFxml.isEmpty(), "Missing fx:id in DesignWeb.fxml: " + missingInFxml);
+    }
+
+    private static void collectFxIds(Element element, Set<String> fxmlIds) {
+        String fxId = element.getAttribute("fx:id");
+        if ((fxId != null) && !fxId.isEmpty()) {
+            assertTrue(fxmlIds.add(fxId), "Duplicate fx:id in DesignWeb.fxml: " + fxId);
+        }
+        NodeList children = element.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child instanceof Element el) {
+                collectFxIds(el, fxmlIds);
+            }
+        }
     }
 }

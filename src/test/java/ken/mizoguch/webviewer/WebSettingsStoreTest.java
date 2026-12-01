@@ -1,0 +1,97 @@
+package ken.mizoguch.webviewer;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import ken.mizoguch.decotofu.I18n;
+import ken.mizoguch.ladders.LadderTheme;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Unit tests for {@link WebSettingsStore}.
+ */
+class WebSettingsStoreTest {
+
+    @Test
+    void roundTripSaveAndLoadPreservesShellSettings(@TempDir Path tempDir) {
+        Path file = tempDir.resolve("sub").resolve("properties.xml");
+        WebSettingsStore.Settings s = new WebSettingsStore.Settings();
+        s.language = I18n.LANG_JA;
+        s.stageMaximized = true;
+        s.stageWidth = 1024.0;
+        s.stageHeight = 768.0;
+        s.stageX = 120.0;
+        s.stageY = 80.0;
+        s.theme = LadderTheme.DARK;
+        s.webZoom = 1.3;
+        s.toolbarVisible = false;
+        s.statusBarVisible = false;
+
+        assertTrue(WebSettingsStore.save(file, s));
+        assertTrue(Files.isRegularFile(file));
+
+        WebSettingsStore.LoadResult res = WebSettingsStore.load(file);
+        assertTrue(res.loaded());
+        WebSettingsStore.Settings loaded = res.settings();
+        assertEquals(I18n.LANG_JA, loaded.language);
+        assertTrue(loaded.stageMaximized);
+        assertEquals(1024.0, loaded.stageWidth);
+        assertEquals(768.0, loaded.stageHeight);
+        assertEquals(120.0, loaded.stageX);
+        assertEquals(80.0, loaded.stageY);
+        assertTrue(loaded.themeSpecified);
+        assertEquals(LadderTheme.DARK, loaded.theme);
+        assertEquals(1.3, loaded.webZoom);
+        assertFalse(loaded.toolbarVisible);
+        assertFalse(loaded.statusBarVisible);
+    }
+
+    @Test
+    void loadFallsBackSafelyForMissingOrCorruptedProperties(@TempDir Path tempDir) throws Exception {
+        WebSettingsStore.LoadResult missing = WebSettingsStore.load(tempDir.resolve("missing.xml"));
+        assertFalse(missing.loaded());
+        assertFalse(missing.settings().themeSpecified);
+        assertEquals(LadderTheme.LIGHT, missing.settings().theme);
+        assertEquals(WebSettingsStore.DEFAULT_ZOOM, missing.settings().webZoom);
+        assertTrue(missing.settings().toolbarVisible);
+        assertTrue(missing.settings().statusBarVisible);
+
+        Path corrupt = tempDir.resolve("corrupt.xml");
+        Files.writeString(corrupt, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd">
+                <properties>
+                <entry key="LANGUAGE">invalid_lang</entry>
+                <entry key="STAGE_WIDTH">-50</entry>
+                <entry key="STAGE_HEIGHT">not-a-number</entry>
+                <entry key="STAGE_X">NaN</entry>
+                <entry key="WEB_ZOOM">99.0</entry>
+                </properties>
+                """);
+        WebSettingsStore.LoadResult res = WebSettingsStore.load(corrupt);
+        assertTrue(res.loaded());
+        assertEquals(I18n.LANG_AUTO, res.settings().language);
+        assertEquals(WebSettingsStore.DEFAULT_STAGE_WIDTH, res.settings().stageWidth);
+        assertEquals(WebSettingsStore.DEFAULT_STAGE_HEIGHT, res.settings().stageHeight);
+        assertTrue(Double.isNaN(res.settings().stageX));
+        assertEquals(WebSettingsStore.MAX_ZOOM, res.settings().webZoom);
+    }
+
+    @Test
+    void clampZoomAndValidationHelpersRejectNonFinite() {
+        assertEquals(WebSettingsStore.MIN_ZOOM, WebSettingsStore.clampZoom(0.1));
+        assertEquals(WebSettingsStore.MAX_ZOOM, WebSettingsStore.clampZoom(5.0));
+        assertEquals(1.25, WebSettingsStore.clampZoom(1.25));
+        assertEquals(WebSettingsStore.DEFAULT_ZOOM, WebSettingsStore.clampZoom(Double.NaN));
+        assertEquals(WebSettingsStore.DEFAULT_ZOOM, WebSettingsStore.clampZoom(Double.POSITIVE_INFINITY));
+
+        assertFalse(WebSettingsStore.isValidStageDimension(0.0));
+        assertFalse(WebSettingsStore.isValidStageDimension(-10.0));
+        assertFalse(WebSettingsStore.isValidStageDimension(Double.NaN));
+        assertTrue(WebSettingsStore.isValidStageDimension(800.0));
+
+        assertFalse(WebSettingsStore.save(null, new WebSettingsStore.Settings()));
+        assertFalse(WebSettingsStore.save(Path.of("properties.xml"), null));
+    }
+}

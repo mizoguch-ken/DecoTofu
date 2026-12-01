@@ -736,12 +736,56 @@ public class DesignLaddersController implements Initializable {
     private DesignLaddersDifferenceController activeDiffController_;
     private LadderPdfOptions lastPdfOptions_ = LadderPdfOptions.DEFAULT;
     private ContextMenu activeContextMenu_;
+    private volatile Consumer<LadderTheme> themeChangeListener_;
+    private volatile Consumer<LadderStatus> statusChangeListener_;
 
     public void setHostServices(Soem soem, StageSettingsPlugin stageSettings) {
         stageSettingsPlugin_ = stageSettings;
         if (ladders_ != null) {
             ladders_.setHostSoem(soem);
         }
+    }
+
+    public LadderTheme getCurrentTheme() {
+        return currentTheme_;
+    }
+
+    public void setTheme(LadderTheme theme) {
+        if ((theme == null) || (theme == currentTheme_)) {
+            return;
+        }
+        Runnable apply = () -> {
+            if (theme != currentTheme_) {
+                applyTheme(theme);
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            apply.run();
+        } else {
+            try {
+                Platform.runLater(apply);
+            } catch (IllegalStateException ignored) {
+            }
+        }
+    }
+
+    public void setThemeChangeListener(Consumer<LadderTheme> listener) {
+        themeChangeListener_ = listener;
+    }
+
+    public void setStatusChangeListener(Consumer<LadderStatus> listener) {
+        statusChangeListener_ = listener;
+        if (listener != null) {
+            LadderStatusTracker.Snapshot snapshot = lastStatusSnapshot_;
+            LadderStatus current = ((snapshot != null) && (snapshot.status() != null))
+                    ? snapshot.status()
+                    : LadderStatus.STOPPED;
+            listener.accept(current);
+        }
+    }
+
+    public void showSoemMonitor(Stage owner) {
+        SoemMonitorDialog.show((owner != null) ? owner : stage_, icons_, currentTheme_, ladders_);
     }
 
     public String getThemeStylesheetUrl() {
@@ -785,6 +829,10 @@ public class DesignLaddersController implements Initializable {
         SoemMonitorDialog.applyTheme(currentTheme_);
         if (activeDiffController_ != null) {
             activeDiffController_.applyTheme(currentTheme_);
+        }
+        Consumer<LadderTheme> themeListener = themeChangeListener_;
+        if (themeListener != null) {
+            themeListener.accept(currentTheme_);
         }
     }
 
@@ -3080,6 +3128,10 @@ public class DesignLaddersController implements Initializable {
                 btnStatusErrorClear.setTooltip(null);
             }
         }
+        Consumer<LadderStatus> statusListener = statusChangeListener_;
+        if (statusListener != null) {
+            statusListener.accept(status);
+        }
     }
 
     private void showStatusErrorDialog() {
@@ -3695,6 +3747,8 @@ public class DesignLaddersController implements Initializable {
             I18n.removeListener(languageListener_);
             languageListener_ = null;
         }
+        themeChangeListener_ = null;
+        statusChangeListener_ = null;
         ConsoleViewerWindow.closeIfShowing();
         SoemMonitorDialog.closeIfShowing();
         ladders_.cleanUp();
