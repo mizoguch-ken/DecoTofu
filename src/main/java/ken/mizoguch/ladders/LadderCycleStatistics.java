@@ -143,4 +143,11 @@ final class LadderCycleStatistics {
         cumulativeCycleTime_ = 0;
         cumulativeCycleTimeCount_ = 0;
     }
+
+    void resetMinMax() {
+        minCycleTime_ = Long.MAX_VALUE;
+        maxCycleTime_ = 0;
+        isMinCycleTimeChanged_ = false;
+        isMaxCycleTimeChanged_ = false;
+    }
 }

@@ -21,6 +21,7 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.Consumer;
 import javafx.stage.FileChooser;
 import ken.mizoguch.console.Console;
 import ken.mizoguch.decotofu.I18n;
@@ -40,16 +41,26 @@ class LadderFileStore {
     private static final long MAX_JSON_FILE_BYTES = 64L * 1024L * 1024L;
 
     private final Gson gson_;
+    private final Consumer<String> errorListener_;
     private final String newLineCharacter_ = "\r\n";
 
     private Path filePath_;
 
     LadderFileStore() {
-        this(new GsonBuilder().setPrettyPrinting().create());
+        this(new GsonBuilder().setPrettyPrinting().create(), null);
+    }
+
+    LadderFileStore(Consumer<String> errorListener) {
+        this(new GsonBuilder().setPrettyPrinting().create(), errorListener);
     }
 
     LadderFileStore(Gson gson) {
+        this(gson, null);
+    }
+
+    LadderFileStore(Gson gson, Consumer<String> errorListener) {
         gson_ = gson;
+        errorListener_ = errorListener;
     }
 
     /**
@@ -154,6 +165,8 @@ class LadderFileStore {
                     writeLog(I18n.get("log.ladder.jsonParseError", file.getFileName()), true);
                     Console.writeStackTrace(Ladders.class.getName(), ex);
                 } catch (IOException ex) {
+                    writeLog(I18n.get("log.ladder.loadFailed", file.getFileName())
+                            + " (" + LadderStatusTracker.formatThrowable(ex) + ")", true);
                     Console.writeStackTrace(Ladders.class.getName(), ex);
                 }
             }
@@ -205,6 +218,8 @@ class LadderFileStore {
                 tmp = null;
                 return true;
             } catch (IOException | RuntimeException ex) {
+                writeLog(I18n.get("log.ladder.saveFailed")
+                        + " (" + LadderStatusTracker.formatThrowable(ex) + ")", true);
                 Console.writeStackTrace(Ladders.class.getName(), ex);
             } finally {
                 if (tmp != null) {
@@ -360,5 +375,8 @@ class LadderFileStore {
 
     private void writeLog(final String msg, final boolean err) {
         Console.write(Ladders.class.getName(), msg, err);
+        if (err && (errorListener_ != null)) {
+            errorListener_.accept(msg);
+        }
     }
 }

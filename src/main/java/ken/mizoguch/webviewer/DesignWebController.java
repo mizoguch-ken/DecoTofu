@@ -27,19 +27,25 @@ import javafx.beans.value.ObservableValue;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.image.Image;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.web.WebView;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import javafx.stage.WindowEvent;
 import ken.mizoguch.console.Console;
+import ken.mizoguch.console.ConsoleViewerWindow;
 import ken.mizoguch.decotofu.I18n;
 import ken.mizoguch.decotofu.JavaLibrary;
 import ken.mizoguch.decotofu.PathResolver;
 import ken.mizoguch.decotofu.ShutdownHook;
 import ken.mizoguch.ladders.DesignLaddersController;
+import ken.mizoguch.ladders.LadderTheme;
 import ken.mizoguch.ladders.Ladders;
 import ken.mizoguch.ladders.LaddersPlugin;
 import ken.mizoguch.soem.Soem;
@@ -62,6 +68,7 @@ public class DesignWebController implements Initializable {
     private Soem soem_;
     private SoemPlugin soemPlugin_;
     private volatile Ladders ladders_;
+    private volatile DesignLaddersController laddersController_;
     private LaddersPlugin laddersPlugin_;
 
     private Stage stage_;
@@ -89,11 +96,34 @@ public class DesignWebController implements Initializable {
             \t<meta http-equiv="X-UA-Compatible" content="IE=edge">
             \t<meta charset="utf-8">
             \t<title>DecoTofu</title>
-            \t<meta name="description" content="">
+            \t<meta name="description" content="DecoTofu Integrated Control &amp; HMI Platform">
             \t<meta name="author" content="">
             \t<meta name="viewport" content="width=device-width, initial-scale=1">
+            \t<style>
+            \t\tbody { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 32px; background: #f8fafc; color: #0f172a; }
+            \t\t.card { max-width: 560px; margin: 24px auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 24px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08); }
+            \t\th1 { margin: 0 0 8px; font-size: 20px; }
+            \t\tp { margin: 0 0 18px; color: #475569; font-size: 13px; line-height: 1.5; }
+            \t\t.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+            \t\tbutton { padding: 8px 14px; border: 1px solid #cbd5e1; border-radius: 5px; background: #ffffff; color: #0f172a; cursor: pointer; font-size: 13px; }
+            \t\tbutton.primary { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+            \t\tbutton:hover { opacity: 0.92; }
+            \t\t.hint { margin-top: 16px; font-size: 12px; color: #64748b; }
+            \t</style>
             </head>
             <body>
+            \t<div class="card">
+            \t\t<h1>DecoTofu</h1>
+            \t\t<p>Welcome to DecoTofu. Open the Ladder Editor or place your custom HMI inside <code>web/index.html</code>.</p>
+            \t\t<div class="actions">
+            \t\t\t<button class="primary" onclick="if (window.ladders) { ladders.show(); ladders.requestFocus(); }">Open Ladder Editor</button>
+            \t\t\t<button onclick="if (window.stage) stage.showVersion();">Version</button>
+            \t\t\t<button onclick="if (window.stage) stage.showLicenses();">Licenses</button>
+            \t\t\t<button onclick="if (window.stage) stage.setLanguage('en');">EN</button>
+            \t\t\t<button onclick="if (window.stage) stage.setLanguage('ja');">日本語</button>
+            \t\t</div>
+            \t\t<div class="hint">Shortcuts: F5 / Ctrl+R = Reload, Ctrl+Shift+L = Ladder Editor, Ctrl+Shift+C = Console</div>
+            \t</div>
             </body>
             </html>""";
 
@@ -103,6 +133,7 @@ public class DesignWebController implements Initializable {
         private volatile boolean bExit;
         private volatile boolean stageMaximized;
         private volatile double stageWidth, stageHeight;
+        private volatile double stageX = Double.NaN, stageY = Double.NaN;
 
         public boolean isExit() {
             return bExit;
@@ -163,6 +194,42 @@ public class DesignWebController implements Initializable {
             }
         }
 
+        public double getStageX() {
+            return stageX;
+        }
+
+        public void setStageX(double value, boolean update) {
+            if (!Double.isFinite(value)) {
+                return;
+            }
+            stageX = value;
+            if (update) {
+                runOnFx(() -> {
+                    if ((stage_ != null) && !stageMaximized) {
+                        stage_.setX(stageX);
+                    }
+                });
+            }
+        }
+
+        public double getStageY() {
+            return stageY;
+        }
+
+        public void setStageY(double value, boolean update) {
+            if (!Double.isFinite(value)) {
+                return;
+            }
+            stageY = value;
+            if (update) {
+                runOnFx(() -> {
+                    if ((stage_ != null) && !stageMaximized) {
+                        stage_.setY(stageY);
+                    }
+                });
+            }
+        }
+
         private void runOnFx(Runnable action) {
             if (Platform.isFxApplicationThread()) {
                 action.run();
@@ -177,6 +244,22 @@ public class DesignWebController implements Initializable {
 
     static boolean isValidStageDimension(double value) {
         return Double.isFinite(value) && (value > 0.0);
+    }
+
+    static boolean isVisibleOnAnyScreen(double x, double y, double width, double height) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !isValidStageDimension(width)
+                || !isValidStageDimension(height)) {
+            return false;
+        }
+        for (Screen screen : Screen.getScreens()) {
+            Rectangle2D bounds = screen.getVisualBounds();
+            double overlapW = Math.min(x + width, bounds.getMaxX()) - Math.max(x, bounds.getMinX());
+            double overlapH = Math.min(y + height, bounds.getMaxY()) - Math.max(y, bounds.getMinY());
+            if ((overlapW >= 40.0) && (overlapH >= 30.0)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void addEventDesign() {
@@ -216,6 +299,55 @@ public class DesignWebController implements Initializable {
                         }
                     }
                 });
+        stage_.xProperty()
+                .addListener((ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
+                    if (!stageSettings_.isStageMaximized() && !stage_.isMaximized()
+                            && !stage_.isFullScreen() && !stage_.isIconified()) {
+                        double x = stage_.getX();
+                        if (Double.isFinite(x)) {
+                            stageSettings_.setStageX(x, false);
+                        }
+                    }
+                });
+        stage_.yProperty()
+                .addListener((ObservableValue<? extends Number> observable, Number oldValue, Number newValue) -> {
+                    if (!stageSettings_.isStageMaximized() && !stage_.isMaximized()
+                            && !stage_.isFullScreen() && !stage_.isIconified()) {
+                        double y = stage_.getY();
+                        if (Double.isFinite(y)) {
+                            stageSettings_.setStageY(y, false);
+                        }
+                    }
+                });
+        Scene scene = stage_.getScene();
+        if (scene != null) {
+            scene.addEventFilter(KeyEvent.KEY_PRESSED, (KeyEvent event) -> {
+                if ((event.getCode() == KeyCode.F5)
+                        || ((event.getCode() == KeyCode.R) && event.isShortcutDown() && !event.isShiftDown()
+                                && !event.isAltDown())) {
+                    WebViewer viewer = webViewer_;
+                    if ((viewer != null) && (viewer.getWebEngine() != null)) {
+                        viewer.getWebEngine().reload();
+                        event.consume();
+                    }
+                } else if ((event.getCode() == KeyCode.L) && event.isShortcutDown() && event.isShiftDown()
+                        && !event.isAltDown()) {
+                    LaddersPlugin laddersPlugin = laddersPlugin_;
+                    if (laddersPlugin != null) {
+                        laddersPlugin.show();
+                        laddersPlugin.requestFocus();
+                        event.consume();
+                    }
+                } else if ((event.getCode() == KeyCode.C) && event.isShortcutDown() && event.isShiftDown()
+                        && !event.isAltDown()) {
+                    DesignLaddersController lc = laddersController_;
+                    String cssUrl = (lc != null) ? lc.getThemeStylesheetUrl()
+                            : LadderTheme.resolveStylesheetUrl(LadderTheme.LIGHT);
+                    ConsoleViewerWindow.show(stage_, icons_, cssUrl);
+                    event.consume();
+                }
+            });
+        }
     }
 
     private void initProperties() {
@@ -255,6 +387,21 @@ public class DesignWebController implements Initializable {
         }
     }
 
+    private double parseCoordinateProperty(Properties properties, String key) {
+        String value = properties.getProperty(key);
+        if (value == null) {
+            return Double.NaN;
+        }
+        try {
+            double parsed = Double.parseDouble(value);
+            return Double.isFinite(parsed) ? parsed : Double.NaN;
+        } catch (NumberFormatException ex) {
+            Console.write(DesignWebController.class.getName(),
+                    I18n.get("log.properties.notNumber", key, value), true);
+            return Double.NaN;
+        }
+    }
+
     private boolean loadProperties(Path propertyFile) {
         if (Files.exists(propertyFile) && Files.isRegularFile(propertyFile) && Files.isReadable(propertyFile)) {
             Properties properties = new Properties();
@@ -267,11 +414,17 @@ public class DesignWebController implements Initializable {
                 }
 
                 // stage : apply non-maximized bounds before maximized state so unmaximizing restores them
+                double width = parseDoubleProperty(properties, "STAGE_WIDTH", DEFAULT_STAGE_WIDTH);
+                double height = parseDoubleProperty(properties, "STAGE_HEIGHT", DEFAULT_STAGE_HEIGHT);
                 stageSettings_.setStageMaximized(false, false);
-                stageSettings_.setStageWidth(
-                        parseDoubleProperty(properties, "STAGE_WIDTH", DEFAULT_STAGE_WIDTH), true);
-                stageSettings_.setStageHeight(
-                        parseDoubleProperty(properties, "STAGE_HEIGHT", DEFAULT_STAGE_HEIGHT), true);
+                stageSettings_.setStageWidth(width, true);
+                stageSettings_.setStageHeight(height, true);
+                double x = parseCoordinateProperty(properties, "STAGE_X");
+                double y = parseCoordinateProperty(properties, "STAGE_Y");
+                if (isVisibleOnAnyScreen(x, y, width, height)) {
+                    stageSettings_.setStageX(x, true);
+                    stageSettings_.setStageY(y, true);
+                }
                 stageSettings_.setStageMaximized(
                         Boolean.parseBoolean(properties.getProperty("STAGE_MAXIMIZED", "false")), true);
 
@@ -322,6 +475,11 @@ public class DesignWebController implements Initializable {
                 properties.setProperty("STAGE_MAXIMIZED", Boolean.toString(maximized));
                 properties.setProperty("STAGE_WIDTH", Double.toString(width));
                 properties.setProperty("STAGE_HEIGHT", Double.toString(height));
+                if ((settings != null) && Double.isFinite(settings.getStageX())
+                        && Double.isFinite(settings.getStageY())) {
+                    properties.setProperty("STAGE_X", Double.toString(settings.getStageX()));
+                    properties.setProperty("STAGE_Y", Double.toString(settings.getStageY()));
+                }
 
                 tempFile = Files.createTempFile(parent, ".properties-", ".tmp");
                 try (OutputStream outputStream = Files.newOutputStream(tempFile)) {
@@ -428,6 +586,8 @@ public class DesignWebController implements Initializable {
                     stageLadder.getIcons().addAll(icons_);
                 }
                 laddersController.startUp(stageLadder, icons_, currentPath_);
+                laddersController.setHostServices(soem_, stageSettingsPlugin_);
+                laddersController_ = laddersController;
                 ladders_ = laddersController.getLadders();
                 laddersPlugin_ = new LaddersPlugin(soem_, ladders_);
             } catch (IOException ex) {

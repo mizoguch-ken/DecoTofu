@@ -85,6 +85,8 @@ public final class WebViewer implements WebViewerPlugin {
     private boolean ownsPlugins_;
     private final AtomicBoolean started_ = new AtomicBoolean(false);
     private final AtomicBoolean cleanedUp_ = new AtomicBoolean(false);
+    private final AtomicBoolean loadingErrorPage_ = new AtomicBoolean(false);
+    private volatile String lastAttemptedLocation_;
 
     /**
      *
@@ -132,6 +134,8 @@ public final class WebViewer implements WebViewerPlugin {
      */
     public void load(String index) {
         if (webEngine_ != null) {
+            loadingErrorPage_.set(false);
+            lastAttemptedLocation_ = index;
             webEngine_.load(index);
         }
     }
@@ -508,12 +512,32 @@ public final class WebViewer implements WebViewerPlugin {
     }
 
     private void handleLoadState(Worker.State newValue, String location) {
+        if ((newValue == Worker.State.RUNNING) && !loadingErrorPage_.get() && (location != null) && !location.isEmpty()) {
+            lastAttemptedLocation_ = location;
+        }
         if (newValue != Worker.State.SUCCEEDED) {
             workerState_ = newValue;
             notifyPluginState(newValue);
-            if ((newValue == Worker.State.FAILED) && (webEngine_ != null)
-                    && (webEngine_.getLoadWorker().getException() != null)) {
-                write(WebViewer.class.getName(), webEngine_.getLoadWorker().getException().toString(), true);
+            if ((newValue == Worker.State.FAILED) && (webEngine_ != null)) {
+                Throwable loadEx = webEngine_.getLoadWorker().getException();
+                if (loadEx != null) {
+                    write(WebViewer.class.getName(), loadEx.toString(), true);
+                }
+                if (loadingErrorPage_.compareAndSet(false, true)) {
+                    String failedUrl = ((location != null) && !location.isEmpty()) ? location : lastAttemptedLocation_;
+                    String detail = (loadEx != null) ? loadEx.toString() : "";
+                    webEngine_.loadContent(buildLoadErrorHtml(failedUrl, detail));
+                } else {
+                    loadingErrorPage_.set(false);
+                }
+            }
+            return;
+        }
+        if (loadingErrorPage_.compareAndSet(true, false) && !isTrustedLocation(location, webPath_)) {
+            workerState_ = Worker.State.FAILED;
+            Stage currentStage = stage_;
+            if (currentStage != null) {
+                currentStage.setTitle(I18n.get("web.loadFailed.title"));
             }
             return;
         }
@@ -523,7 +547,9 @@ public final class WebViewer implements WebViewerPlugin {
                 Stage currentStage = stage_;
                 if (currentStage != null) {
                     String title = webEngine_.getTitle();
-                    currentStage.setTitle((title != null) ? title : "");
+                    String baseTitle = (title != null) ? title : "";
+                    String badge = "[" + I18n.get("web.untrusted.badge") + "]";
+                    currentStage.setTitle(baseTitle.isEmpty() ? badge : (baseTitle + " — " + badge));
                 }
             }
             workerState_ = effectiveState;
@@ -569,6 +595,45 @@ public final class WebViewer implements WebViewerPlugin {
             notifyPluginState(Worker.State.FAILED);
             writeStackTrace(WebViewer.class.getName(), ex);
         }
+    }
+
+    private String buildLoadErrorHtml(String failedUrl, String detail) {
+        String title = escapeHtml(I18n.get("web.loadFailed.title"));
+        String message = escapeHtml(I18n.get("web.loadFailed.message",
+                (failedUrl != null) ? failedUrl : "",
+                (detail != null) ? detail : ""));
+        StringBuilder html = new StringBuilder();
+        html.append("<!DOCTYPE html><html><head><meta charset='utf-8'><title>")
+                .append(title)
+                .append("</title><style>")
+                .append("body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#1e293b;margin:0;padding:32px;}")
+                .append(".card{max-width:640px;margin:24px auto;background:#fff;border:1px solid #fecaca;border-radius:8px;padding:24px;box-shadow:0 2px 8px rgba(0,0,0,0.06);}")
+                .append("h1{margin:0 0 12px;font-size:18px;color:#b91c1c;}")
+                .append("p{margin:0 0 16px;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word;color:#475569;}")
+                .append("a.btn{display:inline-block;padding:8px 14px;background:#2563eb;color:#fff;text-decoration:none;border-radius:5px;font-size:13px;}")
+                .append("</style></head><body><div class='card'><h1>")
+                .append(title)
+                .append("</h1><p>")
+                .append(message)
+                .append("</p>");
+        if (isTrustedLocation(failedUrl, webPath_)) {
+            html.append("<a class='btn' href='").append(escapeHtml(failedUrl)).append("'>")
+                    .append(escapeHtml(I18n.get("web.loadFailed.retry")))
+                    .append("</a>");
+        }
+        html.append("</div></body></html>");
+        return html.toString();
+    }
+
+    private static String escapeHtml(String text) {
+        if ((text == null) || text.isEmpty()) {
+            return "";
+        }
+        return text.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 
     /**

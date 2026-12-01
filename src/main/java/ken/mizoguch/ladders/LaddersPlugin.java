@@ -827,7 +827,11 @@ public class LaddersPlugin implements WebViewerPlugin {
         Path filePath = PathResolver.resolvePagePath(LaddersPlugin.class, path);
 
         if (filePath == null) {
-            write(FUNCTION_NAME, I18n.get("log.ladder.incorrectFilePath", path), true);
+            String msg = I18n.get("log.ladder.incorrectFilePath", path);
+            write(FUNCTION_NAME, msg, true);
+            if (ladders_ != null) {
+                ladders_.reportError(msg);
+            }
             return false;
         }
         return ladders_.fileOpen(filePath);
@@ -997,7 +1001,11 @@ public class LaddersPlugin implements WebViewerPlugin {
         }
         String trimmed = callbackName.trim();
         if (!LadderTelemetry.isValidCallbackName(trimmed)) {
-            write(FUNCTION_NAME, I18n.get("log.ladder.invalidTraceCallback", callbackName), true);
+            String msg = I18n.get("log.ladder.invalidTraceCallback", callbackName);
+            write(FUNCTION_NAME, msg, true);
+            if (ladders_ != null) {
+                ladders_.reportError(msg);
+            }
             return false;
         }
         synchronized (traceNotifyLock_) {

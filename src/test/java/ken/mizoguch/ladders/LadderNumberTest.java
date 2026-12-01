@@ -153,4 +153,15 @@ class LadderNumberTest {
             }
         }
     }
+
+    @Test
+    void formatDisplayOmitsTrailingZeroOnWholeDecimalsAndHandlesNegZero() {
+        assertEquals("0", LadderNumber.formatDisplay(0.0, LadderNumber.RADIX_DECIMAL));
+        assertEquals("0", LadderNumber.formatDisplay(-0.0, LadderNumber.RADIX_DECIMAL));
+        assertEquals("31", LadderNumber.formatDisplay(31.0, LadderNumber.RADIX_DECIMAL));
+        assertEquals("-42", LadderNumber.formatDisplay(-42.0, LadderNumber.RADIX_DECIMAL));
+        assertEquals("1.75", LadderNumber.formatDisplay(1.75, LadderNumber.RADIX_DECIMAL));
+        assertEquals("0x1f", LadderNumber.formatDisplay(31.0, LadderNumber.RADIX_HEXADECIMAL));
+        assertEquals("0b11111", LadderNumber.formatDisplay(31.0, LadderNumber.RADIX_BINARY));
+    }
 }

@@ -578,6 +578,20 @@ class LadderTelemetry {
         }
     }
 
+    String formatWritableBounds(String address) {
+        if (address == null) {
+            return null;
+        }
+        synchronized (lock_) {
+            Bounds b = writableBounds_.get(address);
+            if (b == null) {
+                return null;
+            }
+            return "[" + LadderNumber.formatDisplay(b.min(), LadderNumber.RADIX_DECIMAL)
+                    + " .. " + LadderNumber.formatDisplay(b.max(), LadderNumber.RADIX_DECIMAL) + "]";
+        }
+    }
+
     String applySafeAction(String actionJson, BiConsumer<String, Double> writer) {
         if (writer == null) {
             throw new IllegalStateException(I18n.get("log.telemetry.ioWriterUnavailable"));

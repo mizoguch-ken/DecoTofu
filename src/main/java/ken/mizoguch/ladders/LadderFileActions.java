@@ -274,26 +274,28 @@ class LadderFileActions {
      * @param file
      * @return the exported file
      */
-    private Path ladderExportPdf(Path file) {
+    private Path ladderExportPdf(Path file, LadderPdfOptions options) {
         LadderJson ladderJson = ladderJsonSave(ladders_.getTabLadder());
 
         if (ladderJson == null) {
             return null;
         }
-        return new LadderPdfExporter(ladderJson, ladders_.getFileName(), ladders_.getIoStore().getCommentMap()).export(file);
+        Path exported = new LadderPdfExporter(ladderJson, ladders_.getFileName(),
+                ladders_.getIoStore().getCommentMap(), options).export(file);
+        if (exported == null) {
+            ladders_.writeLog(I18n.get("log.ladder.exportPdfFailed",
+                    (file != null) ? file.getFileName() : ""), true);
+        }
+        return exported;
     }
 
-    /**
-     *
-     * @return the exported file, null when the user closed the chooser
-     */
-    private Path ladderExportPdf() {
+    private Path ladderExportPdf(LadderPdfOptions options) {
         File fcfile = ladders_.getFileStore().getFileChooser(I18n.get("ladder.fileFilter.pdf"),
                 "*.pdf", ladders_.getFileStore().getFileBaseName())
                 .showSaveDialog(ladders_.getStage());
 
         if (fcfile != null) {
-            return ladderExportPdf(fcfile.toPath());
+            return ladderExportPdf(fcfile.toPath(), options);
         }
         return null;
     }
@@ -553,7 +555,11 @@ class LadderFileActions {
      * @return true when the ladders are exported to a pdf file
      */
     boolean exportPdf() {
-        Path file = ladderExportPdf();
+        return exportPdf(LadderPdfOptions.DEFAULT);
+    }
+
+    boolean exportPdf(LadderPdfOptions options) {
+        Path file = ladderExportPdf((options != null) ? options : LadderPdfOptions.DEFAULT);
         return file != null;
     }
 }

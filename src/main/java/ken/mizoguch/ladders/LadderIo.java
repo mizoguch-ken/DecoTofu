@@ -5,6 +5,7 @@
  */
 package ken.mizoguch.ladders;
 
+import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.concurrent.Worker;
 import javafx.scene.web.WebEngine;
@@ -20,6 +21,7 @@ public class LadderIo {
 
     private volatile WebEngine webEngine_;
     private volatile Worker.State state_;
+    private volatile Consumer<String> errorListener_;
 
     private volatile String address_, comment_;
     private volatile double value_;
@@ -53,6 +55,7 @@ public class LadderIo {
         state_ = null;
         address_ = address;
         comment_ = "";
+        errorListener_ = null;
         value_ = 0.0;
         cumulativeValue_ = 0.0;
         isDefaultLd_ = false;
@@ -64,6 +67,10 @@ public class LadderIo {
         script_ = new StringBuilder();
         lockScript_ = new Object();
         isCycled_ = false;
+    }
+
+    void setErrorListener(Consumer<String> errorListener) {
+        errorListener_ = errorListener;
     }
 
     /**
@@ -371,7 +378,12 @@ public class LadderIo {
             if (!isScriptLengthAcceptable(script_.length(), script.length())) {
                 // an abnormal length of script is refused : the javascript of a script
                 // block is executed in the web page with the apis of the application
-                Console.write(LadderIo.class.getName(), I18n.get("log.ladder.scriptTooLong", address_), true);
+                String msg = I18n.get("log.ladder.scriptTooLong", address_);
+                Console.write(LadderIo.class.getName(), msg, true);
+                Consumer<String> listener = errorListener_;
+                if (listener != null) {
+                    listener.accept(msg);
+                }
                 script_.setLength(0);
                 return false;
             }
@@ -395,6 +407,11 @@ public class LadderIo {
                                 setScriptValue(scriptResult);
                             } catch (JSException | ClassCastException ex) {
                                 Console.writeStackTrace(LadderIo.class.getName(), ex);
+                                Consumer<String> listener = errorListener_;
+                                if (listener != null) {
+                                    listener.accept(I18n.get("log.ladder.scriptError", address_,
+                                            LadderStatusTracker.formatThrowable(ex)));
+                                }
                             }
                         }
                     }

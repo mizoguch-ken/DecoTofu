@@ -7,6 +7,7 @@ package ken.mizoguch.ladders;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import javafx.concurrent.Worker;
 import javafx.scene.web.WebEngine;
 import ken.mizoguch.soem.Soem;
@@ -36,6 +37,7 @@ class LadderRegister {
 
     private final LadderIoStore ioStore_;
     private final View view_;
+    private final Consumer<String> errorListener_;
     private final CopyOnWriteArrayList<LadderRegisterSoemIo> registerSoemIn_, registerSoemOut_;
 
     private volatile WebEngine webEngine_;
@@ -48,8 +50,13 @@ class LadderRegister {
      * @param view the view of the io
      */
     LadderRegister(LadderIoStore ioStore, View view) {
+        this(ioStore, view, null);
+    }
+
+    LadderRegister(LadderIoStore ioStore, View view, Consumer<String> errorListener) {
         ioStore_ = ioStore;
         view_ = view;
+        errorListener_ = errorListener;
         registerSoemIn_ = new CopyOnWriteArrayList<>();
         registerSoemOut_ = new CopyOnWriteArrayList<>();
         webEngine_ = null;
@@ -132,7 +139,9 @@ class LadderRegister {
             ioMap = ioStore_.getIoMap();
             for (idx = 0; idx < ioMap.size(); idx++) {
                 ioMap.get(idx).entrySet().forEach((entry) -> {
-                    entry.getValue().setWebEngineState(webEngine_, state_);
+                    LadderIo io = entry.getValue();
+                    io.setErrorListener(errorListener_);
+                    io.setWebEngineState(webEngine_, state_);
                 });
             }
         }
@@ -248,8 +257,11 @@ class LadderRegister {
 
                     if (ioStore_.createIo(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address)) {
                         LadderIo io = ioStore_.io(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address);
-                        if ((io != null) && (webEngine_ != null)) {
-                            io.setWebEngineState(webEngine_, state_);
+                        if (io != null) {
+                            io.setErrorListener(errorListener_);
+                            if (webEngine_ != null) {
+                                io.setWebEngineState(webEngine_, state_);
+                            }
                         }
                         view_.addIoRow(address);
                     }

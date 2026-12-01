@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import javafx.collections.ObservableList;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableView;
@@ -44,10 +46,13 @@ public class Ladder {
     private final Set<String> runIoErrorSet_;
     private final Set<String> runDivZeroErrorSet_;
     private final Set<LadderIo> writtenIoThisScan_;
+    private final List<LadderStatusTracker.ErrorLocation> connectErrorLocations_;
     private int column_, row_;
     private int idx_;
     private String name_;
     private boolean isConnectFailed_;
+    private volatile Consumer<String> errorListener_;
+    private volatile BiConsumer<String, LadderStatusTracker.ErrorLocation> structuredErrorListener_;
 
     /**
      *
@@ -66,6 +71,7 @@ public class Ladder {
         runIoErrorSet_ = new HashSet<>();
         runDivZeroErrorSet_ = new HashSet<>();
         writtenIoThisScan_ = Collections.newSetFromMap(new IdentityHashMap<>());
+        connectErrorLocations_ = new ArrayList<>();
 
         column_ = gridColumn;
         row_ = gridRow;
@@ -75,6 +81,20 @@ public class Ladder {
         idx_ = idx;
         name_ = name;
         isConnectFailed_ = false;
+        errorListener_ = null;
+        structuredErrorListener_ = null;
+    }
+
+    void setErrorListener(Consumer<String> errorListener) {
+        errorListener_ = errorListener;
+    }
+
+    void setStructuredErrorListener(BiConsumer<String, LadderStatusTracker.ErrorLocation> listener) {
+        structuredErrorListener_ = listener;
+    }
+
+    List<LadderStatusTracker.ErrorLocation> getConnectErrorLocations() {
+        return List.copyOf(connectErrorLocations_);
     }
 
     /**
@@ -85,6 +105,8 @@ public class Ladder {
         Ladder ladder = new Ladder(idx_, name_, column_, row_);
         int index, size;
 
+        ladder.setErrorListener(errorListener_);
+        ladder.setStructuredErrorListener(structuredErrorListener_);
         for (index = 0, size = ladderGrids_.size(); index < size; index++) {
             ladder.getLadderGrids().add(ladderGrids_.get(index).copy());
         }
@@ -292,6 +314,7 @@ public class Ladder {
         outConnectGridArray_ = new LadderGrid[0][];
         runIoErrorSet_.clear();
         runDivZeroErrorSet_.clear();
+        connectErrorLocations_.clear();
         isConnectFailed_ = false;
 
         connectNumberLast = 1;
@@ -827,13 +850,13 @@ public class Ladder {
 
         address = grid.getAddress();
         if ((address == null) || address.isEmpty()) {
-            return writeRunIoError("");
+            return writeRunIoError(grid, "");
         }
         if ((idx < 0) || (idx >= ioMap.size()) || (ioMap.get(idx).get(address) == null)) {
             // the address of the block itself is always looked up in the io map : a
             // number used as an address is reported instead of running the block, which
             // would answer no io at all
-            return writeRunIoError(address);
+            return writeRunIoError(grid, address);
         }
 
         size = switch (grid.getBlock()) {
@@ -853,11 +876,11 @@ public class Ladder {
             }
             address = functions[index].getAddress();
             if ((address == null) || address.isEmpty()) {
-                return writeRunIoError("");
+                return writeRunIoError(grid, "");
             }
             funcIdx = addressIndex(address);
             if ((funcIdx < 0) || (funcIdx >= ioMap.size()) || (ioMap.get(funcIdx).get(address) == null)) {
-                return writeRunIoError(address);
+                return writeRunIoError(grid, address);
             }
         }
         return true;
@@ -870,9 +893,9 @@ public class Ladder {
      * @param address
      * @return false
      */
-    private boolean writeRunIoError(String address) {
+    private boolean writeRunIoError(LadderGrid grid, String address) {
         if (runIoErrorSet_.add(address)) {
-            writeLog(I18n.get("log.ladder.noIo", address), true);
+            writeLog(I18n.get("log.ladder.noIo", address), true, grid, false);
         }
         return false;
     }
@@ -1171,7 +1194,7 @@ public class Ladder {
      * @param grid
      */
     private void writeNumericAddressError(LadderGrid grid) {
-        writeLog(I18n.get("log.ladder.numericAddress", grid.getColumnIndex(), grid.getRowIndex()), true);
+        writeLog(I18n.get("log.ladder.numericAddress", grid.getColumnIndex(), grid.getRowIndex()), true, grid, true);
         isConnectFailed_ = true;
     }
 
@@ -1181,7 +1204,7 @@ public class Ladder {
      * @param grid
      */
     private void writeConnectError(LadderGrid grid) {
-        writeLog(I18n.get("log.ladder.connectionFailed", grid.getColumnIndex(), grid.getRowIndex()), true);
+        writeLog(I18n.get("log.ladder.connectionFailed", grid.getColumnIndex(), grid.getRowIndex()), true, grid, true);
         isConnectFailed_ = true;
     }
 
@@ -1194,22 +1217,50 @@ public class Ladder {
     private void writeDivZeroError(LadderGrid grid) {
         String key = grid.getColumnIndex() + "," + grid.getRowIndex();
         if (runDivZeroErrorSet_.add(key)) {
-            writeLog(I18n.get("log.ladder.divisionByZero", grid.getColumnIndex(), grid.getRowIndex()), true);
+            writeLog(I18n.get("log.ladder.divisionByZero", grid.getColumnIndex(), grid.getRowIndex()), true, grid,
+                    false);
         }
     }
 
     private void writeCycleError(LadderGrid grid) {
-        writeLog(I18n.get("log.ladder.cycleGraphLoop", grid.getColumnIndex(), grid.getRowIndex()), true);
+        writeLog(I18n.get("log.ladder.cycleGraphLoop", grid.getColumnIndex(), grid.getRowIndex()), true, grid, true);
         isConnectFailed_ = true;
     }
 
     private void writeConnectError(LadderGrid grid, LadderGrid next) {
-        writeLog(I18n.get("log.ladder.connectionFailedEdge", grid.getColumnIndex(), grid.getRowIndex(),
-                next.getColumnIndex(), next.getRowIndex()), true);
+        String msg = I18n.get("log.ladder.connectionFailedEdge", grid.getColumnIndex(), grid.getRowIndex(),
+                next.getColumnIndex(), next.getRowIndex());
+        writeLog(msg, true, grid, true);
+        if (next != null) {
+            connectErrorLocations_.add(new LadderStatusTracker.ErrorLocation(
+                    name_, next.getColumnIndex(), next.getRowIndex(), name_ + " : " + msg));
+        }
         isConnectFailed_ = true;
     }
 
     private void writeLog(final String msg, final boolean err) {
-        Console.write(Ladder.class.getName(), name_ + " : " + msg, err);
+        writeLog(msg, err, null, false);
+    }
+
+    private void writeLog(final String msg, final boolean err, LadderGrid grid, boolean connectError) {
+        String formatted = name_ + " : " + msg;
+        Console.write(Ladder.class.getName(), formatted, err);
+        LadderStatusTracker.ErrorLocation loc = (grid != null)
+                ? new LadderStatusTracker.ErrorLocation(name_, grid.getColumnIndex(), grid.getRowIndex(), formatted)
+                : null;
+        if (connectError && (loc != null)) {
+            connectErrorLocations_.add(loc);
+        }
+        if (err) {
+            BiConsumer<String, LadderStatusTracker.ErrorLocation> structured = structuredErrorListener_;
+            if (structured != null) {
+                structured.accept(formatted, loc);
+            } else {
+                Consumer<String> listener = errorListener_;
+                if (listener != null) {
+                    listener.accept(formatted);
+                }
+            }
+        }
     }
 }

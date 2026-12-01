@@ -1,0 +1,209 @@
+/*
+ * Light theme stylesheet for DecoTofu.
+ */
+.root {
+    -fx-base: #f8fafc;
+    -fx-background: #f1f5f9;
+    -fx-control-inner-background: #ffffff;
+    -fx-accent: #2563eb;
+    -fx-focus-color: #2563eb;
+    -fx-faint-focus-color: rgba(37, 99, 235, 0.16);
+}
+
+.menu-bar {
+    -fx-background-color: #ffffff;
+    -fx-border-color: transparent transparent #e2e8f0 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.tool-bar {
+    -fx-background-color: #f8fafc;
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 3 6 3 6;
+    -fx-spacing: 3;
+}
+
+.tool-bar .button {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 3 7 3 7;
+    -fx-font-size: 11px;
+    -fx-text-fill: #1e293b;
+}
+
+.tool-bar .button:hover {
+    -fx-background-color: #e2e8f0;
+    -fx-border-color: #94a3b8;
+}
+
+.tool-bar .button:pressed {
+    -fx-background-color: #cbd5e1;
+}
+
+.tool-bar .button:disabled {
+    -fx-opacity: 0.45;
+}
+
+.status-bar {
+    -fx-background-color: #f8fafc;
+    -fx-border-color: #cbd5e1 transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+.status-badge {
+    -fx-padding: 2 8 2 8;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+}
+
+.status-stopped {
+    -fx-background-color: #eceff1;
+    -fx-border-color: #cfd8dc;
+    -fx-text-fill: #455a64;
+}
+
+.status-connected {
+    -fx-background-color: #e3f2fd;
+    -fx-border-color: #90caf9;
+    -fx-text-fill: #1565c0;
+}
+
+.status-running {
+    -fx-background-color: #e8f5e9;
+    -fx-border-color: #a5d6a7;
+    -fx-text-fill: #2e7d32;
+}
+
+.status-error {
+    -fx-background-color: #ffebee;
+    -fx-border-color: #ef9a9a;
+    -fx-text-fill: #c62828;
+}
+
+.status-modified {
+    -fx-background-color: #fff3e0;
+    -fx-border-color: #ffb74d;
+    -fx-text-fill: #e65100;
+}
+
+.status-error-label {
+    -fx-text-fill: #c62828;
+    -fx-cursor: hand;
+}
+
+.status-error-clear {
+    -fx-padding: 0 5 0 5;
+    -fx-font-size: 11px;
+}
+
+.cycle-overrun {
+    -fx-text-fill: #c62828;
+    -fx-font-weight: bold;
+}
+
+.command-input-box {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #2563eb;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.22), 10, 0, 0, 3);
+}
+
+.command-input-hint {
+    -fx-font-size: 11px;
+    -fx-text-fill: #475569;
+}
+
+.command-input-error {
+    -fx-font-size: 11px;
+    -fx-text-fill: #c62828;
+    -fx-font-weight: bold;
+}
+
+.panel-header {
+    -fx-background-color: #e2e8f0;
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 4 6 4 6;
+}
+
+.panel-header-label {
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+    -fx-text-fill: #334155;
+}
+
+.diff-toolbar {
+    -fx-background-color: #f8fafc;
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 6 10 6 10;
+}
+
+.diff-legend-insert {
+    -fx-background-color: #dcfce7;
+    -fx-border-color: #86efac;
+    -fx-text-fill: #166534;
+    -fx-padding: 2 7 2 7;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-font-size: 11px;
+}
+
+.diff-legend-delete {
+    -fx-background-color: #fee2e2;
+    -fx-border-color: #fca5a5;
+    -fx-text-fill: #991b1b;
+    -fx-padding: 2 7 2 7;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-font-size: 11px;
+}
+
+.diff-legend-change {
+    -fx-background-color: #fef3c7;
+    -fx-border-color: #fcd34d;
+    -fx-text-fill: #92400e;
+    -fx-padding: 2 7 2 7;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-font-size: 11px;
+}
+
+.diff-pane-header {
+    -fx-background-color: #e2e8f0;
+    -fx-padding: 4 8 4 8;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1e293b;
+}
+
+.console-log-error {
+    -fx-text-fill: #c62828;
+    -fx-font-family: "Consolas", "Monospaced";
+}
+
+.console-log-info {
+    -fx-text-fill: #1e293b;
+    -fx-font-family: "Consolas", "Monospaced";
+}
+
+.soem-state-op {
+    -fx-text-fill: #15803d;
+    -fx-font-weight: bold;
+}
+
+.soem-state-warn {
+    -fx-text-fill: #b45309;
+    -fx-font-weight: bold;
+}
+
+.soem-state-err {
+    -fx-text-fill: #b91c1c;
+    -fx-font-weight: bold;
+}

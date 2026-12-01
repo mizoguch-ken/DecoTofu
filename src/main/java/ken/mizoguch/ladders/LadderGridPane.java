@@ -9,8 +9,10 @@ import javafx.beans.value.ObservableValue;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Group;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.Labeled;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.AnchorPane;
 import javafx.scene.layout.Background;
 import javafx.scene.layout.BackgroundFill;
@@ -37,25 +39,34 @@ public class LadderGridPane extends AnchorPane {
 
     private LadderGrid ladderGrid_;
 
-    private static Paint baseBackGroundColor_ = Color.WHITE;
-    private static Paint baseStrokeColor_ = Color.BLUE;
-    private static double baseStrokeWidth_ = 1.618;
-    private static Paint contentsBackGroundColor_ = Color.BLACK;
-    private static Paint contentsFontColor_ = Color.WHITE;
-    private static Paint editBackGroundColor_ = Color.AQUA;
-    private static Paint selectBackGroundColor_ = Color.AQUAMARINE;
-    private static Paint selectStrokeColor_ = Color.LIME;
-    private static double selectStrokeWidth_ = 1.618;
-    private static Paint gridBorderColor_ = Color.GRAY;
-    private static Paint onColor_ = Color.YELLOW;
-    private static Paint differenceChangeBackGroundColor_ = Color.LIGHTYELLOW;
-    private static Paint differenceDeleteBackGroundColor_ = Color.LIGHTBLUE;
-    private static Paint differenceInsertBackGroundColor_ = Color.LIGHTPINK;
+    private static Paint baseBackGroundColor_ = LadderTheme.LIGHT.baseBg();
+    private static Paint baseStrokeColor_ = LadderTheme.LIGHT.stroke();
+    private static double baseStrokeWidth_ = LadderTheme.LIGHT.strokeWidth();
+    private static Paint contentsBackGroundColor_ = LadderTheme.LIGHT.contentsBg();
+    private static Paint contentsFontColor_ = LadderTheme.LIGHT.contentsFg();
+    private static Paint editBackGroundColor_ = LadderTheme.LIGHT.editBg();
+    private static Paint selectBackGroundColor_ = LadderTheme.LIGHT.selectBg();
+    private static Paint selectStrokeColor_ = LadderTheme.LIGHT.selectStroke();
+    private static double selectStrokeWidth_ = LadderTheme.LIGHT.selectStrokeWidth();
+    private static Paint gridBorderColor_ = LadderTheme.LIGHT.gridBorder();
+    private static Paint onColor_ = LadderTheme.LIGHT.onColor();
+    private static Paint errorBackGroundColor_ = LadderTheme.LIGHT.errorBg();
+    private static Paint errorStrokeColor_ = LadderTheme.LIGHT.errorStroke();
+    private static Paint differenceChangeBackGroundColor_ = LadderTheme.LIGHT.diffChange();
+    private static Paint differenceDeleteBackGroundColor_ = LadderTheme.LIGHT.diffDelete();
+    private static Paint differenceInsertBackGroundColor_ = LadderTheme.LIGHT.diffInsert();
+    private static Paint blockTextColor_ = LadderTheme.LIGHT.blockText();
+    private static Paint blockCommentTextColor_ = LadderTheme.LIGHT.blockCommentText();
 
     private final Group grpSelect_, grpLine_, grpBlock_;
     private final Rectangle rectSelect_;
     private final Line lineVertical_, lineVerticalOr_;
     private boolean isEditing_;
+    private boolean isErrorHighlight_;
+    private DifferenceType differenceType_;
+    private int displayRadix_ = LadderNumber.RADIX_DECIMAL;
+    private Tooltip blockTooltip_;
+    private String lastTooltipText_;
 
     /**
      *
@@ -281,6 +292,38 @@ public class LadderGridPane extends AnchorPane {
         differenceInsertBackGroundColor_ = differenceInsertBackGroundColor;
     }
 
+    public static Paint getErrorBackGroundColor() {
+        return errorBackGroundColor_;
+    }
+
+    public static void setErrorBackGroundColor(Paint errorBackGroundColor) {
+        errorBackGroundColor_ = errorBackGroundColor;
+    }
+
+    public static Paint getErrorStrokeColor() {
+        return errorStrokeColor_;
+    }
+
+    public static void setErrorStrokeColor(Paint errorStrokeColor) {
+        errorStrokeColor_ = errorStrokeColor;
+    }
+
+    public static Paint getBlockTextColor() {
+        return blockTextColor_;
+    }
+
+    public static void setBlockTextColor(Paint blockTextColor) {
+        blockTextColor_ = blockTextColor;
+    }
+
+    public static Paint getBlockCommentTextColor() {
+        return blockCommentTextColor_;
+    }
+
+    public static void setBlockCommentTextColor(Paint blockCommentTextColor) {
+        blockCommentTextColor_ = blockCommentTextColor;
+    }
+
     /**
      *
      * @param columnIndex
@@ -369,7 +412,11 @@ public class LadderGridPane extends AnchorPane {
      */
     public void clear() {
         ladderGrid_.clear();
+        isErrorHighlight_ = false;
+        differenceType_ = null;
+        displayRadix_ = LadderNumber.RADIX_DECIMAL;
         changeBlock();
+        updateCellAppearance();
     }
 
     /**
@@ -413,10 +460,162 @@ public class LadderGridPane extends AnchorPane {
      *
      */
     public void changeEditing() {
-        if (isEditing_) {
-            setBackground(new Background(new BackgroundFill(editBackGroundColor_, CornerRadii.EMPTY, Insets.EMPTY)));
+        updateCellAppearance();
+    }
+
+    public boolean isErrorHighlight() {
+        return isErrorHighlight_;
+    }
+
+    public void setErrorHighlight(boolean errorHighlight) {
+        if (isErrorHighlight_ != errorHighlight) {
+            isErrorHighlight_ = errorHighlight;
+            updateCellAppearance();
+        }
+    }
+
+    public void setDisplayRadix(int displayRadix) {
+        if (displayRadix_ != displayRadix) {
+            displayRadix_ = displayRadix;
+        }
+    }
+
+    public void updateCellAppearance() {
+        Paint bg;
+        if (ladderGrid_.getBlock() == LadderBlock.CONTENTS) {
+            bg = contentsBackGroundColor_;
+            setBorder(new Border(
+                    new BorderStroke(gridBorderColor_, BorderStrokeStyle.DOTTED, CornerRadii.EMPTY, BorderWidths.DEFAULT)));
+        } else if (differenceType_ != null) {
+            bg = switch (differenceType_) {
+                case CHANGE -> differenceChangeBackGroundColor_;
+                case DELETE -> differenceDeleteBackGroundColor_;
+                case INSERT -> differenceInsertBackGroundColor_;
+            };
+            setBorder(new Border(
+                    new BorderStroke(gridBorderColor_, BorderStrokeStyle.DOTTED, CornerRadii.EMPTY, BorderWidths.DEFAULT)));
+        } else if (isErrorHighlight_) {
+            bg = errorBackGroundColor_;
+            setBorder(new Border(
+                    new BorderStroke(errorStrokeColor_, BorderStrokeStyle.SOLID, CornerRadii.EMPTY, new BorderWidths(1.8))));
+        } else if (isEditing_) {
+            bg = editBackGroundColor_;
+            setBorder(new Border(
+                    new BorderStroke(gridBorderColor_, BorderStrokeStyle.DOTTED, CornerRadii.EMPTY, BorderWidths.DEFAULT)));
         } else {
-            setBackground(new Background(new BackgroundFill(baseBackGroundColor_, CornerRadii.EMPTY, Insets.EMPTY)));
+            bg = baseBackGroundColor_;
+            setBorder(new Border(
+                    new BorderStroke(gridBorderColor_, BorderStrokeStyle.DOTTED, CornerRadii.EMPTY, BorderWidths.DEFAULT)));
+        }
+        setBackground(new Background(new BackgroundFill(bg, CornerRadii.EMPTY, Insets.EMPTY)));
+    }
+
+    public void refreshTheme() {
+        lineVertical_.setStrokeWidth(baseStrokeWidth_);
+        lineVerticalOr_.setStrokeWidth(baseStrokeWidth_);
+        changeStrokeVertical();
+        changeStrokeVerticalOr();
+
+        rectSelect_.setStrokeWidth(selectStrokeWidth_);
+        changeStrokeSelect();
+        changeBackGroundSelect();
+
+        applyBlockThemeStyling();
+        changeBlockIO();
+        updateCellAppearance();
+    }
+
+    private void applyBlockThemeStyling() {
+        LadderBlock block = ladderGrid_.getBlock();
+        for (int i = 0, size = grpBlock_.getChildren().size(); i < size; i++) {
+            Node child = grpBlock_.getChildren().get(i);
+            if (child instanceof Line line) {
+                line.setStroke(baseStrokeColor_);
+                line.setStrokeWidth(baseStrokeWidth_);
+            } else if (child instanceof Arc arc) {
+                arc.setStroke(baseStrokeColor_);
+                arc.setStrokeWidth(baseStrokeWidth_);
+            } else if (child instanceof Labeled labeled) {
+                if (block == LadderBlock.CONTENTS) {
+                    labeled.setTextFill(contentsFontColor_);
+                } else if (block == LadderBlock.BLOCK_COMMENT) {
+                    labeled.setTextFill(blockCommentTextColor_);
+                } else if (i == 3) {
+                    labeled.setTextFill(blockCommentTextColor_);
+                } else {
+                    labeled.setTextFill(blockTextColor_);
+                }
+            }
+        }
+    }
+
+    private void setOnFill(Shape shape, boolean energized) {
+        shape.setFill(energized ? onColor_ : null);
+        if (!(shape instanceof Arc)) {
+            shape.setStroke(energized ? onColor_ : null);
+        }
+    }
+
+    private String formatDisplayValue() {
+        return LadderNumber.formatDisplay(ladderGrid_.getBlockValue(), displayRadix_);
+    }
+
+    private void updateBlockTooltip() {
+        LadderBlock block = ladderGrid_.getBlock();
+        if ((block == null) || (block == LadderBlock.EMPTY) || (block == LadderBlock.CONNECT_LINE)
+                || (block == LadderBlock.CONTENTS)) {
+            if ((blockTooltip_ != null) && (lastTooltipText_ != null)) {
+                Tooltip.uninstall(this, blockTooltip_);
+                lastTooltipText_ = null;
+            }
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        if (block == LadderBlock.BLOCK_COMMENT) {
+            String comment = ladderGrid_.getComment();
+            if ((comment != null) && !comment.isEmpty()) {
+                sb.append("; ").append(comment);
+            }
+        } else {
+            String cmd = block.toCommand();
+            if ((cmd != null) && !cmd.isEmpty()) {
+                sb.append('[').append(cmd).append("] ");
+            }
+            String addr = ladderGrid_.getAddress();
+            if ((addr != null) && !addr.isEmpty()) {
+                sb.append(addr).append(" = ").append(formatDisplayValue());
+            }
+            String comment = ladderGrid_.getComment();
+            if ((comment != null) && !comment.isEmpty()) {
+                sb.append('\n').append(comment);
+            }
+            if (block == LadderBlock.SCRIPT) {
+                String script = ladderGrid_.getBlockScript();
+                if ((script != null) && !script.isEmpty()) {
+                    String preview = (script.length() > 300) ? (script.substring(0, 300) + "...") : script;
+                    sb.append('\n').append(preview);
+                }
+            }
+        }
+        String text = sb.toString().trim();
+        if (text.isEmpty()) {
+            if ((blockTooltip_ != null) && (lastTooltipText_ != null)) {
+                Tooltip.uninstall(this, blockTooltip_);
+                lastTooltipText_ = null;
+            }
+            return;
+        }
+        if (!text.equals(lastTooltipText_)) {
+            if (blockTooltip_ == null) {
+                blockTooltip_ = new Tooltip();
+                blockTooltip_.setWrapText(true);
+                blockTooltip_.setMaxWidth(420.0);
+            }
+            if (lastTooltipText_ == null) {
+                Tooltip.install(this, blockTooltip_);
+            }
+            blockTooltip_.setText(text);
+            lastTooltipText_ = text;
         }
     }
 
@@ -2532,181 +2731,106 @@ public class LadderGridPane extends AnchorPane {
             default:
                 break;
         }
+        applyBlockThemeStyling();
+        updateCellAppearance();
+        updateBlockTooltip();
     }
 
     /**
      *
      */
     public void changeBlockIO() {
-        switch (ladderGrid_.getBlock()) {
-            case LOAD:
-            case LOAD_RISING:
-            case LOAD_FALLING:
-                if (ladderGrid_.isBlockLd()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case LOAD_NOT:
-            case LOAD_RISING_NOT:
-            case LOAD_FALLING_NOT:
-                if (!ladderGrid_.isBlockLd()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case OUT:
-            case OUT_NOT:
-            case OUT_RISING:
-            case OUT_RISING_NOT:
-            case OUT_FALLING:
-            case OUT_FALLING_NOT:
-                if (ladderGrid_.isBlockLd()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(5)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(6)).setFill(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                    ((Shape) grpBlock_.getChildren().get(5)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(6)).setFill(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_EQUAL:
-                if (ladderGrid_.getBlockValue() == ladderGrid_.getBlockFunctions()[0].getValue()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_NOT_EQUAL:
-                if (ladderGrid_.getBlockValue() != ladderGrid_.getBlockFunctions()[0].getValue()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_LESS:
-                if (ladderGrid_.getBlockValue() < ladderGrid_.getBlockFunctions()[0].getValue()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_LESS_EQUAL:
-                if (ladderGrid_.getBlockValue() <= ladderGrid_.getBlockFunctions()[0].getValue()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_GREATER:
-                if (ladderGrid_.getBlockValue() > ladderGrid_.getBlockFunctions()[0].getValue()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_GREATER_EQUAL:
-                if (ladderGrid_.getBlockValue() >= ladderGrid_.getBlockFunctions()[0].getValue()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_AND_BITS:
-                if ((((long) ladderGrid_.getBlockValue())
-                        & ((long) ladderGrid_.getBlockFunctions()[0].getValue())) != 0) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_OR_BITS:
-                if ((((long) ladderGrid_.getBlockValue())
-                        | ((long) ladderGrid_.getBlockFunctions()[0].getValue())) != 0) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case COMPARISON_XOR_BITS:
-                if ((((long) ladderGrid_.getBlockValue())
-                        ^ ((long) ladderGrid_.getBlockFunctions()[0].getValue())) != 0) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            case SET:
-            case RESET:
-            case AND_BITS:
-            case OR_BITS:
-            case XOR_BITS:
-            case NOT_BITS:
-            case ADDITION:
-            case SUBTRACTION:
-            case MULTIPLICATION:
-            case DIVISION:
-            case AVERAGE:
-            case SHIFT_LEFT_BITS:
-            case SHIFT_RIGHT_BITS:
-            case SIGMOID:
-            case RANDOM:
-            case TIMER:
-            case TIMER_NOT:
-            case COUNTER:
-            case COUNTER_NOT:
-            case MOVE:
-            case SCRIPT:
-                if (ladderGrid_.isBlockLd()) {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(onColor_);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(onColor_);
-                } else {
-                    ((Shape) grpBlock_.getChildren().get(0)).setFill(null);
-                    ((Shape) grpBlock_.getChildren().get(0)).setStroke(null);
-                }
-                ((Labeled) grpBlock_.getChildren().get(2)).setText(Double.toString(ladderGrid_.getBlockValue()));
-                break;
-            default:
-                break;
+        LadderBlock block = ladderGrid_.getBlock();
+        boolean energized;
+        switch (block) {
+            case LOAD, LOAD_RISING, LOAD_FALLING -> {
+                energized = ladderGrid_.isBlockLd();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case LOAD_NOT, LOAD_RISING_NOT, LOAD_FALLING_NOT -> {
+                energized = !ladderGrid_.isBlockLd();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case OUT, OUT_NOT, OUT_RISING, OUT_RISING_NOT, OUT_FALLING, OUT_FALLING_NOT -> {
+                energized = ladderGrid_.isBlockLd();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                setOnFill((Shape) grpBlock_.getChildren().get(5), energized);
+                setOnFill((Shape) grpBlock_.getChildren().get(6), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_EQUAL -> {
+                energized = ladderGrid_.getBlockValue() == ladderGrid_.getBlockFunctions()[0].getValue();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_NOT_EQUAL -> {
+                energized = ladderGrid_.getBlockValue() != ladderGrid_.getBlockFunctions()[0].getValue();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_LESS -> {
+                energized = ladderGrid_.getBlockValue() < ladderGrid_.getBlockFunctions()[0].getValue();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_LESS_EQUAL -> {
+                energized = ladderGrid_.getBlockValue() <= ladderGrid_.getBlockFunctions()[0].getValue();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_GREATER -> {
+                energized = ladderGrid_.getBlockValue() > ladderGrid_.getBlockFunctions()[0].getValue();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_GREATER_EQUAL -> {
+                energized = ladderGrid_.getBlockValue() >= ladderGrid_.getBlockFunctions()[0].getValue();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_AND_BITS -> {
+                energized = (((long) ladderGrid_.getBlockValue())
+                        & ((long) ladderGrid_.getBlockFunctions()[0].getValue())) != 0;
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_OR_BITS -> {
+                energized = (((long) ladderGrid_.getBlockValue())
+                        | ((long) ladderGrid_.getBlockFunctions()[0].getValue())) != 0;
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case COMPARISON_XOR_BITS -> {
+                energized = (((long) ladderGrid_.getBlockValue())
+                        ^ ((long) ladderGrid_.getBlockFunctions()[0].getValue())) != 0;
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            case SET, RESET, AND_BITS, OR_BITS, XOR_BITS, NOT_BITS,
+                    ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, AVERAGE,
+                    SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS, SIGMOID, RANDOM,
+                    TIMER, TIMER_NOT, COUNTER, COUNTER_NOT, MOVE, SCRIPT -> {
+                energized = ladderGrid_.isBlockLd();
+                setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
+                ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
+                updateBlockTooltip();
+            }
+            default -> {
+            }
         }
     }
 
@@ -3622,8 +3746,7 @@ public class LadderGridPane extends AnchorPane {
     public void changeContents() {
         switch (ladderGrid_.getBlock()) {
             case CONTENTS:
-                setBackground(
-                        new Background(new BackgroundFill(contentsBackGroundColor_, CornerRadii.EMPTY, Insets.EMPTY)));
+                updateCellAppearance();
                 if ((ladderGrid_.getColumnIndex() == 0) && (ladderGrid_.getRowIndex() == 0)) {
                     ((Labeled) grpBlock_.getChildren().get(0)).setText("0");
                 } else if (ladderGrid_.getColumnIndex() == 0) {
@@ -3685,6 +3808,7 @@ public class LadderGridPane extends AnchorPane {
             case MOVE:
             case SCRIPT:
                 ((Labeled) grpBlock_.getChildren().get(1)).setText(ladderGrid_.getAddress());
+                updateBlockTooltip();
                 break;
             default:
                 break;
@@ -3698,6 +3822,7 @@ public class LadderGridPane extends AnchorPane {
         switch (ladderGrid_.getBlock()) {
             case BLOCK_COMMENT:
                 ((Labeled) grpBlock_.getChildren().get(0)).setText(ladderGrid_.getComment());
+                updateBlockTooltip();
                 break;
             case LOAD:
             case LOAD_NOT:
@@ -3742,6 +3867,7 @@ public class LadderGridPane extends AnchorPane {
             case MOVE:
             case SCRIPT:
                 ((Labeled) grpBlock_.getChildren().get(3)).setText(ladderGrid_.getComment());
+                updateBlockTooltip();
                 break;
             default:
                 break;
@@ -3841,6 +3967,7 @@ public class LadderGridPane extends AnchorPane {
         switch (ladderGrid_.getBlock()) {
             case SCRIPT:
                 ((Labeled) grpBlock_.getChildren().get(4)).setText(ladderGrid_.getBlockScript());
+                updateBlockTooltip();
                 break;
             default:
                 break;
@@ -3862,13 +3989,7 @@ public class LadderGridPane extends AnchorPane {
      * @param type
      */
     public void changeDifference(DifferenceType type) {
-        switch (type) {
-            case CHANGE -> setBackground(new Background(
-                    new BackgroundFill(differenceChangeBackGroundColor_, CornerRadii.EMPTY, Insets.EMPTY)));
-            case DELETE -> setBackground(new Background(
-                    new BackgroundFill(differenceDeleteBackGroundColor_, CornerRadii.EMPTY, Insets.EMPTY)));
-            case INSERT -> setBackground(new Background(
-                    new BackgroundFill(differenceInsertBackGroundColor_, CornerRadii.EMPTY, Insets.EMPTY)));
-        }
+        differenceType_ = type;
+        updateCellAppearance();
     }
 }

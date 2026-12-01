@@ -62,6 +62,36 @@ class LadderTabs {
         return true;
     }
 
+    boolean duplicateTab(LadderPane sourcePane) {
+        if (sourcePane == null) {
+            return false;
+        }
+        TabPane tabPane = ladders_.getTabLadder();
+        int index = tabPane.getTabs().size() + 1;
+        String newTabName = newName(usedNames(tabPane));
+        LadderPane newPane = ladders_.getLadderCommand().ladderDuplicate(
+                sourcePane,
+                index,
+                newTabName,
+                LadderDefaults.LADDER_DEFAULT_GRID_MIN_SIZE,
+                LadderDefaults.LADDER_DEFAULT_GRID_MAX_SIZE,
+                LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH,
+                LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT);
+        if (newPane == null) {
+            return false;
+        }
+        if (ladders_.getDesignController() != null) {
+            double zoom = ladders_.getDesignController().getZoomLevel();
+            if (Math.abs(zoom - 1.0) > 1e-6) {
+                newPane.applyZoom(zoom, newPane.findOwningScrollPane());
+            }
+        }
+        tabPane.getSelectionModel().select(newPane.getLadder().getIdx() - 1);
+        ladders_.setChanged(true);
+        ladders_.setTitle();
+        return true;
+    }
+
     /**
      *
      * @param index index of the tab given by the selection model of the tab pane

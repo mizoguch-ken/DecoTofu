@@ -14,6 +14,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -23,10 +30,69 @@ import java.util.logging.Logger;
  */
 public class Console {
 
+    /**
+     * Captured console log entry stored in the in-memory ring buffer.
+     */
+    public record LogEntry(long seq, String timestamp, String loggerName, String message, boolean error) {
+
+        public String formatLine() {
+            return error
+                    ? timestamp + " :: " + loggerName + " Error :: " + message
+                    : timestamp + " :: " + loggerName + " :: " + message;
+        }
+    }
+
+    private static final int MAX_BUFFER_ENTRIES = 1000;
     private static final DateTimeFormatter DATE_FORMAT
             = DateTimeFormatter.ofPattern("yyyy'/'MM'/'dd' 'HH':'mm':'ss");
     private static final Object STREAM_LOCK = new Object();
+    private static final AtomicLong SEQ = new AtomicLong();
+    private static final Deque<LogEntry> BUFFER = new ArrayDeque<>(MAX_BUFFER_ENTRIES);
+    private static final CopyOnWriteArrayList<Consumer<LogEntry>> LISTENERS = new CopyOnWriteArrayList<>();
     private static volatile PrintStream printStream_ = null;
+
+    public static List<LogEntry> getRecentEntries() {
+        synchronized (STREAM_LOCK) {
+            return List.copyOf(BUFFER);
+        }
+    }
+
+    public static void clearEntries() {
+        synchronized (STREAM_LOCK) {
+            BUFFER.clear();
+        }
+    }
+
+    public static void addListener(Consumer<LogEntry> listener) {
+        if (listener != null) {
+            LISTENERS.addIfAbsent(listener);
+        }
+    }
+
+    public static void removeListener(Consumer<LogEntry> listener) {
+        if (listener != null) {
+            LISTENERS.remove(listener);
+        }
+    }
+
+    private static LogEntry appendEntryLocked(String timestamp, String loggerName, String message, boolean error) {
+        LogEntry entry = new LogEntry(SEQ.incrementAndGet(), timestamp, loggerName,
+                (message != null) ? message : "", error);
+        BUFFER.addLast(entry);
+        while (BUFFER.size() > MAX_BUFFER_ENTRIES) {
+            BUFFER.removeFirst();
+        }
+        return entry;
+    }
+
+    private static void notifyListeners(LogEntry entry) {
+        for (Consumer<LogEntry> listener : LISTENERS) {
+            try {
+                listener.accept(entry);
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
 
     /**
      *
@@ -77,12 +143,18 @@ public class Console {
             return;
         }
         String loggerName = (name != null) ? name : Console.class.getName();
+        String timestamp = LocalDateTime.now().format(DATE_FORMAT);
+        StringWriter traceBody = new StringWriter();
+        throwable.printStackTrace(new PrintWriter(traceBody, true));
+        String traceText = traceBody.getBuffer().toString().trim();
 
+        LogEntry entry;
+        PrintStream activeStream;
         synchronized (STREAM_LOCK) {
-            PrintStream printStream = printStream_;
-            if (printStream != null) {
-                StringWriter stringWriter = new StringWriter();
-                PrintWriter printWriter = new PrintWriter(stringWriter, true);
+            entry = appendEntryLocked(timestamp, loggerName, traceText, true);
+            activeStream = printStream_;
+            if (activeStream != null) {
+                StringBuilder header = new StringBuilder();
                 String methodName = null;
                 for (StackTraceElement ste : throwable.getStackTrace()) {
                     if (ste.getClassName().equals(loggerName)) {
@@ -90,18 +162,17 @@ public class Console {
                         break;
                     }
                 }
-                stringWriter.append(LocalDateTime.now().format(DATE_FORMAT)).append(' ').append(loggerName);
+                header.append(timestamp).append(' ').append(loggerName);
                 if (methodName != null) {
-                    stringWriter.append(' ').append(methodName);
+                    header.append(' ').append(methodName);
                 }
-                stringWriter.append(System.lineSeparator());
-                throwable.printStackTrace(printWriter);
-
-                printStream.println(stringWriter.getBuffer().toString());
-                return;
+                activeStream.println(header + System.lineSeparator() + traceBody.getBuffer());
             }
         }
-        Logger.getLogger(loggerName).log(Level.SEVERE, null, throwable);
+        if (activeStream == null) {
+            Logger.getLogger(loggerName).log(Level.SEVERE, null, throwable);
+        }
+        notifyListeners(entry);
     }
 
     /**
@@ -112,20 +183,25 @@ public class Console {
      */
     public static void write(final String name, String msg, final boolean err) {
         String loggerName = (name != null) ? name : Console.class.getName();
+        String timestamp = LocalDateTime.now().format(DATE_FORMAT);
 
+        LogEntry entry;
+        PrintStream activeStream;
         synchronized (STREAM_LOCK) {
-            PrintStream printStream = printStream_;
-            if (printStream != null) {
-                String timestamp = LocalDateTime.now().format(DATE_FORMAT);
-                printStream.println(err ? timestamp + " :: " + loggerName + " Error :: " + msg
+            entry = appendEntryLocked(timestamp, loggerName, msg, err);
+            activeStream = printStream_;
+            if (activeStream != null) {
+                activeStream.println(err ? timestamp + " :: " + loggerName + " Error :: " + msg
                         : timestamp + " :: " + loggerName + " :: " + msg);
-                return;
             }
         }
-        if (err) {
-            Logger.getLogger(loggerName).log(Level.WARNING, msg);
-        } else {
-            Logger.getLogger(loggerName).log(Level.INFO, msg);
+        if (activeStream == null) {
+            if (err) {
+                Logger.getLogger(loggerName).log(Level.WARNING, msg);
+            } else {
+                Logger.getLogger(loggerName).log(Level.INFO, msg);
+            }
         }
+        notifyListeners(entry);
     }
 }

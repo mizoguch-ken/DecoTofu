@@ -140,4 +140,32 @@ class LadderPdfExporterTest {
             }
         }
     }
+
+    @Test
+    void pdfOptionsSupportA3LandscapeGridLinesAndIoAppendix(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("a3-landscape-appendix.pdf");
+        LadderJson json = ladderJson("main");
+        json.getLadders().get(0).addBlock(new LadderJsonBlock(1, 1, LadderBlock.LOAD.toString(),
+                false, false, "X0", null, null, null));
+        json.getLadders().get(0).addBlock(new LadderJsonBlock(9, 1, LadderBlock.TIMER_NOT.toString(),
+                false, false, "T0", null, null, null));
+        json.addComment(new LadderJsonComment(0, "X0", "Start Input", 1.0));
+        json.addComment(new LadderJsonComment(0, "T0", "Off Delay Timer", 500.0));
+
+        LadderPdfOptions opts = new LadderPdfOptions(
+                LadderPdfOptions.PaperSize.A3,
+                LadderPdfOptions.Orientation.LANDSCAPE,
+                true,
+                true);
+        LadderPdfExporter exporter = new LadderPdfExporter(json, "opts.json", new CopyOnWriteArrayList<>(), opts);
+        assertSame(file, exporter.export(file));
+        assertTrue(Files.exists(file));
+
+        try (PDDocument doc = Loader.loadPDF(file.toFile())) {
+            assertEquals(2, doc.getNumberOfPages(), "Expected 1 ladder page + 1 I/O appendix page");
+            var mediaBox = doc.getPage(0).getMediaBox();
+            assertTrue(mediaBox.getWidth() > mediaBox.getHeight(), "Expected landscape orientation");
+            assertTrue(mediaBox.getWidth() > 1100f, "Expected A3 landscape width > 1100pt");
+        }
+    }
 }

@@ -89,124 +89,145 @@ class LadderCycleTask extends Task<Void> {
             LongSupplier idealCycleTimeSupplier = ladders_::getIdealCycleTime;
             BooleanSupplier keepWaiting = () -> ladders_.isCycling() && !isCancelled();
 
-            while (ladders_.isCycling() && !isCancelled()) {
-                boolean refreshView = false;
-                String traceEvent = null;
-                try {
-                    synchronized (lock) {
-                        // soem
-                        soem = ladders_.getSoem();
-                        if (soem != null) {
-                            for (LadderRegisterSoemIo registerIo : registerSoemOut) {
-                                cycleIo = ioStore.globalIo(registerIo.address());
-                                if (cycleIo != null) {
-                                    double rawOut = cycleIo.getValue();
-                                    long outBits = Double.isFinite(rawOut) ? (long) rawOut : 0L;
-                                    soem.out(registerIo.slave(), registerIo.bitsOffset(),
-                                            registerIo.bitsMask(), outBits);
-                                }
-                            }
-                            for (LadderRegisterSoemIo registerIo : registerSoemIn) {
-                                registerSoemValue = soem.in(registerIo.slave(),
-                                        registerIo.bitsOffset(), registerIo.bitsMask());
-                                cycleIo = ioStore.globalIo(registerIo.address());
-                                if ((registerSoemValue != null) && (cycleIo != null)) {
-                                    cycleIo.setValue(registerSoemValue);
-                                }
-                            }
-                        }
-                        // script io
-                        ioStore.applyScriptIo();
-
-                        // ladder
-                        Ladder[] laddersLocal = ladders_.getLadders();
-                        if (laddersLocal != null) {
-                            boolean scriptEnable = ladders_.isScriptEnable();
-                            for (index = 0; index < laddersLocal.length; index++) {
-                                laddersLocal[index].run(ioMap, Math.max(0L, statistics.cycleTime()), scriptEnable);
-                            }
-                        }
-
-                        // refresh view
-                        refreshView = statistics.isViewRefreshDue(LadderDefaults.LADDER_VIEW_REFRESH_CYCLE_TIME);
-                        if (telemetry != null) {
-                            traceEvent = telemetry.onCycleComplete(ioStore, statistics.cycleTime());
-                        }
-                    }
-                    errors.clear();
-                    if ((telemetry != null) && (traceEvent != null)) {
-                        telemetry.notifyListener(traceEvent);
-                    }
-                } catch (Exception ex) {
-                    // the error of a cycle does not stop the cycle thread : an
-                    // error which is repeated stops the cycle, because the ladder
-                    // would be run in an unknown state
-                    if (errors.isFirst()) {
-                        Console.writeStackTrace(Ladders.class.getName(), ex);
-                    } else {
-                        Console.write(Ladders.class.getName(), I18n.get("log.ladder.cycleError", ex), true);
-                    }
-                    errors.increase();
-                    if (telemetry != null) {
-                        String errEvent = telemetry.onCycleError(ex.toString(), statistics.cycleTime());
-                        if (errEvent != null) {
-                            telemetry.notifyListener(errEvent);
-                        }
-                    }
-                    if (errors.isOverLimit()) {
-                        Console.write(Ladders.class.getName(),
-                                I18n.get("log.ladder.cycleStoppedAfterErrors", errors.count()), true);
-                        ladders_.setCycling(false);
-                    }
-                }
-                // refreshLadder only queues an asynchronous update : keep the lock for io and ladder state
-                if (refreshView) {
-                    controller.refreshLadder(statistics.cumulativeCycleTime(), statistics.cumulativeCycleTimeCount());
-                    statistics.takeCumulative();
-                }
-
-                // ideal cycletime
-                if (ladders_.getIdealCycleTime() > 0) {
-                    if (!pacer.waitUntil(cycleStartTime, idealCycleTimeSupplier, keepWaiting)) {
-                        ladders_.setCycling(false);
-                    }
-                }
-                if (!ladders_.isCycling() || isCancelled()) {
-                    break;
-                }
-
-                // cycletime
-                long cycleEndTime = System.nanoTime();
-                long cycleTime = statistics.add(cycleEndTime);
-                updateCycleMetrics(cycleTime, statistics);
-                cycleStartTime = cycleEndTime;
-                if (statistics.isMinCycleTimeChanged()) {
-                    controller.setMinCycleTime(statistics.minCycleTime());
-                }
-                if (statistics.isMaxCycleTimeChanged()) {
-                    controller.setMaxCycleTime(statistics.maxCycleTime());
-                }
-            }
-        } catch (Exception ex) {
-            switch (ex) {
-                case InterruptedException interrupted -> Thread.currentThread().interrupt();
-                default -> {
-                }
-            }
-            // an unexpected error of the cycle stops the cycle : the ladder is
-            // started again by the user with a new task
-            Console.writeStackTrace(Ladders.class.getName(), ex);
-        } catch (Error err) {
-            Console.writeStackTrace(Ladders.class.getName(), err);
-            throw err;
-        } finally {
+            boolean stoppedByError = false;
             try {
-                // the cycling flag is cleared before the finish flag, so awaitCycleStop()
-                // never answers a cycle which is still running as finished
-                ladders_.onCycleTaskFinished(this);
+                while (ladders_.isCycling() && !isCancelled()) {
+                    boolean refreshView = false;
+                    String traceEvent = null;
+                    try {
+                        synchronized (lock) {
+                            // soem
+                            soem = ladders_.getSoem();
+                            if (soem != null) {
+                                for (LadderRegisterSoemIo registerIo : registerSoemOut) {
+                                    cycleIo = ioStore.globalIo(registerIo.address());
+                                    if (cycleIo != null) {
+                                        double rawOut = cycleIo.getValue();
+                                        long outBits = Double.isFinite(rawOut) ? (long) rawOut : 0L;
+                                        soem.out(registerIo.slave(), registerIo.bitsOffset(),
+                                                registerIo.bitsMask(), outBits);
+                                    }
+                                }
+                                for (LadderRegisterSoemIo registerIo : registerSoemIn) {
+                                    registerSoemValue = soem.in(registerIo.slave(),
+                                            registerIo.bitsOffset(), registerIo.bitsMask());
+                                    cycleIo = ioStore.globalIo(registerIo.address());
+                                    if ((registerSoemValue != null) && (cycleIo != null)) {
+                                        cycleIo.setValue(registerSoemValue);
+                                    }
+                                }
+                            }
+                            // script io
+                            ioStore.applyScriptIo();
+
+                            // ladder
+                            Ladder[] laddersLocal = ladders_.getLadders();
+                            if (laddersLocal != null) {
+                                boolean scriptEnable = ladders_.isScriptEnable();
+                                for (index = 0; index < laddersLocal.length; index++) {
+                                    laddersLocal[index].run(ioMap, Math.max(0L, statistics.cycleTime()), scriptEnable);
+                                }
+                            }
+
+                            // refresh view
+                            refreshView = statistics.isViewRefreshDue(LadderDefaults.LADDER_VIEW_REFRESH_CYCLE_TIME);
+                            if (telemetry != null) {
+                                traceEvent = telemetry.onCycleComplete(ioStore, statistics.cycleTime());
+                            }
+                        }
+                        errors.clear();
+                        if ((telemetry != null) && (traceEvent != null)) {
+                            telemetry.notifyListener(traceEvent);
+                        }
+                    } catch (Exception ex) {
+                        // the error of a cycle does not stop the cycle thread : an
+                        // error which is repeated stops the cycle, because the ladder
+                        // would be run in an unknown state
+                        String cycleErr = I18n.get("log.ladder.cycleError", LadderStatusTracker.formatThrowable(ex));
+                        if (errors.isFirst()) {
+                            Console.writeStackTrace(Ladders.class.getName(), ex);
+                        } else {
+                            Console.write(Ladders.class.getName(), cycleErr, true);
+                        }
+                        ladders_.reportError(cycleErr);
+                        errors.increase();
+                        if (telemetry != null) {
+                            String errEvent = telemetry.onCycleError(ex.toString(), statistics.cycleTime());
+                            if (errEvent != null) {
+                                telemetry.notifyListener(errEvent);
+                            }
+                        }
+                        if (errors.isOverLimit()) {
+                            String stopMsg = I18n.get("log.ladder.cycleStoppedAfterErrors", errors.count());
+                            Console.write(Ladders.class.getName(), stopMsg, true);
+                            ladders_.reportError(stopMsg);
+                            stoppedByError = true;
+                            ladders_.setCycling(false);
+                        }
+                    }
+                    // refreshLadder only queues an asynchronous update : keep the lock for io and ladder state
+                    if (refreshView) {
+                        controller.refreshLadder(statistics.cumulativeCycleTime(), statistics.cumulativeCycleTimeCount());
+                        statistics.takeCumulative();
+                    }
+
+                    // ideal cycletime
+                    if (ladders_.getIdealCycleTime() > 0) {
+                        if (!pacer.waitUntil(cycleStartTime, idealCycleTimeSupplier, keepWaiting)) {
+                            ladders_.setCycling(false);
+                        }
+                    }
+                    if (!ladders_.isCycling() || isCancelled()) {
+                        break;
+                    }
+
+                    // cycletime
+                    if (ladders_.consumeCycleStatsResetRequested()) {
+                        statistics.resetMinMax();
+                        ladders_.updateCycleTimes(0L, 0L, 0L);
+                        controller.resetCycleTimeDisplay();
+                    }
+                    long cycleEndTime = System.nanoTime();
+                    long cycleTime = statistics.add(cycleEndTime);
+                    updateCycleMetrics(cycleTime, statistics);
+                    cycleStartTime = cycleEndTime;
+                    if (statistics.isMinCycleTimeChanged()) {
+                        controller.setMinCycleTime(statistics.minCycleTime());
+                    }
+                    if (statistics.isMaxCycleTimeChanged()) {
+                        controller.setMaxCycleTime(statistics.maxCycleTime());
+                    }
+                }
+            } catch (Exception ex) {
+                switch (ex) {
+                    case InterruptedException interrupted -> Thread.currentThread().interrupt();
+                    default -> {
+                    }
+                }
+                // an unexpected error of the cycle stops the cycle : the ladder is
+                // started again by the user with a new task
+                stoppedByError = true;
+                Console.writeStackTrace(Ladders.class.getName(), ex);
+                ladders_.reportError(I18n.get("log.ladder.cycleError", LadderStatusTracker.formatThrowable(ex)));
+            } catch (Error err) {
+                stoppedByError = true;
+                Console.writeStackTrace(Ladders.class.getName(), err);
+                ladders_.reportError(I18n.get("log.ladder.cycleError", LadderStatusTracker.formatThrowable(err)));
+                throw err;
             } finally {
-                finished_.set(true);
+                try {
+                    // the cycling flag is cleared before the finish flag, so awaitCycleStop()
+                    // never answers a cycle which is still running as finished
+                    ladders_.onCycleTaskFinished(this, stoppedByError);
+                } finally {
+                    finished_.set(true);
+                }
             }
+        } catch (Throwable t) {
+            if (t instanceof Error err) {
+                throw err;
+            }
+            Console.writeStackTrace(Ladders.class.getName(), t);
         }
         return null;
     }

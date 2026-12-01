@@ -165,4 +165,23 @@ public class LadderNumber {
                 return Double.toString(value);
         }
     }
+
+    /**
+     * Format a value for clean UI display: omits redundant {@code .0} on finite integral decimals
+     * while preserving prefixed hexadecimal/binary notation.
+     *
+     * @param value numeric value
+     * @param radix display radix
+     * @return formatted display string
+     */
+    public static String formatDisplay(double value, int radix) {
+        if ((radix == RADIX_HEXADECIMAL) || (radix == RADIX_BINARY)) {
+            return format(value, radix);
+        }
+        if (Double.isFinite(value) && (value == Math.rint(value)) && (Math.abs(value) < 1e15)) {
+            long integer = (long) value;
+            return (integer == 0L) ? "0" : Long.toString(integer);
+        }
+        return Double.toString(value);
+    }
 }

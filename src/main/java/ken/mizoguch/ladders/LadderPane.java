@@ -14,10 +14,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 import javafx.application.Platform;
+import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.image.Image;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseDragEvent;
@@ -41,6 +44,8 @@ public class LadderPane extends GridPane {
 
     private final List<LadderGrid> previousGrids_;
     private final double gridMinSize_, gridMaxSize_, gridContentsWidth_, gridContentsHight_;
+    private double zoomLevel_ = 1.0;
+    private double zoomBaseCellSize_ = -1.0;
     private boolean isChanged_;
     private boolean suppressNextSlashTyped_;
 
@@ -70,6 +75,10 @@ public class LadderPane extends GridPane {
             ladderCommand_ = ladders_.getLadderCommand();
         }
         ladder_ = new Ladder(idx, name, gridColumn, gridRow);
+        if (ladders_ != null) {
+            ladder_.setErrorListener(ladders_::reportError);
+            ladder_.setStructuredErrorListener(ladders_::reportError);
+        }
 
         previousGrids_ = new ArrayList<>();
         gridMinSize_ = gridMinSize;
@@ -259,6 +268,119 @@ public class LadderPane extends GridPane {
         }
     }
 
+    public void clearErrorHighlights() {
+        for (Node child : getChildren()) {
+            if (child instanceof LadderGridPane gridPane) {
+                gridPane.setErrorHighlight(false);
+            }
+        }
+    }
+
+    public void highlightErrorCell(int column, int row) {
+        if ((column > 0) && (row > 0)) {
+            LadderGridPane gridPane = findGridPane(column, row);
+            if (gridPane != null) {
+                gridPane.setErrorHighlight(true);
+            }
+        }
+    }
+
+    public void refreshTheme() {
+        for (Node child : getChildren()) {
+            if (child instanceof LadderGridPane gridPane) {
+                gridPane.refreshTheme();
+            }
+        }
+    }
+
+    public double getZoomLevel() {
+        return zoomLevel_;
+    }
+
+    public void applyZoom(double zoom, ScrollPane scrollPane) {
+        double clamped = Math.max(0.5, Math.min(2.0, zoom));
+        if (Math.abs(clamped - 1.0) < 0.01) {
+            zoomLevel_ = 1.0;
+            zoomBaseCellSize_ = -1.0;
+            if (scrollPane != null) {
+                scrollPane.setFitToWidth(true);
+                scrollPane.setFitToHeight(true);
+            }
+        } else {
+            if (zoomBaseCellSize_ <= 0.0) {
+                LadderGridPane sample = findGridPane(1, 1);
+                double w = (sample != null) ? sample.getWidth() : 0.0;
+                zoomBaseCellSize_ = (w >= gridMinSize_) ? w : Math.max(gridMinSize_, 86.0);
+            }
+            zoomLevel_ = clamped;
+            if (scrollPane != null) {
+                scrollPane.setFitToWidth(false);
+                scrollPane.setFitToHeight(false);
+            }
+        }
+        for (Node child : getChildren()) {
+            if (child instanceof LadderGridPane gp) {
+                LadderGrid g = gp.getLadderGrid();
+                applyGridPaneSize(gp, g.getColumnIndex(), g.getRowIndex());
+            }
+        }
+        requestLayout();
+    }
+
+    private void applyGridPaneSize(LadderGridPane gridPane, int columnIndex, int rowIndex) {
+        if (Math.abs(zoomLevel_ - 1.0) < 0.01) {
+            if ((columnIndex == 0) && (rowIndex == 0)) {
+                gridPane.setMinSize(gridContentsWidth_, gridContentsHight_);
+                gridPane.setPrefSize(gridContentsWidth_, gridContentsHight_);
+                gridPane.setMaxSize(gridContentsWidth_, gridContentsHight_);
+            } else if (columnIndex == 0) {
+                gridPane.setMinSize(gridContentsWidth_, gridMinSize_);
+                gridPane.setPrefSize(gridContentsWidth_, gridMaxSize_);
+                gridPane.setMaxSize(gridContentsWidth_, gridMaxSize_);
+            } else if (rowIndex == 0) {
+                gridPane.setMinSize(gridMinSize_, gridContentsHight_);
+                gridPane.setPrefSize(gridMaxSize_, gridContentsHight_);
+                gridPane.setMaxSize(gridMaxSize_, gridContentsHight_);
+            } else {
+                gridPane.setMinSize(gridMinSize_, gridMinSize_);
+                gridPane.setPrefSize(gridMaxSize_, gridMaxSize_);
+                gridPane.setMaxSize(gridMaxSize_, gridMaxSize_);
+            }
+        } else {
+            double cw = gridContentsWidth_ * zoomLevel_;
+            double ch = gridContentsHight_ * zoomLevel_;
+            double cell = Math.max(gridMinSize_ * 0.5, zoomBaseCellSize_ * zoomLevel_);
+            if ((columnIndex == 0) && (rowIndex == 0)) {
+                gridPane.setMinSize(cw, ch);
+                gridPane.setPrefSize(cw, ch);
+                gridPane.setMaxSize(cw, ch);
+            } else if (columnIndex == 0) {
+                gridPane.setMinSize(cw, cell);
+                gridPane.setPrefSize(cw, cell);
+                gridPane.setMaxSize(cw, cell);
+            } else if (rowIndex == 0) {
+                gridPane.setMinSize(cell, ch);
+                gridPane.setPrefSize(cell, ch);
+                gridPane.setMaxSize(cell, ch);
+            } else {
+                gridPane.setMinSize(cell, cell);
+                gridPane.setPrefSize(cell, cell);
+                gridPane.setMaxSize(cell, cell);
+            }
+        }
+    }
+
+    ScrollPane findOwningScrollPane() {
+        Parent p = getParent();
+        while (p != null) {
+            if (p instanceof ScrollPane sp) {
+                return sp;
+            }
+            p = p.getParent();
+        }
+        return null;
+    }
+
     /**
      *
      * @param address
@@ -323,6 +445,7 @@ public class LadderPane extends GridPane {
                             case LOAD_FALLING_NOT:
                                 grid.setBlockValue(io.getValue());
                                 grid.setBlockLd(io.isLd());
+                                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
                                 gridPane.changeBlockIO();
                                 break;
                             case COMPARISON_EQUAL:
@@ -334,6 +457,7 @@ public class LadderPane extends GridPane {
                             case COMPARISON_AND_BITS:
                             case COMPARISON_OR_BITS:
                             case COMPARISON_XOR_BITS:
+                                String compAddress = address;
                                 grid.setBlockValue(io.getValue());
                                 if (!grid.getBlockFunctions()[0].isNumber()) {
                                     address = grid.getBlockFunctions()[0].getAddress();
@@ -347,6 +471,7 @@ public class LadderPane extends GridPane {
                                         grid.getBlockFunctions()[0].setValue(ioMap.get(idx).get(address).getValue());
                                     }
                                 }
+                                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), compAddress));
                                 gridPane.changeBlockIO();
                                 gridPane.changeBlockFunction();
                                 break;
@@ -403,6 +528,7 @@ public class LadderPane extends GridPane {
                             case SCRIPT:
                                 grid.setBlockValue(io.getValue());
                                 grid.setBlockLd(io.isLd());
+                                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
                                 gridPane.changeBlockIO();
                                 break;
                             case TIMER:
@@ -414,6 +540,7 @@ public class LadderPane extends GridPane {
                                 if (grid.getBlockFunctions()[0].isNumber()) {
                                     grid.setCumulativeValue(io.getCumulativeValue());
                                 }
+                                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
                                 gridPane.changeBlockIO();
                                 gridPane.changeBlockFunction();
                                 break;
@@ -1573,6 +1700,7 @@ public class LadderPane extends GridPane {
         boolean commentChanged = (pendingComment != null)
                 && ladders_.changeComment(pendingCommentIdx, grid.getAddress(), pendingComment);
         if (blockChanged || commentChanged) {
+            gridPane.setErrorHighlight(false);
             if (nextSelectGrid != null) {
                 ladderCommand_.blockChangeSelect(scrollPane, this, nextSelectGrid, false);
             }
@@ -1580,6 +1708,65 @@ public class LadderPane extends GridPane {
             return InputResult.APPLIED;
         }
         return InputResult.NO_CHANGE;
+    }
+
+    boolean applyScriptBlock(LadderGrid targetGrid, ScrollPane scrollPane, String address,
+            String script, String comment) {
+        if ((ladders_ == null) || (ladderCommand_ == null) || (targetGrid == null)
+                || (address == null) || address.isBlank() || LadderNumber.isNumber(address)
+                || (script == null) || script.isBlank()) {
+            return false;
+        }
+        String trimmedAddr = address.trim();
+        if (!ladder_.checkGridOut(targetGrid)) {
+            return false;
+        }
+        int idx = trimmedAddr.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
+                ? ladder_.getIdx()
+                : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+
+        ladderCommand_.blockChangeStart();
+        LadderGrid grid = targetGrid;
+        LadderGridPane gridPane = findGridPane(grid);
+        for (int c = targetGrid.getColumnIndex(); c < (ladder_.getColumn() - 1); c++) {
+            if (grid.getBlock() != LadderBlock.CONNECT_LINE) {
+                ladderCommand_.blockChangeOriginal(ladder_, grid);
+                ladderCommand_.blockClear(ladder_, grid, gridPane);
+                ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, LadderBlock.CONNECT_LINE);
+                ladderCommand_.blockChangeRevised(ladder_, grid);
+            }
+            grid = grid.getRightLadderGrid();
+            gridPane = findGridPane(grid);
+        }
+
+        ladderCommand_.blockChangeOriginal(ladder_, grid);
+        if (grid.getBlock() != LadderBlock.SCRIPT) {
+            ladderCommand_.blockClear(ladder_, grid, gridPane);
+            ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, LadderBlock.SCRIPT);
+        }
+        ladderCommand_.blockChangeAddress(ladder_, grid, gridPane, trimmedAddr);
+        String resolvedComment = (comment != null)
+                ? comment
+                : (ladders_.isComment(idx, trimmedAddr)
+                        ? ladders_.getComment(idx, trimmedAddr)
+                        : LadderGrid.LADDER_GRID_INITIAL_COMMENT);
+        ladderCommand_.blockChangeComment(ladder_, grid, gridPane, resolvedComment);
+        grid.getBlockFunctions()[0].clear();
+        grid.getBlockFunctions()[1].clear();
+        ladderCommand_.blockChangeScript(ladder_, grid, gridPane, script);
+        ladderCommand_.blockChangeRevised(ladder_, grid);
+
+        boolean blockChanged = ladderCommand_.blockChangeEnd(ladder_.getColumn(), ladder_.getRow());
+        boolean commentChanged = (comment != null) && ladders_.changeComment(idx, trimmedAddr, comment);
+        if (blockChanged || commentChanged) {
+            if (gridPane != null) {
+                gridPane.setErrorHighlight(false);
+            }
+            ladderCommand_.blockChangeSelect(scrollPane, this, grid, false);
+            isChanged_ = true;
+            return true;
+        }
+        return false;
     }
 
     private void createGrids() {
@@ -1630,29 +1817,11 @@ public class LadderPane extends GridPane {
         LadderGrid grid = gridPane.getLadderGrid();
 
         gridPane.setCache(true);
-        if ((columnIndex == 0) && (rowIndex == 0)) {
-            gridPane.setMinSize(gridContentsWidth_, gridContentsHight_);
-            gridPane.setPrefSize(gridContentsWidth_, gridContentsHight_);
-            gridPane.setMaxSize(gridContentsWidth_, gridContentsHight_);
+        if ((columnIndex == 0) || (rowIndex == 0)) {
             grid.setBlock(LadderBlock.CONTENTS);
             gridPane.changeBlock();
-        } else if (columnIndex == 0) {
-            gridPane.setMinSize(gridContentsWidth_, gridMinSize_);
-            gridPane.setPrefSize(gridContentsWidth_, gridMaxSize_);
-            gridPane.setMaxSize(gridContentsWidth_, gridMaxSize_);
-            grid.setBlock(LadderBlock.CONTENTS);
-            gridPane.changeBlock();
-        } else if (rowIndex == 0) {
-            gridPane.setMinSize(gridMinSize_, gridContentsHight_);
-            gridPane.setPrefSize(gridMaxSize_, gridContentsHight_);
-            gridPane.setMaxSize(gridMaxSize_, gridContentsHight_);
-            grid.setBlock(LadderBlock.CONTENTS);
-            gridPane.changeBlock();
-        } else {
-            gridPane.setMinSize(gridMinSize_, gridMinSize_);
-            gridPane.setPrefSize(gridMaxSize_, gridMaxSize_);
-            gridPane.setMaxSize(gridMaxSize_, gridMaxSize_);
         }
+        applyGridPaneSize(gridPane, columnIndex, rowIndex);
 
         if (ladders_ != null) {
             gridPane.setOnMouseClicked((MouseEvent event) -> {
@@ -1672,26 +1841,42 @@ public class LadderPane extends GridPane {
                             }
                             break;
                         case 2:
-                            if (!LadderNumber.isNumber(grid.getAddress())) {
-                                int idx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-                                String gridAddress = grid.getAddress();
+                            if ((grid.getColumnIndex() > 0) && (grid.getRowIndex() > 0)) {
+                                if (event.isShortcutDown() || ladders_.isCycling()) {
+                                    if (!LadderNumber.isNumber(grid.getAddress())) {
+                                        int idx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+                                        String gridAddress = grid.getAddress();
 
-                                if (gridAddress.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                    idx = ladder_.getIdx();
-                                }
-
-                                Double gridValue = ladders_.getValue(idx, gridAddress);
-                                if (gridValue != null) {
-                                    if (gridValue == 0) {
-                                        ladders_.setValue(idx, gridAddress, 1.0);
+                                        if ((gridAddress != null) && !gridAddress.isEmpty()) {
+                                            if (gridAddress.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
+                                                idx = ladder_.getIdx();
+                                            }
+                                            Double gridValue = ladders_.getValue(idx, gridAddress);
+                                            if (gridValue != null) {
+                                                ladders_.setValue(idx, gridAddress, (gridValue == 0.0) ? 1.0 : 0.0);
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    ScrollPane sp = findOwningScrollPane();
+                                    ladderCommand_.blockChangeSelect(sp, this, grid, false);
+                                    if (grid.getBlock() == LadderBlock.SCRIPT) {
+                                        ladders_.openScriptEditor(this, sp, grid);
                                     } else {
-                                        ladders_.setValue(idx, gridAddress, 0.0);
+                                        ladders_.openCommandInput(this, sp, formatGridCommand(grid), true, null);
                                     }
                                 }
                             }
                             break;
                     }
                 }
+            });
+            gridPane.setOnContextMenuRequested((ContextMenuEvent event) -> {
+                if (!previousGrids_.contains(grid)) {
+                    ladderCommand_.blockChangeSelect(findOwningScrollPane(), this, grid, false);
+                }
+                ladders_.showGridContextMenu(this, gridPane, findOwningScrollPane(), event);
+                event.consume();
             });
             gridPane.setOnDragDetected((MouseEvent event) -> {
                 event.consume();

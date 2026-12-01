@@ -34,6 +34,9 @@ import ken.mizoguch.decotofu.I18n;
  */
 public class LadderCommand {
 
+    static final int MIN_GRID_COLUMNS = 4;
+    static final int MAX_GRID_COLUMNS = 32;
+
     private final Stage stage_;
     private final List<Image> icons_;
     private final Ladders ladders_;
@@ -220,6 +223,35 @@ public class LadderCommand {
                             }
                         }
                         break;
+                    case LADDER_REMOVE_COLUMN:
+                        ladders_.getTabLadder().getSelectionModel().select(history_.getOriginal().getIdx() - 1);
+                        scrollPane = (ScrollPane) ladders_.getTabLadder().getTabs()
+                                .get(history_.getOriginal().getIdx() - 1).getContent();
+                        pane = (LadderPane) scrollPane.getContent();
+                        columnIndex = history_.getOriginal().getColumnIndex();
+                        rowIndex = history_.getOriginal().getRowIndex();
+                        if (insertColumn(pane, columnIndex, false)) {
+                            restoreBlocks(history_.getOriginal(), history_.getRevised(), pane, true, true);
+                            grid = pane.getLadder().findGrid(columnIndex, rowIndex);
+                            blockChangeSelect(scrollPane, pane, grid, false);
+                        }
+                        break;
+                    case LADDER_INSERT_COLUMN:
+                        ladders_.getTabLadder().getSelectionModel().select(history_.getRevised().getIdx() - 1);
+                        scrollPane = (ScrollPane) ladders_.getTabLadder().getTabs()
+                                .get(history_.getRevised().getIdx() - 1).getContent();
+                        pane = (LadderPane) scrollPane.getContent();
+                        columnIndex = history_.getRevised().getColumnIndex();
+                        rowIndex = history_.getRevised().getRowIndex();
+                        grid = pane.getLadder().findGrid(columnIndex, rowIndex);
+                        if (ladderRemoveColumn(pane, grid)) {
+                            LadderGrid nextGrid = pane.getLadder().findGrid(columnIndex, rowIndex);
+                            if (nextGrid == null) {
+                                nextGrid = pane.getLadder().findGrid(Math.max(1, columnIndex - 1), rowIndex);
+                            }
+                            blockChangeSelect(scrollPane, pane, nextGrid, false);
+                        }
+                        break;
                     case LADDER_MOVE_LEFT:
                         ladders_.getTabLadder().getSelectionModel().select(history_.getRevised().getIdx() - 1);
                         ladderMoveRight(((LadderPane) ((ScrollPane) ladders_.getTabLadder().getTabs()
@@ -294,13 +326,17 @@ public class LadderCommand {
                                 history_.getRevised().getComment());
                         break;
                     case LADDER_CREATE:
-                        restoreBlocks(history_.getRevised(),
-                                ladderCreate(history_.getRevised().getIdx(), history_.getRevised().getName(),
-                                        history_.getRevised().getColumn(), history_.getRevised().getRow(),
-                                        LadderDefaults.LADDER_DEFAULT_GRID_MIN_SIZE, LadderDefaults.LADDER_DEFAULT_GRID_MAX_SIZE,
-                                        LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH,
-                                        LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT),
-                                true);
+                        pane = ladderCreate(history_.getRevised().getIdx(), history_.getRevised().getName(),
+                                history_.getRevised().getColumn(), history_.getRevised().getRow(),
+                                LadderDefaults.LADDER_DEFAULT_GRID_MIN_SIZE, LadderDefaults.LADDER_DEFAULT_GRID_MAX_SIZE,
+                                LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH,
+                                LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT);
+                        restoreBlocks(history_.getRevised(), pane, true);
+                        if (history_.getComments() != null) {
+                            for (Map.Entry<String, String> entry : history_.getComments().entrySet()) {
+                                changeComment(history_.getRevised().getIdx(), entry.getKey(), entry.getValue());
+                            }
+                        }
                         ladders_.getTabLadder().getSelectionModel().select(history_.getRevised().getIdx() - 1);
                         break;
                     case LADDER_REMOVE:
@@ -341,6 +377,34 @@ public class LadderCommand {
                             } else {
                                 blockChangeSelect(scrollPane, pane, null, false);
                             }
+                        }
+                        break;
+                    case LADDER_REMOVE_COLUMN:
+                        ladders_.getTabLadder().getSelectionModel().select(history_.getOriginal().getIdx() - 1);
+                        scrollPane = (ScrollPane) ladders_.getTabLadder().getTabs()
+                                .get(history_.getOriginal().getIdx() - 1).getContent();
+                        pane = (LadderPane) scrollPane.getContent();
+                        columnIndex = history_.getOriginal().getColumnIndex();
+                        rowIndex = history_.getOriginal().getRowIndex();
+                        grid = pane.getLadder().findGrid(columnIndex, rowIndex);
+                        if (ladderRemoveColumn(pane, grid)) {
+                            LadderGrid nextGrid = pane.getLadder().findGrid(columnIndex, rowIndex);
+                            if (nextGrid == null) {
+                                nextGrid = pane.getLadder().findGrid(Math.max(1, columnIndex - 1), rowIndex);
+                            }
+                            blockChangeSelect(scrollPane, pane, nextGrid, false);
+                        }
+                        break;
+                    case LADDER_INSERT_COLUMN:
+                        ladders_.getTabLadder().getSelectionModel().select(history_.getRevised().getIdx() - 1);
+                        scrollPane = (ScrollPane) ladders_.getTabLadder().getTabs()
+                                .get(history_.getRevised().getIdx() - 1).getContent();
+                        pane = (LadderPane) scrollPane.getContent();
+                        columnIndex = history_.getRevised().getColumnIndex();
+                        rowIndex = history_.getRevised().getRowIndex();
+                        if (insertColumn(pane, columnIndex, true)) {
+                            grid = pane.getLadder().findGrid(columnIndex, rowIndex);
+                            blockChangeSelect(scrollPane, pane, grid, false);
                         }
                         break;
                     case LADDER_MOVE_LEFT:
@@ -704,6 +768,49 @@ public class LadderCommand {
         return pane;
     }
 
+    public LadderPane ladderDuplicate(LadderPane sourcePane, int idx, String name, double gridMinSize,
+            double gridMaxSize, double gridContentsWidth, double gridContentsHight) {
+        if (sourcePane == null) {
+            return null;
+        }
+        Ladder src = sourcePane.getLadder();
+        LadderJsonLadder snapshot = new LadderJsonLadder(idx, name, src.getColumn(), src.getRow());
+        backupBlocks(snapshot, sourcePane);
+
+        Map<String, String> copiedComments = null;
+        int srcIdx = src.getIdx();
+        if ((srcIdx > 0) && (srcIdx < ladders_.getCommentMap().size())
+                && !ladders_.getCommentMap().get(srcIdx).isEmpty()) {
+            copiedComments = new HashMap<>(ladders_.getCommentMap().get(srcIdx));
+        }
+
+        if (!isDisableHistory_ && !isBlockChanging_) {
+            history_ = new LadderHistory(LadderCommandType.LADDER_CREATE);
+            history_.setRevised(snapshot);
+            if (copiedComments != null) {
+                history_.setComments(new HashMap<>(copiedComments));
+            }
+            pushHistory();
+        }
+
+        boolean prevDisable = isDisableHistory_;
+        isDisableHistory_ = true;
+        LadderPane pane;
+        try {
+            pane = ladderCreate(idx, name, src.getColumn(), src.getRow(),
+                    gridMinSize, gridMaxSize, gridContentsWidth, gridContentsHight);
+            restoreBlocks(snapshot, pane, true);
+            if (copiedComments != null) {
+                for (Map.Entry<String, String> entry : copiedComments.entrySet()) {
+                    changeComment(idx, entry.getKey(), entry.getValue());
+                }
+            }
+        } finally {
+            isDisableHistory_ = prevDisable;
+        }
+        return pane;
+    }
+
     /**
      *
      * @param tabIndex
@@ -927,6 +1034,188 @@ public class LadderCommand {
         ladder.setRow(ladder.getRow() + 1);
         pane.layout();
         return true;
+    }
+
+    public boolean ladderRemoveColumn(LadderPane pane, LadderGrid grid) {
+        if ((pane == null) || (grid == null)) {
+            return false;
+        }
+        Ladder ladder = pane.getLadder();
+        int oldCols = ladder.getColumn();
+        int oldRows = ladder.getRow();
+        int targetCol = grid.getColumnIndex();
+        if ((targetCol <= 0) || (targetCol >= oldCols) || (oldCols <= MIN_GRID_COLUMNS)) {
+            return false;
+        }
+
+        if (!isDisableHistory_ && !isBlockChanging_) {
+            history_ = new LadderHistory(LadderCommandType.LADDER_REMOVE_COLUMN);
+            history_.setOriginal(new LadderJsonLadder(ladder.getIdx(), targetCol, grid.getRowIndex()));
+            backupBlocksColumn(history_.getOriginal(), pane, targetCol);
+            pushHistory();
+        }
+
+        LadderGridPane[][] existing = new LadderGridPane[oldCols][oldRows];
+        for (Node node : pane.getChildren()) {
+            LadderGridPane gp = (LadderGridPane) node;
+            LadderGrid g = gp.getLadderGrid();
+            int c = g.getColumnIndex();
+            int r = g.getRowIndex();
+            if ((c >= 0) && (c < oldCols) && (r >= 0) && (r < oldRows)) {
+                existing[c][r] = gp;
+            }
+        }
+
+        for (int r = 0; r < oldRows; r++) {
+            LadderGridPane gp = existing[targetCol][r];
+            if (gp != null) {
+                ladder.removeLadderGrid(gp.getLadderGrid());
+                pane.getChildren().remove(gp);
+            }
+        }
+
+        for (int c = targetCol + 1; c < oldCols; c++) {
+            for (int r = 0; r < oldRows; r++) {
+                LadderGridPane gp = existing[c][r];
+                if (gp != null) {
+                    LadderGrid g = gp.getLadderGrid();
+                    g.setColumnIndex(c - 1);
+                    pane.setGridColumnIndex(gp, c - 1);
+                    if (g.getBlock() == LadderBlock.CONTENTS) {
+                        gp.changeContents();
+                    }
+                }
+            }
+        }
+
+        ladder.setColumn(oldCols - 1);
+        relinkAllGrids(pane);
+        pane.layout();
+        return true;
+    }
+
+    public boolean ladderInsertColumn(LadderPane pane, LadderGrid grid) {
+        if (pane == null) {
+            return false;
+        }
+        Ladder ladder = pane.getLadder();
+        int oldCols = ladder.getColumn();
+        int oldRows = ladder.getRow();
+        if (oldCols >= MAX_GRID_COLUMNS) {
+            return false;
+        }
+        int targetCol = ((grid != null) && (grid.getColumnIndex() >= 1) && (grid.getColumnIndex() < oldCols))
+                ? grid.getColumnIndex()
+                : oldCols;
+        int histRow = ((grid != null) && (grid.getRowIndex() > 0)) ? grid.getRowIndex() : ((oldRows > 1) ? 1 : 0);
+
+        if (!isDisableHistory_ && !isBlockChanging_) {
+            history_ = new LadderHistory(LadderCommandType.LADDER_INSERT_COLUMN);
+            history_.setRevised(new LadderJsonLadder(ladder.getIdx(), targetCol, histRow));
+            pushHistory();
+        }
+        return insertColumn(pane, targetCol, true);
+    }
+
+    private boolean insertColumn(LadderPane pane, int targetCol, boolean autoBridge) {
+        Ladder ladder = pane.getLadder();
+        int oldCols = ladder.getColumn();
+        int oldRows = ladder.getRow();
+        if ((targetCol < 1) || (targetCol > oldCols) || (oldCols >= MAX_GRID_COLUMNS)) {
+            return false;
+        }
+
+        LadderGridPane[][] existing = new LadderGridPane[oldCols][oldRows];
+        for (Node node : pane.getChildren()) {
+            LadderGridPane gp = (LadderGridPane) node;
+            LadderGrid g = gp.getLadderGrid();
+            int c = g.getColumnIndex();
+            int r = g.getRowIndex();
+            if ((c >= 0) && (c < oldCols) && (r >= 0) && (r < oldRows)) {
+                existing[c][r] = gp;
+            }
+        }
+
+        for (int c = oldCols - 1; c >= targetCol; c--) {
+            for (int r = 0; r < oldRows; r++) {
+                LadderGridPane gp = existing[c][r];
+                if (gp != null) {
+                    LadderGrid g = gp.getLadderGrid();
+                    g.setColumnIndex(c + 1);
+                    pane.setGridColumnIndex(gp, c + 1);
+                    if (g.getBlock() == LadderBlock.CONTENTS) {
+                        gp.changeContents();
+                    }
+                }
+            }
+        }
+
+        ladder.setColumn(oldCols + 1);
+        for (int r = 0; r < oldRows; r++) {
+            LadderGridPane gpNew = pane.addGrid(targetCol, r);
+            LadderGrid gNew = gpNew.getLadderGrid();
+            if (r > 0) {
+                gpNew.setEditing(true);
+                if (autoBridge && (targetCol > 1) && (targetCol < oldCols)) {
+                    LadderGridPane leftGp = existing[targetCol - 1][r];
+                    LadderGridPane rightGp = existing[targetCol][r];
+                    if ((leftGp != null) && (rightGp != null)) {
+                        LadderBlock leftBlock = leftGp.getLadderGrid().getBlock();
+                        LadderBlock rightBlock = rightGp.getLadderGrid().getBlock();
+                        if (isHorizontalPassThroughLeft(leftBlock)
+                                && (rightBlock != null)
+                                && (rightBlock != LadderBlock.EMPTY)
+                                && (rightBlock != LadderBlock.BLOCK_COMMENT)
+                                && (rightBlock != LadderBlock.CONTENTS)) {
+                            gNew.setBlock(LadderBlock.CONNECT_LINE);
+                            gpNew.changeBlock();
+                        }
+                    }
+                }
+            }
+        }
+
+        relinkAllGrids(pane);
+        pane.layout();
+        return true;
+    }
+
+    private static boolean isHorizontalPassThroughLeft(LadderBlock block) {
+        if (block == null) {
+            return false;
+        }
+        return switch (block) {
+            case CONNECT_LINE, LOAD, LOAD_NOT, LOAD_RISING, LOAD_RISING_NOT, LOAD_FALLING, LOAD_FALLING_NOT,
+                    COMPARISON_EQUAL, COMPARISON_NOT_EQUAL, COMPARISON_LESS, COMPARISON_LESS_EQUAL,
+                    COMPARISON_GREATER, COMPARISON_GREATER_EQUAL, COMPARISON_AND_BITS, COMPARISON_OR_BITS,
+                    COMPARISON_XOR_BITS -> true;
+            default -> false;
+        };
+    }
+
+    private void relinkAllGrids(LadderPane pane) {
+        Ladder ladder = pane.getLadder();
+        int cols = ladder.getColumn();
+        int rows = ladder.getRow();
+        LadderGrid[][] matrix = new LadderGrid[cols][rows];
+        for (LadderGrid g : ladder.getLadderGrids()) {
+            int c = g.getColumnIndex();
+            int r = g.getRowIndex();
+            if ((c >= 0) && (c < cols) && (r >= 0) && (r < rows)) {
+                matrix[c][r] = g;
+            }
+        }
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                LadderGrid g = matrix[c][r];
+                if (g != null) {
+                    g.setLeftLadderGrid((c > 0) ? matrix[c - 1][r] : null);
+                    g.setRightLadderGrid((c + 1 < cols) ? matrix[c + 1][r] : null);
+                    g.setUpLadderGrid((r > 0) ? matrix[c][r - 1] : null);
+                    g.setDownLadderGrid((r + 1 < rows) ? matrix[c][r + 1] : null);
+                }
+            }
+        }
     }
 
     /**
@@ -2558,6 +2847,16 @@ public class LadderCommand {
         }
     }
 
+    public void backupBlocksColumn(LadderJsonLadder jsonLadder, LadderPane pane, int columnIndex) {
+        for (Node node : pane.getChildren()) {
+            LadderGridPane ladderGridPane = (LadderGridPane) node;
+            LadderGrid grid = ladderGridPane.getLadderGrid();
+            if ((grid.getColumnIndex() == columnIndex) && (grid.getRowIndex() > 0)) {
+                jsonLadder.addBlock(backupBlock(grid));
+            }
+        }
+    }
+
     /**
      *
      * @param grid
@@ -3197,5 +3496,8 @@ public class LadderCommand {
 
     private void writeLog(final String msg, final boolean err) {
         Console.write(LadderCommand.class.getName(), msg, err);
+        if (err && (ladders_ != null)) {
+            ladders_.reportError(msg);
+        }
     }
 }

@@ -96,4 +96,36 @@ class ConsoleTest {
             Console.writeStackTrace(ConsoleTest.class.getName(), null);
         });
     }
+
+    @Test
+    void ringBufferAndListenersCaptureAndClearEntries() {
+        Console.clearEntries();
+        java.util.List<Console.LogEntry> received = new java.util.ArrayList<>();
+        java.util.function.Consumer<Console.LogEntry> listener = received::add;
+        Console.addListener(listener);
+        try {
+            Console.write("RingTest", "info msg", false);
+            Console.write("RingTest", "err msg", true);
+            assertEquals(2, received.size());
+            assertFalse(received.get(0).error());
+            assertTrue(received.get(1).error());
+            assertTrue(received.get(0).formatLine().endsWith(" :: RingTest :: info msg"));
+            assertTrue(received.get(1).formatLine().endsWith(" :: RingTest Error :: err msg"));
+
+            List<Console.LogEntry> recent = Console.getRecentEntries();
+            assertEquals(2, recent.size());
+
+            for (int i = 0; i < 1050; i++) {
+                Console.write("Burst", "m-" + i, false);
+            }
+            List<Console.LogEntry> bounded = Console.getRecentEntries();
+            assertEquals(1000, bounded.size());
+            assertEquals("m-50", bounded.get(0).message());
+            assertEquals("m-1049", bounded.get(999).message());
+        } finally {
+            Console.removeListener(listener);
+            Console.clearEntries();
+        }
+        assertTrue(Console.getRecentEntries().isEmpty());
+    }
 }

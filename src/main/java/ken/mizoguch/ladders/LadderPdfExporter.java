@@ -12,8 +12,12 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import ken.mizoguch.console.Console;
@@ -36,15 +40,25 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
  */
 class LadderPdfExporter {
 
+    private static final DateTimeFormatter FOOTER_TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
     private final LadderJson ladderJson_;
     private final String ladderFileName_;
     private final CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap_;
+    private final LadderPdfOptions options_;
 
     LadderPdfExporter(LadderJson ladderJson, String ladderFileName,
             CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap) {
+        this(ladderJson, ladderFileName, commentMap, LadderPdfOptions.DEFAULT);
+    }
+
+    LadderPdfExporter(LadderJson ladderJson, String ladderFileName,
+            CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap,
+            LadderPdfOptions options) {
         ladderJson_ = ladderJson;
         ladderFileName_ = ladderFileName;
         commentMap_ = commentMap;
+        options_ = (options != null) ? options : LadderPdfOptions.DEFAULT;
     }
 
     /**
@@ -162,6 +176,47 @@ class LadderPdfExporter {
             contentStream.showText(colLabel);
             contentStream.endText();
         }
+        if (options_.drawGridLines()) {
+            drawPageGridBackground(contentStream, gridWidth, gridHeight, gridSize, columnCount,
+                    pageShowMinWidth + gridSize, 1f);
+        }
+    }
+
+    private void drawPageGridBackground(PDPageContentStream contentStream, float gridStartX, float gridStartY,
+            float gridSize, int columnCount, float minBottomY, float baseLineWidth) throws IOException {
+        if (gridStartY < minBottomY) {
+            return;
+        }
+        int visibleRows = (int) ((gridStartY - minBottomY) / gridSize) + 1;
+        if (visibleRows <= 0) {
+            return;
+        }
+        float gridEndX = gridStartX + (gridSize * columnCount);
+        float bottomY = gridStartY - (gridSize * visibleRows);
+
+        contentStream.setStrokingColor(0.84f, 0.86f, 0.90f);
+        contentStream.setLineWidth(0.35f);
+        for (int r = 0; r <= visibleRows; r++) {
+            float y = gridStartY - (r * gridSize);
+            contentStream.moveTo(gridStartX, y);
+            contentStream.lineTo(gridEndX, y);
+        }
+        for (int c = 1; c <= columnCount; c++) {
+            float x = gridStartX + (c * gridSize);
+            contentStream.moveTo(x, gridStartY);
+            contentStream.lineTo(x, bottomY);
+        }
+        contentStream.stroke();
+
+        // Power rail on left edge of column 1
+        contentStream.setStrokingColor(0.15f, 0.18f, 0.22f);
+        contentStream.setLineWidth(1.4f);
+        contentStream.moveTo(gridStartX, gridStartY);
+        contentStream.lineTo(gridStartX, bottomY);
+        contentStream.stroke();
+
+        contentStream.setStrokingColor(0f, 0f, 0f);
+        contentStream.setLineWidth(baseLineWidth);
     }
 
     private PDPage pdfNewPage(PDDocument doc, PDRectangle rectangle) {
@@ -196,7 +251,7 @@ class LadderPdfExporter {
             try (InputStream closeFontStream = fontStream;
                     PDDocument doc = new PDDocument();
                     TrueTypeCollection ttc = new TrueTypeCollection(closeFontStream)) {
-                PDRectangle rectangle = PDRectangle.A4;
+                PDRectangle rectangle = options_.toRectangle();
                 PDPage page;
                 PDPageContentStream contentStream = null;
                 PDFont font = PDType0Font.load(doc, ttc.getFontByName("MyricaMM"), true);
@@ -974,6 +1029,10 @@ class LadderPdfExporter {
                                 // -|
                                 contentStream.moveTo(gridWidth + gridSize6, gridHeight - gridSize2 + gridSize4);
                                 contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
+                                // /
+                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
+                                        gridHeight - gridSize2 + gridSize4);
+                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
                                 // -| |
                                 contentStream.moveTo(gridWidth + gridSize - gridSize6,
                                         gridHeight - gridSize2 + gridSize4);
@@ -1092,12 +1151,22 @@ class LadderPdfExporter {
                     contentStream = null;
                 }
 
-                // page footer count
+                if (options_.includeIoTable()) {
+                    drawIoAppendixPages(doc, rectangle, font, fontSize, pageShowMinWidth, pageShowMaxWidth,
+                            pageShowMinHeight, pageShowMaxHeight, fontHeight, lineWidth, fileNameHeader);
+                }
+
+                // page footer timestamp and count
+                String exportedAt = sanitizeForFont(font, FOOTER_TIMESTAMP_FORMAT.format(LocalDateTime.now()));
                 for (index = 0; index < doc.getNumberOfPages(); index++) {
                     line = (index + 1) + " / " + doc.getNumberOfPages();
                     float footerWidth = measureTextWidth(font, fontSize, line);
                     contentStream = pdfPageBeginGrid(doc, doc.getPage(index), font, fontSize, lineWidth,
                             pageShowMinWidth, pageShowMinHeight);
+                    contentStream.beginText();
+                    contentStream.newLineAtOffset(pageShowMinWidth, pageShowMinHeight);
+                    contentStream.showText(exportedAt);
+                    contentStream.endText();
                     contentStream.beginText();
                     contentStream.newLineAtOffset((rectangle.getWidth() - footerWidth) / 2f, pageShowMinHeight);
                     contentStream.showText(line);
@@ -1145,5 +1214,147 @@ class LadderPdfExporter {
             }
         }
         return null;
+    }
+
+    private record IoAppendixRow(String scope, String address, String comment, String value) {
+    }
+
+    private void drawIoAppendixPages(PDDocument doc, PDRectangle rectangle, PDFont font, float fontSize,
+            float minX, float maxX, float minY, float maxY, float fontHeight, float lineWidth,
+            String fileNameHeader) throws IOException {
+        Map<Integer, String> scopeNames = new LinkedHashMap<>();
+        scopeNames.put(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, I18n.get("ladder.io.global"));
+        if (ladderJson_.getLadders() != null) {
+            for (LadderJsonLadder jl : ladderJson_.getLadders()) {
+                if ((jl != null) && (jl.getIdx() != null)) {
+                    String n = (jl.getName() != null) ? jl.getName() : ("#" + jl.getIdx());
+                    scopeNames.put(jl.getIdx(), n);
+                }
+            }
+        }
+
+        Map<String, IoAppendixRow> rowMap = new LinkedHashMap<>();
+        if (ladderJson_.getComments() != null) {
+            for (LadderJsonComment jc : ladderJson_.getComments()) {
+                if ((jc == null) || (jc.address() == null)) {
+                    continue;
+                }
+                int idx = (jc.idx() != null) ? jc.idx() : 0;
+                String scope = scopeNames.getOrDefault(idx, "#" + idx);
+                String cmt = (jc.comment() != null) ? jc.comment() : "";
+                String val = (jc.value() != null)
+                        ? LadderNumber.formatDisplay(jc.value(), LadderNumber.RADIX_DECIMAL)
+                        : "";
+                rowMap.put(idx + ":" + jc.address(), new IoAppendixRow(scope, jc.address(), cmt, val));
+            }
+        }
+        if (commentMap_ != null) {
+            for (int idx = 0; idx < commentMap_.size(); idx++) {
+                ConcurrentHashMap<String, String> cm = commentMap_.get(idx);
+                if (cm == null) {
+                    continue;
+                }
+                String scope = scopeNames.getOrDefault(idx, "#" + idx);
+                for (Map.Entry<String, String> entry : cm.entrySet()) {
+                    if (entry.getKey() != null) {
+                        rowMap.putIfAbsent(idx + ":" + entry.getKey(),
+                                new IoAppendixRow(scope, entry.getKey(),
+                                        (entry.getValue() != null) ? entry.getValue() : "", ""));
+                    }
+                }
+            }
+        }
+
+        List<IoAppendixRow> rows = new ArrayList<>(rowMap.values());
+        float availW = maxX - minX;
+        float colScope = minX;
+        float wScope = availW * 0.18f;
+        float colAddr = minX + wScope;
+        float wAddr = availW * 0.24f;
+        float colComment = colAddr + wAddr;
+        float wComment = availW * 0.40f;
+        float colVal = colComment + wComment;
+        float wVal = availW * 0.18f;
+        float rowStep = Math.max(fontHeight * 1.6f, 12f);
+
+        String titleBase = sanitizeForFont(font, I18n.get("ladder.pdf.ioTable.title"));
+        String title = (fileNameHeader == null) ? titleBase : (titleBase + " [" + fileNameHeader + "]");
+
+        int rowIdx = 0;
+        boolean drewEmpty = false;
+        while ((rowIdx < rows.size()) || (!drewEmpty && rows.isEmpty())) {
+            PDPage page = pdfNewPage(doc, rectangle);
+            PDPageContentStream cs = pdfPageBeginGrid(doc, page, font, fontSize, lineWidth, minY, minX);
+            try {
+                String fittedTitle = truncateToWidth(font, fontSize, title, availW);
+                float titleW = measureTextWidth(font, fontSize, fittedTitle);
+                cs.beginText();
+                cs.newLineAtOffset((rectangle.getWidth() - titleW) / 2f, maxY - fontHeight);
+                cs.showText(fittedTitle);
+                cs.endText();
+
+                float y = maxY - (fontHeight * 3f);
+                drawIoTableLine(cs, font, fontSize,
+                        colScope, wScope, I18n.get("ladder.col.name"),
+                        colAddr, wAddr, I18n.get("ladder.col.address"),
+                        colComment, wComment, I18n.get("ladder.col.comment"),
+                        colVal, wVal, I18n.get("ladder.col.value"),
+                        y);
+                y -= (fontHeight * 0.5f);
+                cs.setLineWidth(0.5f);
+                cs.moveTo(minX, y);
+                cs.lineTo(maxX, y);
+                cs.stroke();
+                cs.setLineWidth(lineWidth);
+                y -= rowStep;
+
+                if (rows.isEmpty()) {
+                    String emptyMsg = truncateToWidth(font, fontSize,
+                            sanitizeForFont(font, I18n.get("ladder.pdf.ioTable.empty")), availW);
+                    cs.beginText();
+                    cs.newLineAtOffset(minX, y);
+                    cs.showText(emptyMsg);
+                    cs.endText();
+                    drewEmpty = true;
+                } else {
+                    while ((rowIdx < rows.size()) && (y >= (minY + rowStep * 1.5f))) {
+                        IoAppendixRow r = rows.get(rowIdx++);
+                        drawIoTableLine(cs, font, fontSize,
+                                colScope, wScope, r.scope(),
+                                colAddr, wAddr, r.address(),
+                                colComment, wComment, r.comment(),
+                                colVal, wVal, r.value(),
+                                y);
+                        y -= rowStep;
+                    }
+                }
+            } finally {
+                pdfPageEndGrid(cs);
+            }
+        }
+    }
+
+    private static void drawIoTableLine(PDPageContentStream cs, PDFont font, float fontSize,
+            float x1, float w1, String s1,
+            float x2, float w2, String s2,
+            float x3, float w3, String s3,
+            float x4, float w4, String s4,
+            float y) throws IOException {
+        float pad = 4f;
+        drawTableCell(cs, font, fontSize, x1, y, Math.max(10f, w1 - pad), s1);
+        drawTableCell(cs, font, fontSize, x2, y, Math.max(10f, w2 - pad), s2);
+        drawTableCell(cs, font, fontSize, x3, y, Math.max(10f, w3 - pad), s3);
+        drawTableCell(cs, font, fontSize, x4, y, Math.max(10f, w4 - pad), s4);
+    }
+
+    private static void drawTableCell(PDPageContentStream cs, PDFont font, float fontSize,
+            float x, float y, float maxWidth, String raw) throws IOException {
+        String text = truncateToWidth(font, fontSize, sanitizeForFont(font, raw), maxWidth);
+        if (!text.isEmpty()) {
+            cs.beginText();
+            cs.newLineAtOffset(x, y);
+            cs.showText(text);
+            cs.endText();
+        }
     }
 }

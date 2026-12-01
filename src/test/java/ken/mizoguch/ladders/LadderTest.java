@@ -533,4 +533,41 @@ class LadderTest {
         ladder.run(map, CYCLE_TIME, true);
         assertEquals(List.of("x = 1;"), calls);
     }
+
+    @Test
+    void errorListenerReceivesConnectAndRuntimeErrorsAcrossCopy() {
+        List<String> errors = new ArrayList<>();
+        Ladder original = newGridLadder(1, 3, 2);
+        original.setErrorListener(errors::add);
+
+        // Numeric address triggers numeric address / connection error
+        original.findGrid(1, 1).setBlock(LadderBlock.OUT);
+        original.findGrid(1, 1).setAddress("123");
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap();
+        assertFalse(original.connectLadder(map, null));
+        assertFalse(errors.isEmpty());
+
+        // Copy retains errorListener and receives missing IO & div-by-zero runtime errors
+        errors.clear();
+        Ladder copied = original.copy();
+        copied.findGrid(1, 1).setBlock(LadderBlock.OUT);
+        copied.findGrid(1, 1).setAddress("UNREGISTERED");
+        copied.setOutGrids(grids(copied.findGrid(1, 1)));
+        copied.run(map, CYCLE_TIME);
+        assertTrue(errors.stream().anyMatch(msg -> msg.contains("UNREGISTERED")));
+
+        errors.clear();
+        Ladder divLadder = new Ladder(1, "divLadder", 3, 2);
+        divLadder.setErrorListener(errors::add);
+        LadderGrid div = outGrid(1, 1, LadderBlock.DIVISION, "Q");
+        div.getBlockFunctions()[0].setNumber(true);
+        div.getBlockFunctions()[0].setValue(10.0);
+        div.getBlockFunctions()[1].setNumber(true);
+        div.getBlockFunctions()[1].setValue(0.0);
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> divMap = ioMap("Q");
+        divLadder.addLadderGrid(div);
+        divLadder.setOutGrids(grids(div));
+        divLadder.run(divMap, CYCLE_TIME);
+        assertTrue(errors.stream().anyMatch(msg -> msg.contains("divLadder")));
+    }
 }

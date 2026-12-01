@@ -1,0 +1,211 @@
+/*
+ * Dark theme stylesheet for DecoTofu.
+ */
+.root {
+    -fx-base: #1e242b;
+    -fx-background: #151a20;
+    -fx-control-inner-background: #1e242b;
+    -fx-text-background-color: #e2e8f0;
+    -fx-text-base-color: #e2e8f0;
+    -fx-accent: #3b82f6;
+    -fx-focus-color: #60a5fa;
+    -fx-faint-focus-color: rgba(96, 165, 250, 0.22);
+}
+
+.menu-bar {
+    -fx-background-color: #1e242b;
+    -fx-border-color: transparent transparent #334155 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.tool-bar {
+    -fx-background-color: #181d23;
+    -fx-border-color: transparent transparent #334155 transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 3 6 3 6;
+    -fx-spacing: 3;
+}
+
+.tool-bar .button {
+    -fx-background-color: #242c35;
+    -fx-border-color: #334155;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 3 7 3 7;
+    -fx-font-size: 11px;
+    -fx-text-fill: #e2e8f0;
+}
+
+.tool-bar .button:hover {
+    -fx-background-color: #334155;
+    -fx-border-color: #60a5fa;
+}
+
+.tool-bar .button:pressed {
+    -fx-background-color: #1e293b;
+}
+
+.tool-bar .button:disabled {
+    -fx-opacity: 0.45;
+}
+
+.status-bar {
+    -fx-background-color: #181d23;
+    -fx-border-color: #334155 transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+.status-badge {
+    -fx-padding: 2 8 2 8;
+    -fx-background-radius: 4;
+    -fx-border-radius: 4;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+}
+
+.status-stopped {
+    -fx-background-color: #28303a;
+    -fx-border-color: #475569;
+    -fx-text-fill: #cbd5e1;
+}
+
+.status-connected {
+    -fx-background-color: #1e3a5f;
+    -fx-border-color: #3b82f6;
+    -fx-text-fill: #93c5fd;
+}
+
+.status-running {
+    -fx-background-color: #14532d;
+    -fx-border-color: #22c55e;
+    -fx-text-fill: #86efac;
+}
+
+.status-error {
+    -fx-background-color: #7f1d1d;
+    -fx-border-color: #ef4444;
+    -fx-text-fill: #fecaca;
+}
+
+.status-modified {
+    -fx-background-color: #78350f;
+    -fx-border-color: #f59e0b;
+    -fx-text-fill: #fde68a;
+}
+
+.status-error-label {
+    -fx-text-fill: #fca5a5;
+    -fx-cursor: hand;
+}
+
+.status-error-clear {
+    -fx-padding: 0 5 0 5;
+    -fx-font-size: 11px;
+}
+
+.cycle-overrun {
+    -fx-text-fill: #fca5a5;
+    -fx-font-weight: bold;
+}
+
+.command-input-box {
+    -fx-background-color: #1e242b;
+    -fx-border-color: #60a5fa;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 10, 0, 0, 3);
+}
+
+.command-input-hint {
+    -fx-font-size: 11px;
+    -fx-text-fill: #94a3b8;
+}
+
+.command-input-error {
+    -fx-font-size: 11px;
+    -fx-text-fill: #fca5a5;
+    -fx-font-weight: bold;
+}
+
+.panel-header {
+    -fx-background-color: #151a20;
+    -fx-border-color: transparent transparent #334155 transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 4 6 4 6;
+}
+
+.panel-header-label {
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
+    -fx-text-fill: #cbd5e1;
+}
+
+.diff-toolbar {
+    -fx-background-color: #181d23;
+    -fx-border-color: transparent transparent #334155 transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 6 10 6 10;
+}
+
+.diff-legend-insert {
+    -fx-background-color: #14532d;
+    -fx-border-color: #22c55e;
+    -fx-text-fill: #bbf7d0;
+    -fx-padding: 2 7 2 7;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-font-size: 11px;
+}
+
+.diff-legend-delete {
+    -fx-background-color: #7f1d1d;
+    -fx-border-color: #ef4444;
+    -fx-text-fill: #fecaca;
+    -fx-padding: 2 7 2 7;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-font-size: 11px;
+}
+
+.diff-legend-change {
+    -fx-background-color: #713f12;
+    -fx-border-color: #eab308;
+    -fx-text-fill: #fef08a;
+    -fx-padding: 2 7 2 7;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+    -fx-font-size: 11px;
+}
+
+.diff-pane-header {
+    -fx-background-color: #151a20;
+    -fx-padding: 4 8 4 8;
+    -fx-font-weight: bold;
+    -fx-text-fill: #e2e8f0;
+}
+
+.console-log-error {
+    -fx-text-fill: #fca5a5;
+    -fx-font-family: "Consolas", "Monospaced";
+}
+
+.console-log-info {
+    -fx-text-fill: #e2e8f0;
+    -fx-font-family: "Consolas", "Monospaced";
+}
+
+.soem-state-op {
+    -fx-text-fill: #4ade80;
+    -fx-font-weight: bold;
+}
+
+.soem-state-warn {
+    -fx-text-fill: #fbbf24;
+    -fx-font-weight: bold;
+}
+
+.soem-state-err {
+    -fx-text-fill: #f87171;
+    -fx-font-weight: bold;
+}

@@ -236,4 +236,16 @@ class LadderFileStoreTest {
         assertNull(store.readJson(blank));
         assertNull(store.readJson(nullLiteral));
     }
+
+    @Test
+    void errorListenerReceivesParseFailureNotification(@TempDir Path directory) throws IOException {
+        List<String> errors = new java.util.ArrayList<>();
+        LadderFileStore store = new LadderFileStore(errors::add);
+        Path invalid = directory.resolve("broken.json");
+        Files.writeString(invalid, "{ broken");
+
+        assertNull(store.readJson(invalid));
+        assertFalse(errors.isEmpty());
+        assertTrue(errors.get(0).contains("broken.json"));
+    }
 }

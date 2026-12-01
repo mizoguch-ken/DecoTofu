@@ -45,6 +45,7 @@ public class DecoTofu extends Application {
         JavaLibrary.setClassName(this.getClass().getSimpleName());
 
         List<Image> icons = loadIcons(
+                "/icons/icon_016.png",
                 "/icons/icon_032.png",
                 "/icons/icon_048.png",
                 "/icons/icon_128.png",

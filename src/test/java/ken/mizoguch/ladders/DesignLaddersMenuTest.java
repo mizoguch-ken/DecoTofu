@@ -142,7 +142,7 @@ class DesignLaddersMenuTest {
                 }
             }
         }
-        assertEquals(List.of("File", "Edit", "Command", "Tab", "View", "Tools"), topMenus);
+        assertEquals(List.of("File", "Edit", "Command", "Tab", "View", "Tools", "Help"), topMenus);
 
         Set<String> fxmlIds = new HashSet<>();
         Map<KeyCombination, String> accelerators = new HashMap<>();
@@ -168,6 +168,17 @@ class DesignLaddersMenuTest {
         assertTrue(fxmlIds.contains("menuViewLanguageAuto"));
         assertTrue(fxmlIds.contains("menuViewLanguageEnglish"));
         assertTrue(fxmlIds.contains("menuViewLanguageJapanese"));
+        assertTrue(fxmlIds.contains("lblStatus"));
+        assertTrue(fxmlIds.contains("lblStatusError"));
+        assertTrue(fxmlIds.contains("btnStatusErrorClear"));
+        assertTrue(fxmlIds.contains("toolBar"));
+        assertTrue(fxmlIds.contains("menuViewTheme"));
+        assertTrue(fxmlIds.contains("menuViewConsole"));
+        assertTrue(fxmlIds.contains("menuToolsSoemMonitor"));
+        assertTrue(fxmlIds.contains("menuHelp"));
+        assertTrue(fxmlIds.contains("txtIoFilter"));
+        assertTrue(fxmlIds.contains("tableIoFiltered"));
+        assertTrue(fxmlIds.contains("btnCommandInputScript"));
 
         Set<String> controllerFxmlFields = new HashSet<>();
         for (Field field : DesignLaddersController.class.getDeclaredFields()) {

@@ -27,6 +27,7 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.image.Image;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.web.WebEngine;
 import javafx.stage.Stage;
@@ -89,7 +90,10 @@ public class Ladders extends Service<Void> {
      */
     private final LadderIoStore ioStore_;
     private final LadderTelemetry telemetry_ = new LadderTelemetry();
+    private final LadderStatusTracker statusTracker_ = new LadderStatusTracker();
     private final ExecutorService cycleExecutor_;
+    private final AtomicBoolean resetCycleStatsRequested_ = new AtomicBoolean(false);
+    private volatile Soem hostSoem_;
     private volatile LadderCycleTask activeCycleTask_;
     private volatile long idealCycleTime_;
     private volatile long lastCycleTime_, minCycleTime_, maxCycleTime_;
@@ -122,7 +126,7 @@ public class Ladders extends Service<Void> {
         icons_ = null;
         ladderCommand_ = null;
         historyGeneration_ = 0;
-        fileStore_ = new LadderFileStore();
+        fileStore_ = new LadderFileStore(this::reportError);
 
         ladders_ = null;
         laddersSize_ = 0;
@@ -130,7 +134,7 @@ public class Ladders extends Service<Void> {
         register_ = new LadderRegister(ioStore_, (address) -> {
             treeTableIo_.getRoot().getChildren().get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).getChildren()
                     .add(new TreeItem<>(new LadderTreeTableIo(address)));
-        });
+        }, this::reportError);
         tabs_ = new LadderTabs(this);
         keyHandler_ = new LadderKeyHandler(this);
         fileActions_ = new LadderFileActions(this);
@@ -145,7 +149,56 @@ public class Ladders extends Service<Void> {
             return t;
         });
         setExecutor(cycleExecutor_);
-        setOnFailed((e) -> Console.writeStackTrace(Ladders.class.getName(), getException()));
+        setOnFailed((e) -> {
+            Throwable ex = getException();
+            Console.writeStackTrace(Ladders.class.getName(), ex);
+            if (ex != null) {
+                reportError(I18n.get("log.ladder.cycleError", LadderStatusTracker.formatThrowable(ex)));
+            }
+            notifyStatus(statusTracker_.onStopped(true));
+        });
+    }
+
+    public LadderStatus getStatus() {
+        return statusTracker_.snapshot().status();
+    }
+
+    public String getLastError() {
+        return statusTracker_.snapshot().latestError();
+    }
+
+    public List<String> getErrors() {
+        return statusTracker_.snapshot().errors();
+    }
+
+    public boolean needsReconnect() {
+        return statusTracker_.snapshot().needsReconnect();
+    }
+
+    LadderStatusTracker.Snapshot getStatusSnapshot() {
+        return statusTracker_.snapshot();
+    }
+
+    void markDirtySinceConnect() {
+        notifyStatus(statusTracker_.onEdited());
+    }
+
+    void reportError(String message) {
+        notifyStatus(statusTracker_.recordError(message));
+    }
+
+    void reportError(String message, LadderStatusTracker.ErrorLocation location) {
+        notifyStatus(statusTracker_.recordError(message, location));
+    }
+
+    void clearStatusErrors() {
+        notifyStatus(statusTracker_.clearErrors());
+    }
+
+    private void notifyStatus(LadderStatusTracker.Snapshot snapshot) {
+        if (ladderController_ != null) {
+            ladderController_.updateStatus(snapshot);
+        }
     }
 
     /**
@@ -182,6 +235,9 @@ public class Ladders extends Service<Void> {
      */
     void setChanged(boolean changed) {
         isChanged_ = changed;
+        if (changed) {
+            markDirtySinceConnect();
+        }
     }
 
     /**
@@ -292,6 +348,51 @@ public class Ladders extends Service<Void> {
      */
     Soem getSoem() {
         return register_.getSoem();
+    }
+
+    void setHostSoem(Soem soem) {
+        hostSoem_ = soem;
+    }
+
+    Soem getHostSoem() {
+        Soem registered = register_.getSoem();
+        return (registered != null) ? registered : hostSoem_;
+    }
+
+    void resetCycleStatistics() {
+        if (isCycling_) {
+            resetCycleStatsRequested_.set(true);
+        } else {
+            resetCycleStatsRequested_.set(false);
+            updateCycleTimes(0L, 0L, 0L);
+        }
+        if (ladderController_ != null) {
+            ladderController_.resetCycleTimeDisplay();
+        }
+    }
+
+    boolean consumeCycleStatsResetRequested() {
+        return resetCycleStatsRequested_.getAndSet(false);
+    }
+
+    int getDisplayRadix(int ladderIdx, String address) {
+        if ((address == null) || (treeTableIo_ == null) || (treeTableIo_.getRoot() == null)) {
+            return LadderNumber.RADIX_DECIMAL;
+        }
+        int targetIdx = address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
+                ? ladderIdx
+                : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+        ObservableList<TreeItem<LadderTreeTableIo>> groups = treeTableIo_.getRoot().getChildren();
+        if ((targetIdx < 0) || (targetIdx >= groups.size())) {
+            return LadderNumber.RADIX_DECIMAL;
+        }
+        for (TreeItem<LadderTreeTableIo> child : groups.get(targetIdx).getChildren()) {
+            LadderTreeTableIo row = child.getValue();
+            if ((row != null) && address.equals(row.getAddress())) {
+                return row.getDisplayRadix();
+            }
+        }
+        return LadderNumber.RADIX_DECIMAL;
     }
 
     /**
@@ -493,6 +594,7 @@ public class Ladders extends Service<Void> {
         if (ladderController_ != null) {
             ladderController_.resetCycleTimeDisplay();
         }
+        notifyStatus(statusTracker_.onReset());
         ladderCommand_.clearHistoryManager();
     }
 
@@ -525,6 +627,10 @@ public class Ladders extends Service<Void> {
      */
     public boolean ladderNewTab() {
         return tabs_.create();
+    }
+
+    public boolean ladderDuplicateTab(LadderPane pane) {
+        return tabs_.duplicateTab(pane);
     }
 
     /**
@@ -607,7 +713,7 @@ public class Ladders extends Service<Void> {
 
         if (idx > 1) {
             ladderCommand_.ladderMoveLeft(ladder);
-            isChanged_ = true;
+            setChanged(true);
 
             setTitle();
             return true;
@@ -625,7 +731,7 @@ public class Ladders extends Service<Void> {
 
         if (idx < getTabLadder().getTabs().size()) {
             ladderCommand_.ladderMoveRight(ladder);
-            isChanged_ = true;
+            setChanged(true);
 
             setTitle();
             return true;
@@ -665,7 +771,7 @@ public class Ladders extends Service<Void> {
      */
     public boolean undo(Tab tab, LadderPane pane) {
         if (ladderCommand_.undo()) {
-            isChanged_ = true;
+            setChanged(true);
 
             Tab activeTab = tabLadder_.getSelectionModel().getSelectedItem();
             LadderPane activePane = (activeTab != null)
@@ -691,7 +797,7 @@ public class Ladders extends Service<Void> {
      */
     public boolean redo(Tab tab, LadderPane pane) {
         if (ladderCommand_.redo()) {
-            isChanged_ = true;
+            setChanged(true);
 
             Tab activeTab = tabLadder_.getSelectionModel().getSelectedItem();
             LadderPane activePane = (activeTab != null)
@@ -756,6 +862,20 @@ public class Ladders extends Service<Void> {
         return false;
     }
 
+    boolean openScriptEditor(LadderPane pane, ScrollPane scrollPane, LadderGrid grid) {
+        if (ladderController_ != null) {
+            return ladderController_.openScriptEditorDialog(pane, scrollPane, grid);
+        }
+        return false;
+    }
+
+    void showGridContextMenu(LadderPane pane, LadderGridPane gridPane, ScrollPane scrollPane,
+            ContextMenuEvent event) {
+        if (ladderController_ != null) {
+            ladderController_.showGridContextMenu(pane, gridPane, scrollPane, event);
+        }
+    }
+
     void setTitle() {
         if (stage_ == null) {
             return;
@@ -817,8 +937,13 @@ public class Ladders extends Service<Void> {
     }
 
     synchronized void onCycleTaskFinished(LadderCycleTask task) {
+        onCycleTaskFinished(task, false);
+    }
+
+    synchronized void onCycleTaskFinished(LadderCycleTask task, boolean stoppedByError) {
         if (activeCycleTask_ == task) {
             isCycling_ = false;
+            notifyStatus(statusTracker_.onStopped(stoppedByError));
             if (ladderController_ != null) {
                 ladderController_.runViewRunning(false);
             }
@@ -943,9 +1068,12 @@ public class Ladders extends Service<Void> {
         }
         if (ioStore_.createIo(idx, address)) {
             LadderIo io = ioStore_.io(idx, address);
-            WebEngine webEngine = register_.getWebEngine();
-            if ((io != null) && (webEngine != null)) {
-                io.setWebEngineState(webEngine, register_.getState());
+            if (io != null) {
+                io.setErrorListener(this::reportError);
+                WebEngine webEngine = register_.getWebEngine();
+                if (webEngine != null) {
+                    io.setWebEngineState(webEngine, register_.getState());
+                }
             }
             addTreeTableIoRow(idx, address, value);
         }
@@ -973,10 +1101,11 @@ public class Ladders extends Service<Void> {
         List<String> created = ioStore_.setScripts(idx, values, !isCycling_);
         WebEngine webEngine = register_.getWebEngine();
         Worker.State state = register_.getState();
-        if (webEngine != null) {
-            for (String address : created) {
-                LadderIo io = ioStore_.io(idx, address);
-                if (io != null) {
+        for (String address : created) {
+            LadderIo io = ioStore_.io(idx, address);
+            if (io != null) {
+                io.setErrorListener(this::reportError);
+                if (webEngine != null) {
                     io.setWebEngineState(webEngine, state);
                 }
             }
@@ -1006,6 +1135,7 @@ public class Ladders extends Service<Void> {
         LadderPane pane;
         int index;
 
+        notifyStatus(statusTracker_.onConnectStart());
         // check connect
         if (checkConnectLadder(tabLadder_, treeTableIo_, ioStore_.getIoMap())) {
             synchronized (lock_) {
@@ -1019,8 +1149,10 @@ public class Ladders extends Service<Void> {
                 }
             }
             register_.registerWeb();
+            notifyStatus(statusTracker_.onConnectSuccess());
             return true;
         }
+        notifyStatus(statusTracker_.onConnectFailed(I18n.get("log.ladder.connectCheckFailed")));
         return false;
     }
 
@@ -1035,49 +1167,78 @@ public class Ladders extends Service<Void> {
             CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap) {
         LadderPane pane;
         int index, size;
+        boolean liveCheck = (ioMap == ioStore_.getIoMap());
+        boolean allOk = true;
 
         for (index = 0, size = tabPane.getTabs().size(); index < size; index++) {
             pane = (LadderPane) ((ScrollPane) tabPane.getTabs().get(index).getContent()).getContent();
+            if (liveCheck) {
+                pane.clearErrorHighlights();
+                pane.getLadder().setErrorListener(this::reportError);
+                pane.getLadder().setStructuredErrorListener(this::reportError);
+            }
             if (pane.getLadder().connectLadder(ioMap, ioTreeTable)) {
                 pane.clearEditing();
             } else {
+                allOk = false;
+                if (liveCheck) {
+                    for (LadderStatusTracker.ErrorLocation loc : pane.getLadder().getConnectErrorLocations()) {
+                        pane.highlightErrorCell(loc.column(), loc.row());
+                    }
+                }
+            }
+        }
+        return allOk;
+    }
+
+    public synchronized boolean runStartLadder() {
+        if (isCycling_) {
+            return false;
+        }
+        if (ladders_ == null) {
+            String msg = I18n.get("log.ladder.notConnected");
+            Console.write(Ladders.class.getName(), msg, true);
+            notifyStatus(statusTracker_.onRunStartFailed(msg));
+            return false;
+        }
+        if (ioStore_.isEmpty()) {
+            String msg = I18n.get("log.ladder.ioEmpty");
+            Console.write(Ladders.class.getName(), msg, true);
+            notifyStatus(statusTracker_.onRunStartFailed(msg));
+            return false;
+        }
+        // the synchronized start refuses a second start asked while the first one is
+        // not done yet : the cycle of the ladder would be started twice
+        isCycling_ = true;
+        notifyStatus(statusTracker_.onRunStarted());
+        if (Platform.isFxApplicationThread()) {
+            if (!startLadder()) {
+                isCycling_ = false;
+                notifyStatus(statusTracker_.onRunStartFailed(I18n.get("log.ladder.cycleStillRunning")));
+                return false;
+            }
+        } else {
+            try {
+                Platform.runLater(() -> {
+                    synchronized (this) {
+                        if (!isCycling_) {
+                            return;
+                        }
+                        if (!startLadder()) {
+                            isCycling_ = false;
+                            notifyStatus(statusTracker_.onRunStartFailed(I18n.get("log.ladder.cycleStillRunning")));
+                        }
+                    }
+                });
+            } catch (IllegalStateException ex) {
+                isCycling_ = false;
+                Console.writeStackTrace(Ladders.class.getName(), ex);
+                notifyStatus(statusTracker_.onRunStartFailed(
+                        I18n.get("log.ladder.cycleError", LadderStatusTracker.formatThrowable(ex))));
                 return false;
             }
         }
         return true;
-    }
-
-    public synchronized boolean runStartLadder() {
-        if (!isCycling_ && (ladders_ != null) && !ioStore_.isEmpty()) {
-            // the synchronized start refuses a second start asked while the first one is
-            // not done yet : the cycle of the ladder would be started twice
-            isCycling_ = true;
-            if (Platform.isFxApplicationThread()) {
-                if (!startLadder()) {
-                    isCycling_ = false;
-                    return false;
-                }
-            } else {
-                try {
-                    Platform.runLater(() -> {
-                        synchronized (this) {
-                            if (!isCycling_) {
-                                return;
-                            }
-                            if (!startLadder()) {
-                                isCycling_ = false;
-                            }
-                        }
-                    });
-                } catch (IllegalStateException ex) {
-                    isCycling_ = false;
-                    Console.writeStackTrace(Ladders.class.getName(), ex);
-                    return false;
-                }
-            }
-            return true;
-        }
-        return false;
     }
 
     /**
@@ -1211,6 +1372,10 @@ public class Ladders extends Service<Void> {
         return fileActions_.exportPdf();
     }
 
+    public boolean exportPdf(LadderPdfOptions options) {
+        return fileActions_.exportPdf(options);
+    }
+
     public String getFileName() {
         return fileStore_.getFileName();
     }
@@ -1311,5 +1476,8 @@ public class Ladders extends Service<Void> {
 
     void writeLog(final String msg, final boolean err) {
         Console.write(Ladders.class.getName(), msg, err);
+        if (err) {
+            reportError(msg);
+        }
     }
 }
