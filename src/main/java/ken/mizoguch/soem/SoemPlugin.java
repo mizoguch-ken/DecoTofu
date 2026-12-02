@@ -33,7 +33,7 @@ import netscape.javascript.JSObject;
  */
 public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
 
-    private WebViewerPlugin webViewer_;
+    private volatile WebViewerPlugin webViewer_;
     private static final String FUNCTION_NAME = "soem";
 
     /**
@@ -43,7 +43,7 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
     private static final Pattern PATTERN_SCRIPT_FUNCTION = Pattern
             .compile("^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*\\z");
 
-    private WebEngine webEngine_;
+    private volatile WebEngine webEngine_;
     private volatile Worker.State state_;
 
     private final Soem soem_;
@@ -753,7 +753,7 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
     @Override
     public void initialize(WebViewerPlugin webViewer) {
         webViewer_ = webViewer;
-        webEngine_ = webViewer_.webEngine();
+        webEngine_ = (webViewer != null) ? webViewer.webEngine() : null;
     }
 
     @Override
@@ -777,22 +777,26 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
 
     @Override
     public Stage stage() {
-        return webViewer_.stage();
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.stage() : null;
     }
 
     @Override
     public List<Image> icons() {
-        return webViewer_.icons();
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.icons() : List.of();
     }
 
     @Override
     public WebEngine webEngine() {
-        return webViewer_.webEngine();
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.webEngine() : null;
     }
 
     @Override
     public Path webPath() {
-        return webViewer_.webPath();
+        WebViewerPlugin viewer = webViewer_;
+        return (viewer != null) ? viewer.webPath() : null;
     }
 
     @Override

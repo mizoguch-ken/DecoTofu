@@ -44,6 +44,8 @@ class WebViewerTest {
     private static final List<Worker.State> SECOND_STATES = new ArrayList<>();
     private static int duplicateInitializeCalls;
     private static int duplicateCloseCalls;
+    private static ClassLoader capturedCtorTccl;
+    private static ClassLoader capturedInitTccl;
 
     @BeforeEach
     void resetPluginCounters() {
@@ -54,6 +56,8 @@ class WebViewerTest {
         SECOND_STATES.clear();
         duplicateInitializeCalls = 0;
         duplicateCloseCalls = 0;
+        capturedCtorTccl = null;
+        capturedInitTccl = null;
     }
 
     @AfterEach
@@ -164,6 +168,42 @@ class WebViewerTest {
         @Override
         public void close() {
             CLOSE_ORDER.add("beta");
+        }
+    }
+
+    public static final class CapturesTcclPlugin extends AbstractStubPlugin {
+
+        public CapturesTcclPlugin() {
+            capturedCtorTccl = Thread.currentThread().getContextClassLoader();
+        }
+
+        @Override
+        public void initialize(WebViewerPlugin webViewer) {
+            capturedInitTccl = Thread.currentThread().getContextClassLoader();
+        }
+
+        @Override
+        public String functionName() {
+            return "tcclcap";
+        }
+
+        @Override
+        public void state(Worker.State state) {
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    public static final class TrackingStageSettingsPlugin extends StageSettingsPlugin {
+
+        boolean closed;
+
+        @Override
+        public void close() {
+            closed = true;
+            super.close();
         }
     }
 
@@ -344,8 +384,12 @@ class WebViewerTest {
         assertTrue(darkHtml.contains("background:#151a20"));
         assertTrue(darkHtml.contains(missingPage.toUri().toString()));
         assertTrue(darkHtml.contains("FileNotFoundException: &lt;missing&gt;"));
+        assertTrue(darkHtml.contains("<button type='button'"));
+        assertTrue(darkHtml.contains("window.__decotofuErrorPage.retry()"));
+        assertTrue(darkHtml.contains("window.__decotofuErrorPage.goHome()"));
         assertTrue(darkHtml.contains("Retry"));
         assertTrue(darkHtml.contains("Return Home"));
+        assertFalse(darkHtml.contains("href='file:"));
 
         String untrustedHtml = WebViewer.buildLoadErrorHtml(
                 "https://untrusted.example/<bad>",
@@ -355,8 +399,11 @@ class WebViewerTest {
                 LadderTheme.LIGHT);
         assertTrue(untrustedHtml.contains("background:#f8fafc"));
         assertTrue(untrustedHtml.contains("https://untrusted.example/&lt;bad&gt;"));
-        assertFalse(untrustedHtml.contains(">Retry<"));
+        assertFalse(untrustedHtml.contains("window.__decotofuErrorPage.retry()"));
+        assertTrue(untrustedHtml.contains("window.__decotofuErrorPage.goHome()"));
         assertTrue(untrustedHtml.contains("Return Home"));
+        assertFalse(untrustedHtml.contains("href='file:"));
+        assertEquals(Set.of("retry", "goHome"), publicApiMethodNames(WebViewer.ErrorPageBridge.class));
     }
 
     @Test
@@ -372,11 +419,13 @@ class WebViewerTest {
             assertEquals(LadderTheme.resolveStylesheetUrl(LadderTheme.LIGHT), viewer.themeStylesheetUrl());
 
             viewer.setTheme(LadderTheme.DARK);
+            viewer.setTheme(LadderTheme.DARK);
             assertEquals("dark", viewer.theme());
             assertEquals(LadderTheme.resolveStylesheetUrl(LadderTheme.DARK), viewer.themeStylesheetUrl());
 
             viewer.dispatchPluginThemeChanged(viewer.theme());
             assertEquals(List.of("dark"), FIRST_THEMES);
+            assertDoesNotThrow(() -> viewer.notifyPopupLanguageChanged(Locale.JAPANESE));
 
             WebViewerPlugin stub = new FirstJarPlugin();
             Locale prevDisplay = Locale.getDefault(Locale.Category.DISPLAY);
@@ -397,5 +446,104 @@ class WebViewerTest {
         } finally {
             viewer.cleanUpNonUi();
         }
+    }
+
+    @Test
+    void loadingStateUpdatesSynchronouslyWithNavigationNotifications(@TempDir Path tempDir) throws Exception {
+        assertFalse(WebViewer.isLoadingState(null));
+        assertFalse(WebViewer.isLoadingState(Worker.State.READY));
+        assertTrue(WebViewer.isLoadingState(Worker.State.SCHEDULED));
+        assertTrue(WebViewer.isLoadingState(Worker.State.RUNNING));
+        assertFalse(WebViewer.isLoadingState(Worker.State.SUCCEEDED));
+        assertFalse(WebViewer.isLoadingState(Worker.State.FAILED));
+        assertFalse(WebViewer.isLoadingState(Worker.State.CANCELLED));
+
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        String trustedUri = Files.writeString(webRoot.resolve("index.html"), "").toUri().toString();
+        String untrustedUri = "https://c9.io/untrusted.html";
+
+        WebViewer viewer = new WebViewer();
+        List<Boolean> observedLoading = new ArrayList<>();
+        try {
+            viewer.startUp(null, null, webRoot);
+            assertFalse(viewer.isLoading());
+            viewer.setNavigationStateListener(() -> observedLoading.add(viewer.isLoading()));
+
+            viewer.handleNonUiStateForTest(Worker.State.SCHEDULED, trustedUri);
+            viewer.handleNonUiStateForTest(Worker.State.RUNNING, trustedUri);
+            viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, trustedUri);
+            viewer.handleNonUiStateForTest(Worker.State.RUNNING, untrustedUri);
+            viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, untrustedUri);
+            viewer.handleNonUiStateForTest(Worker.State.RUNNING, trustedUri);
+            viewer.handleNonUiStateForTest(Worker.State.FAILED, trustedUri);
+            viewer.handleNonUiStateForTest(Worker.State.RUNNING, trustedUri);
+            viewer.handleNonUiStateForTest(Worker.State.CANCELLED, trustedUri);
+
+            assertEquals(List.of(true, true, false, true, false, true, false, true, false), observedLoading);
+            assertFalse(viewer.isLoading());
+        } finally {
+            viewer.cleanUpNonUi();
+        }
+    }
+
+    @Test
+    void benignResizeObserverErrorsAreIgnored() {
+        assertTrue(WebViewer.isBenignJsError("ResizeObserver loop completed with undelivered notifications."));
+        assertTrue(WebViewer.isBenignJsError(
+                "ResizeObserver loop completed with undelivered notifications. (file:///C:/Users/mizog/Downloads/web/index.html:0:0)"));
+        assertTrue(WebViewer.isBenignJsError("  ResizeObserver loop limit exceeded (file:///index.html:0:0) "));
+
+        assertFalse(WebViewer.isBenignJsError(null));
+        assertFalse(WebViewer.isBenignJsError(""));
+        assertFalse(WebViewer.isBenignJsError("   "));
+        assertFalse(WebViewer.isBenignJsError("TypeError: x is not a function"));
+        assertFalse(WebViewer.isBenignJsError("ReferenceError: foo is not defined"));
+    }
+
+    @Test
+    void externalPluginGetsPluginClassLoaderAsTcclAndDetachedBuiltInsStaySafe(@TempDir Path tempDir) throws Exception {
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        Path pluginsDir = Files.createDirectory(webRoot.resolve("plugins"));
+        writeManifestPluginJar(pluginsDir.resolve("01-tccl.jar"), CapturesTcclPlugin.class.getName());
+
+        ClassLoader callerTccl = Thread.currentThread().getContextClassLoader();
+        WebViewer viewer = new WebViewer();
+        try {
+            viewer.startUp(null, null, webRoot);
+            assertNotNull(capturedCtorTccl);
+            assertNotNull(capturedInitTccl);
+            assertNotSame(callerTccl, capturedCtorTccl);
+            assertSame(capturedCtorTccl, capturedInitTccl);
+            assertInstanceOf(java.net.URLClassLoader.class, capturedCtorTccl);
+            assertSame(callerTccl, Thread.currentThread().getContextClassLoader(),
+                    "Caller TCCL must be restored after plugin loading");
+        } finally {
+            viewer.cleanUpNonUi();
+        }
+
+        SoemPlugin detachedSoem = new SoemPlugin(new Soem());
+        assertNull(detachedSoem.stage());
+        assertTrue(detachedSoem.icons().isEmpty());
+        assertNull(detachedSoem.webEngine());
+        assertNull(detachedSoem.webPath());
+
+        LaddersPlugin detachedLadders = new LaddersPlugin(new Soem(), null);
+        assertNull(detachedLadders.stage());
+        assertTrue(detachedLadders.icons().isEmpty());
+        assertNull(detachedLadders.webEngine());
+        assertNull(detachedLadders.webPath());
+
+        TrackingStageSettingsPlugin popupSettings = new TrackingStageSettingsPlugin();
+        WebPluginManager manager = new WebPluginManager();
+        java.util.concurrent.atomic.AtomicBoolean cleanedUp = new java.util.concurrent.atomic.AtomicBoolean(false);
+        WebViewer host = new WebViewer();
+        WebViewerPlugin parentPlugin = new FirstJarPlugin();
+        manager.registerPopupPlugins(host, List.of(parentPlugin), LadderTheme.DARK, cleanedUp);
+        java.lang.reflect.Field field = WebPluginManager.class.getDeclaredField("popupStageSettings_");
+        field.setAccessible(true);
+        field.set(manager, popupSettings);
+        manager.closeAll(host);
+        assertTrue(popupSettings.closed, "Popup closeAll must close its owned popup StageSettingsPlugin");
+        assertTrue(CLOSE_ORDER.isEmpty(), "Popup closeAll must not close parent-owned plugins");
     }
 }

@@ -68,8 +68,8 @@ class DesignWebControllerTest {
         }
         assertEquals(I18n.LANG_JA, loaded.getProperty("LANGUAGE"));
         assertEquals("false", loaded.getProperty("STAGE_MAXIMIZED"));
-        assertEquals("640.0", loaded.getProperty("STAGE_WIDTH"));
-        assertEquals("480.0", loaded.getProperty("STAGE_HEIGHT"));
+        assertEquals("960.0", loaded.getProperty("STAGE_WIDTH"));
+        assertEquals("640.0", loaded.getProperty("STAGE_HEIGHT"));
         assertEquals("LIGHT", loaded.getProperty("THEME"));
         assertEquals("1.0", loaded.getProperty("WEB_ZOOM"));
         assertEquals("true", loaded.getProperty("VIEW_TOOLBAR"));

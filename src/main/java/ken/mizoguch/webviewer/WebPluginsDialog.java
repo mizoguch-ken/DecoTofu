@@ -144,6 +144,9 @@ final class WebPluginsDialog {
             instance_ = new WebPluginsDialog(owner, icons, theme);
         } else {
             instance_.applySceneTheme(theme);
+            instance_.applyLocalizedTexts();
+            instance_.updateFilter();
+            instance_.table_.refresh();
         }
         instance_.setRecords(records, webPath);
         I18n.addListener(instance_.localeListener_);

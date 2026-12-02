@@ -52,6 +52,7 @@ final class WebPluginManager {
     private final List<URLClassLoader> pluginLoaders_ = new ArrayList<>();
     private final List<PluginRecord> records_ = new ArrayList<>();
     private boolean ownsPlugins_;
+    private StageSettingsPlugin popupStageSettings_;
 
     boolean registerBuiltIns(WebViewerPlugin host, List<WebViewerPlugin> builtIns, AtomicBoolean cleanedUp) {
         List<WebViewerPlugin> initialized = new ArrayList<>(builtIns.size());
@@ -94,11 +95,13 @@ final class WebPluginManager {
         }
         List<WebViewerPlugin> popupPlugins = new ArrayList<>(parentPlugins.size());
         List<PluginRecord> popupRecords = new ArrayList<>(parentPlugins.size());
+        StageSettingsPlugin createdPopupSettings = null;
         for (WebViewerPlugin plugin : parentPlugins) {
             if (plugin instanceof StageSettingsPlugin) {
                 StageSettingsPlugin popupStageSettings = new StageSettingsPlugin();
                 popupStageSettings.applyTheme(theme);
                 popupStageSettings.initialize(popupHost);
+                createdPopupSettings = popupStageSettings;
                 popupPlugins.add(popupStageSettings);
                 popupRecords.add(new PluginRecord(
                         popupStageSettings.getClass().getSimpleName(),
@@ -122,6 +125,9 @@ final class WebPluginManager {
             if (!cleanedUp.get()) {
                 plugins_.addAll(popupPlugins);
                 records_.addAll(popupRecords);
+                if (createdPopupSettings != null) {
+                    popupStageSettings_ = createdPopupSettings;
+                }
             }
         }
     }
@@ -176,7 +182,9 @@ final class WebPluginManager {
             String fn = null;
             WebViewerPlugin webViewerPlugin = null;
 
+            ClassLoader previousTccl = Thread.currentThread().getContextClassLoader();
             try {
+                Thread.currentThread().setContextClassLoader(loader);
                 Class<?> clazz = loader.loadClass(mainClass);
                 if (!WebViewerPlugin.class.isAssignableFrom(clazz)) {
                     addRecord(new PluginRecord(mainClass, "", jarName, false,
@@ -226,6 +234,7 @@ final class WebPluginManager {
                         PluginStatus.FAILED, detail));
                 host.writeStackTrace(WebViewer.class.getName(), ex);
             } finally {
+                Thread.currentThread().setContextClassLoader(previousTccl);
                 if (!committed) {
                     // the jar holds no usable plugin : its file handle is released now
                     closePluginLoader(host, loader);
@@ -275,18 +284,45 @@ final class WebPluginManager {
         return array.toString();
     }
 
+    void applyPopupTheme(LadderTheme theme) {
+        StageSettingsPlugin popupSettings;
+        synchronized (pluginLock_) {
+            popupSettings = popupStageSettings_;
+        }
+        if (popupSettings != null) {
+            popupSettings.applyTheme(theme);
+        }
+    }
+
+    void notifyPopupLanguageChanged(Locale locale) {
+        StageSettingsPlugin popupSettings;
+        synchronized (pluginLock_) {
+            popupSettings = popupStageSettings_;
+        }
+        if (popupSettings != null) {
+            popupSettings.onLanguageChanged(locale);
+        }
+    }
+
     void closeAll(WebViewerPlugin host) {
         List<WebViewerPlugin> pluginsToClose = List.of();
+        StageSettingsPlugin popupSettingsToClose = null;
         List<URLClassLoader> loadersToClose;
         synchronized (pluginLock_) {
             if (ownsPlugins_) {
                 pluginsToClose = new ArrayList<>(plugins_);
                 ownsPlugins_ = false;
+            } else {
+                popupSettingsToClose = popupStageSettings_;
             }
+            popupStageSettings_ = null;
             plugins_.clear();
             loadersToClose = new ArrayList<>(pluginLoaders_);
             pluginLoaders_.clear();
             records_.clear();
+        }
+        if (popupSettingsToClose != null) {
+            safeClosePlugin(host, popupSettingsToClose);
         }
         for (int index = pluginsToClose.size() - 1; index >= 0; index--) {
             safeClosePlugin(host, pluginsToClose.get(index));

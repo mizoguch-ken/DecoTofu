@@ -69,10 +69,55 @@ public final class WebViewer implements WebViewerPlugin {
                 return;
             }
             String trimmed = message.trim();
+            if (isBenignJsError(trimmed)) {
+                return;
+            }
             if (trimmed.length() > MAX_MESSAGE_LENGTH) {
                 trimmed = trimmed.substring(0, MAX_MESSAGE_LENGTH) + "...";
             }
             Console.write(WebViewer.class.getName() + ".JS", trimmed, true);
+        }
+    }
+
+    static boolean isBenignJsError(String message) {
+        if (message == null) {
+            return false;
+        }
+        String lower = message.trim().toLowerCase(Locale.ROOT);
+        return lower.startsWith("resizeobserver loop completed with undelivered notifications")
+                || lower.startsWith("resizeobserver loop limit exceeded");
+    }
+
+    /**
+     * Restricted bridge exposed only on the built-in load-error page to trigger safe host navigation.
+     */
+    public final class ErrorPageBridge {
+
+        private ErrorPageBridge() {
+        }
+
+        public void retry() {
+            runOnFx(() -> {
+                if (!onErrorPage_.get()) {
+                    return;
+                }
+                String url = lastFailedUrl_;
+                if (isTrustedLocation(url, webPath_)) {
+                    load(url);
+                }
+            });
+        }
+
+        public void goHome() {
+            runOnFx(() -> {
+                if (!onErrorPage_.get()) {
+                    return;
+                }
+                String home = getHomeLocation();
+                if (isTrustedLocation(home, webPath_)) {
+                    WebViewer.this.goHome();
+                }
+            });
         }
     }
 
@@ -89,10 +134,13 @@ public final class WebViewer implements WebViewerPlugin {
     private volatile LaddersPlugin laddersPlugin_;
     private final WebPluginManager pluginManager_ = new WebPluginManager();
     private final List<Stage> popupStages_ = new ArrayList<>();
+    private final List<WebViewer> popupViewers_ = new ArrayList<>();
     private final JsErrorBridge jsErrorBridge_ = new JsErrorBridge();
+    private final ErrorPageBridge errorPageBridge_ = new ErrorPageBridge();
     private final Object listenerLock_ = new Object();
     private Consumer<Locale> languageListener_;
     private ChangeListener<Worker.State> loadWorkerListener_;
+    private ChangeListener<Boolean> loadRunningListener_;
     private ChangeListener<String> locationListener_;
     private ChangeListener<Number> historyIndexListener_;
     private volatile Runnable navigationStateListener_;
@@ -122,6 +170,17 @@ public final class WebViewer implements WebViewerPlugin {
         return workerState_;
     }
 
+    static boolean isLoadingState(Worker.State state) {
+        return (state == Worker.State.SCHEDULED) || (state == Worker.State.RUNNING);
+    }
+
+    public boolean isLoading() {
+        Worker.State state = (webEngine_ != null)
+                ? webEngine_.getLoadWorker().getState()
+                : workerState_;
+        return isLoadingState(state);
+    }
+
     /**
      *
      * @param stageSettingsPlugin
@@ -148,17 +207,28 @@ public final class WebViewer implements WebViewerPlugin {
 
     public void setTheme(LadderTheme theme) {
         LadderTheme resolved = (theme != null) ? theme : LadderTheme.LIGHT;
+        boolean changed = (resolved != theme_);
         theme_ = resolved;
-        notifyPluginThemeChanged(resolved.id());
-        if (onErrorPage_.get() && (webEngine_ != null)) {
-            runOnFx(() -> {
-                if (onErrorPage_.get() && (webEngine_ != null)) {
-                    loadingErrorPage_.set(true);
-                    webEngine_.loadContent(buildLoadErrorHtml(
-                            lastFailedUrl_, lastFailedDetail_, webPath_, getHomeLocation(), resolved));
-                }
-            });
+        if (!changed) {
+            return;
         }
+        notifyPluginThemeChanged(resolved.id());
+        pluginManager_.applyPopupTheme(resolved);
+        runOnFx(() -> {
+            for (WebViewer popup : new ArrayList<>(popupViewers_)) {
+                popup.setTheme(resolved);
+            }
+            for (Stage popupStage : new ArrayList<>(popupStages_)) {
+                if ((popupStage != null) && (popupStage.getScene() != null)) {
+                    LadderTheme.applyToScene(popupStage.getScene(), resolved);
+                }
+            }
+            if (onErrorPage_.get() && (webEngine_ != null)) {
+                loadingErrorPage_.set(true);
+                webEngine_.loadContent(buildLoadErrorHtml(
+                        lastFailedUrl_, lastFailedDetail_, webPath_, getHomeLocation(), resolved));
+            }
+        });
     }
 
     public LadderTheme getTheme() {
@@ -381,9 +451,25 @@ public final class WebViewer implements WebViewerPlugin {
                 webEngine_.loadContent(buildLoadErrorHtml(
                         lastFailedUrl_, lastFailedDetail_, webPath_, getHomeLocation(), theme_));
             }
+            for (WebViewer popup : new ArrayList<>(popupViewers_)) {
+                popup.notifyPopupLanguageChanged(locale);
+            }
             notifyNavigationState();
         };
         runOnFx(task);
+    }
+
+    void notifyPopupLanguageChanged(Locale locale) {
+        pluginManager_.notifyPopupLanguageChanged(locale);
+        if (onErrorPage_.get() && (webEngine_ != null)) {
+            loadingErrorPage_.set(true);
+            webEngine_.loadContent(buildLoadErrorHtml(
+                    lastFailedUrl_, lastFailedDetail_, webPath_, getHomeLocation(), theme_));
+        }
+        for (WebViewer popup : new ArrayList<>(popupViewers_)) {
+            popup.notifyPopupLanguageChanged(locale);
+        }
+        notifyNavigationState();
     }
 
     private void notifyPluginThemeChanged(String themeId) {
@@ -478,6 +564,9 @@ public final class WebViewer implements WebViewerPlugin {
                 Worker.State newValue) -> handleLoadState(newValue, webEngine_.getLocation());
         webEngine_.getLoadWorker().stateProperty().addListener(loadWorkerListener_);
 
+        loadRunningListener_ = (obs, oldVal, newVal) -> notifyNavigationState();
+        webEngine_.getLoadWorker().runningProperty().addListener(loadRunningListener_);
+
         locationListener_ = (obs, oldVal, newVal) -> notifyNavigationState();
         webEngine_.locationProperty().addListener(locationListener_);
 
@@ -528,6 +617,15 @@ public final class WebViewer implements WebViewerPlugin {
             Stage currentStage = stage_;
             if (currentStage != null) {
                 currentStage.setTitle(I18n.get("web.loadFailed.title"));
+            }
+            if (webEngine_ != null) {
+                try {
+                    JSObject window = (JSObject) webEngine_.executeScript("window");
+                    if (window != null) {
+                        window.setMember("__decotofuErrorPage", errorPageBridge_);
+                    }
+                } catch (JSException | ClassCastException | SecurityException ignored) {
+                }
             }
             notifyNavigationState();
             return;
@@ -604,7 +702,13 @@ public final class WebViewer implements WebViewerPlugin {
                     window.__decotofuJsErrorInstalled = true;
                     window.addEventListener('error', function (ev) {
                         try {
-                            var msg = (ev && ev.message) ? ev.message : 'Uncaught JavaScript error';
+                            var rawMsg = (ev && ev.message) ? String(ev.message) : '';
+                            var lowerMsg = rawMsg.trim().toLowerCase();
+                            if (lowerMsg.indexOf('resizeobserver loop completed with undelivered notifications') === 0
+                                    || lowerMsg.indexOf('resizeobserver loop limit exceeded') === 0) {
+                                return;
+                            }
+                            var msg = rawMsg ? rawMsg : 'Uncaught JavaScript error';
                             if (ev && ev.filename) {
                                 msg += ' (' + ev.filename + ':' + (ev.lineno || 0) + ':' + (ev.colno || 0) + ')';
                             }
@@ -653,28 +757,29 @@ public final class WebViewer implements WebViewerPlugin {
                 .append("p{margin:0 0 18px;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word;color:")
                 .append(subFg).append(";}")
                 .append(".actions{display:flex;flex-wrap:wrap;gap:8px;}")
-                .append("a.btn{display:inline-block;padding:8px 14px;background:").append(secBg)
+                .append("button.btn{display:inline-block;padding:8px 14px;background:").append(secBg)
                 .append(";color:").append(fg).append(";border:1px solid ").append(secBorder)
-                .append(";text-decoration:none;border-radius:5px;font-size:13px;}")
-                .append("a.btn.primary{background:").append(primaryBg).append(";border-color:").append(primaryBg)
+                .append(";border-radius:5px;font-size:13px;font-family:inherit;cursor:pointer;}")
+                .append("button.btn.primary{background:").append(primaryBg).append(";border-color:").append(primaryBg)
                 .append(";color:#ffffff;}")
+                .append("button.btn:hover{opacity:0.9;}")
                 .append("</style></head><body><div class='card'><h1>")
                 .append(title)
                 .append("</h1><p>")
                 .append(message)
                 .append("</p><div class='actions'>");
         if (isTrustedLocation(failedUrl, webPath)) {
-            html.append("<a class='btn primary' href='").append(escapeHtml(failedUrl)).append("'>")
+            html.append("<button type='button' class='btn primary' onclick='if(window.__decotofuErrorPage)window.__decotofuErrorPage.retry();'>")
                     .append(escapeHtml(I18n.get("web.loadFailed.retry")))
-                    .append("</a>");
+                    .append("</button>");
         }
         String resolvedHome = ((homeLocation != null) && !homeLocation.isEmpty())
                 ? homeLocation
                 : ((webPath != null) ? webPath.resolve("index.html").toUri().toString() : null);
         if (isTrustedLocation(resolvedHome, webPath) && !resolvedHome.equals(failedUrl)) {
-            html.append("<a class='btn' href='").append(escapeHtml(resolvedHome)).append("'>")
+            html.append("<button type='button' class='btn' onclick='if(window.__decotofuErrorPage)window.__decotofuErrorPage.goHome();'>")
                     .append(escapeHtml(I18n.get("web.loadFailed.home")))
-                    .append("</a>");
+                    .append("</button>");
         }
         html.append("</div></div></body></html>");
         return html.toString();
@@ -706,12 +811,17 @@ public final class WebViewer implements WebViewerPlugin {
             }
         }
         popupStages_.clear();
+        popupViewers_.clear();
         navigationStateListener_ = null;
         statusTextListener_ = null;
         if (webEngine_ != null) {
             if (loadWorkerListener_ != null) {
                 webEngine_.getLoadWorker().stateProperty().removeListener(loadWorkerListener_);
                 loadWorkerListener_ = null;
+            }
+            if (loadRunningListener_ != null) {
+                webEngine_.getLoadWorker().runningProperty().removeListener(loadRunningListener_);
+                loadRunningListener_ = null;
             }
             if (locationListener_ != null) {
                 webEngine_.locationProperty().removeListener(locationListener_);
@@ -790,15 +900,19 @@ public final class WebViewer implements WebViewerPlugin {
             WebViewer viewer = new WebViewer(view);
             viewer.setTheme(theme_);
 
-            stage.setScene(new Scene(view));
+            Scene popupScene = new Scene(view);
+            LadderTheme.applyToScene(popupScene, theme_);
+            stage.setScene(popupScene);
             List<Image> icons = icons_;
             if ((icons != null) && !icons.isEmpty()) {
                 stage.getIcons().addAll(icons);
             }
             stage.setResizable(param.isResizable());
             popupStages_.add(stage);
+            popupViewers_.add(viewer);
             stage.setOnHidden((WindowEvent event) -> {
                 popupStages_.remove(stage);
+                popupViewers_.remove(viewer);
                 viewer.cleanUp();
             });
             viewer.startUpPopup(stage, icons, webPath_, pluginManager_.snapshotPlugins());

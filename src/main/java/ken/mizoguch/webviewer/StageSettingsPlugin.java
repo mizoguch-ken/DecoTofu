@@ -914,6 +914,20 @@ public class StageSettingsPlugin implements WebViewerPlugin {
     }
 
     @Override
+    public void onLanguageChanged(Locale locale) {
+        Locale target = (locale != null) ? locale : I18n.getLocale();
+        runOnFx(() -> {
+            if ((licensesAlert_ != null) && licensesAlert_.isShowing()) {
+                licensesAlert_.setTitle(I18n.get(target, "stage.licenses.title"));
+            }
+            if ((versionAlert_ != null) && versionAlert_.isShowing()) {
+                versionAlert_.setTitle(I18n.get(target, "stage.version.title"));
+                versionAlert_.setContentText(I18n.get(target, "stage.version.content", getVersion()));
+            }
+        });
+    }
+
+    @Override
     public void writeStackTrace(String name, Throwable throwable) {
         WebViewerPlugin viewer = webViewer_;
         if (viewer != null) {

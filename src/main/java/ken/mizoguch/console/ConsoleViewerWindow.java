@@ -147,6 +147,7 @@ public final class ConsoleViewerWindow {
             instance_ = new ConsoleViewerWindow(owner, icons, stylesheetUrl);
         } else {
             instance_.applySceneStylesheet(stylesheetUrl);
+            instance_.applyLocalizedTexts();
         }
         instance_.reloadFromConsole();
         Console.addListener(instance_.logListener_);

@@ -273,6 +273,7 @@ final class SoemMonitorDialog {
         } else {
             instance_.ladders_ = ladders;
             instance_.applySceneTheme(theme);
+            instance_.applyLocalizedTexts();
         }
         I18n.addListener(instance_.localeListener_);
         instance_.refreshData();

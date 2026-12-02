@@ -477,8 +477,7 @@ public class DesignWebController implements Initializable {
             if ((boxFindBar != null) && boxFindBar.isVisible()) {
                 hideFindBar();
                 event.consume();
-            } else if ((webViewer_ != null) && (webViewer_.getWebEngine() != null)
-                    && webViewer_.getWebEngine().getLoadWorker().isRunning()) {
+            } else if ((webViewer_ != null) && webViewer_.isLoading()) {
                 webViewer_.stopLoading();
                 event.consume();
             }
@@ -569,7 +568,7 @@ public class DesignWebController implements Initializable {
                 if (viewer == null) {
                     return;
                 }
-                if ((viewer.getWebEngine() != null) && viewer.getWebEngine().getLoadWorker().isRunning()) {
+                if (viewer.isLoading()) {
                     viewer.stopLoading();
                 } else {
                     viewer.reload();
@@ -801,17 +800,19 @@ public class DesignWebController implements Initializable {
 
     private void applyTheme(LadderTheme theme, boolean persist) {
         LadderTheme resolved = (theme != null) ? theme : LadderTheme.LIGHT;
-        boolean changed = (resolved != currentTheme_);
+        if (resolved == currentTheme_) {
+            return;
+        }
         currentTheme_ = resolved;
         applyThemeToShell();
-        if (changed) {
-            DesignLaddersController lc = laddersController_;
-            if (lc != null) {
-                lc.setTheme(resolved);
-            }
-            if (persist) {
-                persistCurrentProperties();
-            }
+        DesignLaddersController lc = laddersController_;
+        if (lc != null) {
+            lc.setTheme(resolved);
+        } else {
+            ConsoleViewerWindow.applyStylesheet(LadderTheme.resolveStylesheetUrl(resolved));
+        }
+        if (persist) {
+            persistCurrentProperties();
         }
     }
 
@@ -911,7 +912,7 @@ public class DesignWebController implements Initializable {
         if (viewer == null) {
             return;
         }
-        boolean running = (viewer.getWebEngine() != null) && viewer.getWebEngine().getLoadWorker().isRunning();
+        boolean running = viewer.isLoading();
         boolean errorPage = viewer.isOnErrorPage();
         boolean trusted = viewer.isCurrentLocationTrusted();
         String location = (viewer.getWebEngine() != null) ? viewer.getWebEngine().getLocation() : null;

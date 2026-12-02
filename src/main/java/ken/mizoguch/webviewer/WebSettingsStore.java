@@ -20,8 +20,8 @@ import ken.mizoguch.ladders.LadderTheme;
  */
 final class WebSettingsStore {
 
-    static final double DEFAULT_STAGE_WIDTH = 640.0;
-    static final double DEFAULT_STAGE_HEIGHT = 480.0;
+    static final double DEFAULT_STAGE_WIDTH = 960.0;
+    static final double DEFAULT_STAGE_HEIGHT = 640.0;
     static final double MIN_ZOOM = 0.5;
     static final double MAX_ZOOM = 2.0;
     static final double DEFAULT_ZOOM = 1.0;
