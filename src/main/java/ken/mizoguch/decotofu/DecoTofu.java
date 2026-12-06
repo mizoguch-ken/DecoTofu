@@ -6,6 +6,7 @@
 package ken.mizoguch.decotofu;
 
 import ken.mizoguch.webviewer.DesignWebController;
+import ken.mizoguch.webviewer.WebSslTrust;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -42,6 +43,7 @@ public class DecoTofu extends Application {
 
     @Override
     public void start(Stage stage) throws Exception {
+        WebSslTrust.installDefaultIfEnabled();
         JavaLibrary.setClassName(this.getClass().getSimpleName());
 
         List<Image> icons = loadIcons(
@@ -76,6 +78,7 @@ public class DecoTofu extends Application {
      * @param args the command line arguments
      */
     public static void main(String[] args) {
+        WebSslTrust.installDefaultIfEnabled();
         launch(args);
     }
 }

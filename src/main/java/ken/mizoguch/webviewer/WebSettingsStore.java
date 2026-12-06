@@ -7,7 +7,11 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 import javafx.geometry.Rectangle2D;
 import javafx.stage.Screen;
 import ken.mizoguch.console.Console;
@@ -20,6 +24,9 @@ import ken.mizoguch.ladders.LadderTheme;
  */
 final class WebSettingsStore {
 
+    static final String KEY_TRUSTED_ORIGINS = "TRUSTED_ORIGINS";
+    static final String KEY_DOWNLOAD_MODE = "DOWNLOAD_MODE";
+    static final String KEY_DOWNLOAD_DIR = "DOWNLOAD_DIR";
     static final double DEFAULT_STAGE_WIDTH = 960.0;
     static final double DEFAULT_STAGE_HEIGHT = 640.0;
     static final double MIN_ZOOM = 0.5;
@@ -39,6 +46,9 @@ final class WebSettingsStore {
         double webZoom = DEFAULT_ZOOM;
         boolean toolbarVisible = true;
         boolean statusBarVisible = true;
+        List<String> trustedOrigins = new ArrayList<>();
+        WebDownloadSupport.DownloadMode downloadMode = WebDownloadSupport.DownloadMode.ASK;
+        String downloadDir = "";
     }
 
     record LoadResult(boolean loaded, Settings settings) {
@@ -104,6 +114,10 @@ final class WebSettingsStore {
             s.webZoom = clampZoom(parsePositiveDouble(properties, "WEB_ZOOM", DEFAULT_ZOOM));
             s.toolbarVisible = parseBooleanProperty(properties, "VIEW_TOOLBAR", true);
             s.statusBarVisible = parseBooleanProperty(properties, "VIEW_STATUS_BAR", true);
+            s.trustedOrigins = new ArrayList<>(
+                    WebOriginPolicy.parseTrustedOrigins(properties.getProperty(KEY_TRUSTED_ORIGINS)));
+            s.downloadMode = WebDownloadSupport.DownloadMode.parse(properties.getProperty(KEY_DOWNLOAD_MODE));
+            s.downloadDir = WebDownloadSupport.normalizeConfiguredDir(properties.getProperty(KEY_DOWNLOAD_DIR));
             return new LoadResult(true, s);
         } catch (IOException ex) {
             Console.writeStackTrace(DesignWebController.class.getName(), ex);
@@ -142,6 +156,26 @@ final class WebSettingsStore {
             properties.setProperty("WEB_ZOOM", Double.toString(clampZoom(s.webZoom)));
             properties.setProperty("VIEW_TOOLBAR", Boolean.toString(s.toolbarVisible));
             properties.setProperty("VIEW_STATUS_BAR", Boolean.toString(s.statusBarVisible));
+            Set<String> normalizedOrigins = new LinkedHashSet<>();
+            if (s.trustedOrigins != null) {
+                for (String origin : s.trustedOrigins) {
+                    String normalized = WebOriginPolicy.normalizeOrigin(origin);
+                    if (normalized != null) {
+                        normalizedOrigins.add(normalized);
+                    }
+                }
+            }
+            if (!normalizedOrigins.isEmpty()) {
+                properties.setProperty(KEY_TRUSTED_ORIGINS, String.join(",", normalizedOrigins));
+            }
+            WebDownloadSupport.DownloadMode mode = (s.downloadMode != null)
+                    ? s.downloadMode
+                    : WebDownloadSupport.DownloadMode.ASK;
+            properties.setProperty(KEY_DOWNLOAD_MODE, mode.name());
+            String normalizedDir = WebDownloadSupport.normalizeConfiguredDir(s.downloadDir);
+            if (!normalizedDir.isEmpty()) {
+                properties.setProperty(KEY_DOWNLOAD_DIR, normalizedDir);
+            }
 
             tempFile = Files.createTempFile(parent, ".properties-", ".tmp");
             try (OutputStream outputStream = Files.newOutputStream(tempFile)) {

@@ -51,6 +51,8 @@
                   <CheckMenuItem fx:id="menuFullScreen" mnemonicParsing="false" text="Full Screen" />
                   <SeparatorMenuItem mnemonicParsing="false" />
                   <MenuItem fx:id="menuOpenLocalPage" mnemonicParsing="false" text="Open Local Page..." />
+                  <MenuItem fx:id="menuTrustedOrigins" mnemonicParsing="false" text="Trusted Origins..." />
+                  <MenuItem fx:id="menuDownloadSettings" mnemonicParsing="false" text="Download Settings..." />
                   <SeparatorMenuItem mnemonicParsing="false" />
                   <MenuItem fx:id="menuLicenses" mnemonicParsing="false" text="Licenses" />
                   <MenuItem fx:id="menuVersion" mnemonicParsing="false" text="Version" />
@@ -62,6 +64,7 @@
       <HBox fx:id="boxUntrustedBanner" alignment="CENTER_LEFT" managed="false" spacing="8.0" styleClass="web-untrusted-banner" visible="false">
          <children>
             <Label fx:id="lblUntrustedBanner" maxWidth="1.7976931348623157E308" styleClass="web-untrusted-banner-label" text="Untrusted origin" HBox.hgrow="ALWAYS" />
+            <Button fx:id="btnBannerTrust" focusTraversable="false" mnemonicParsing="false" text="Trust This Origin..." />
             <Button fx:id="btnBannerHome" focusTraversable="false" mnemonicParsing="false" text="Return Home" />
          </children>
       </HBox>

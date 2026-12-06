@@ -2,6 +2,7 @@ package ken.mizoguch.webviewer;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import ken.mizoguch.decotofu.I18n;
 import ken.mizoguch.ladders.LadderTheme;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,10 @@ class WebSettingsStoreTest {
         s.webZoom = 1.3;
         s.toolbarVisible = false;
         s.statusBarVisible = false;
+        s.trustedOrigins = List.of("https://llama.mizog.net/chat", "http://localhost:8080/",
+                "HTTPS://LLAMA.MIZOG.NET:443");
+        s.downloadMode = WebDownloadSupport.DownloadMode.AUTO;
+        s.downloadDir = "  C:\\Downloads\\DecoTofu  ";
 
         assertTrue(WebSettingsStore.save(file, s));
         assertTrue(Files.isRegularFile(file));
@@ -45,6 +50,9 @@ class WebSettingsStoreTest {
         assertEquals(1.3, loaded.webZoom);
         assertFalse(loaded.toolbarVisible);
         assertFalse(loaded.statusBarVisible);
+        assertEquals(List.of("https://llama.mizog.net", "http://localhost:8080"), loaded.trustedOrigins);
+        assertEquals(WebDownloadSupport.DownloadMode.AUTO, loaded.downloadMode);
+        assertEquals("C:\\Downloads\\DecoTofu", loaded.downloadDir);
     }
 
     @Test
@@ -56,6 +64,8 @@ class WebSettingsStoreTest {
         assertEquals(WebSettingsStore.DEFAULT_ZOOM, missing.settings().webZoom);
         assertTrue(missing.settings().toolbarVisible);
         assertTrue(missing.settings().statusBarVisible);
+        assertEquals(WebDownloadSupport.DownloadMode.ASK, missing.settings().downloadMode);
+        assertEquals("", missing.settings().downloadDir);
 
         Path corrupt = tempDir.resolve("corrupt.xml");
         Files.writeString(corrupt, """
@@ -67,6 +77,9 @@ class WebSettingsStoreTest {
                 <entry key="STAGE_HEIGHT">not-a-number</entry>
                 <entry key="STAGE_X">NaN</entry>
                 <entry key="WEB_ZOOM">99.0</entry>
+                <entry key="TRUSTED_ORIGINS">https://llama.mizog.net/path, invalid-url, file:///C:/bad, http://LOCALHOST:80</entry>
+                <entry key="DOWNLOAD_MODE">invalid_mode</entry>
+                <entry key="DOWNLOAD_DIR">   </entry>
                 </properties>
                 """);
         WebSettingsStore.LoadResult res = WebSettingsStore.load(corrupt);
@@ -76,6 +89,9 @@ class WebSettingsStoreTest {
         assertEquals(WebSettingsStore.DEFAULT_STAGE_HEIGHT, res.settings().stageHeight);
         assertTrue(Double.isNaN(res.settings().stageX));
         assertEquals(WebSettingsStore.MAX_ZOOM, res.settings().webZoom);
+        assertEquals(List.of("https://llama.mizog.net", "http://localhost"), res.settings().trustedOrigins);
+        assertEquals(WebDownloadSupport.DownloadMode.ASK, res.settings().downloadMode);
+        assertEquals("", res.settings().downloadDir);
     }
 
     @Test

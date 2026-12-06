@@ -1078,6 +1078,11 @@ public class LaddersPlugin implements WebViewerPlugin {
     }
 
     @Override
+    public PopupPolicy popupPolicy() {
+        return PopupPolicy.SHARED;
+    }
+
+    @Override
     public void initialize(WebViewerPlugin webViewer) {
         webViewer_ = webViewer;
         webEngine_ = (webViewer != null) ? webViewer.webEngine() : null;

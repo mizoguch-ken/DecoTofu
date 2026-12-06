@@ -39,10 +39,8 @@
 mvn package
 ```
 
-* Creates the shaded executable JAR with all Maven dependencies at `target/DecoTofu.jar`.
-  * すべての Maven 依存ライブラリを含む実行可能 JAR が `target/DecoTofu.jar` として生成されます。
-* Also generates `target/DecoTofu-2026.09.12-bin.jar` and `dependency-reduced-pom.xml` (not tracked in Git).
-  * `target/DecoTofu-2026.09.12-bin.jar` および `dependency-reduced-pom.xml`（Git 管理外）も同時に生成されます。
+* Creates the shaded executable JAR with all Maven dependencies at `target/DecoTofu.jar` (alongside the unshaded `target/DecoTofu-2026.09.12.jar`; neither is tracked in Git).
+  * すべての Maven 依存ライブラリを含む実行可能 JAR が `target/DecoTofu.jar` として生成されます（非シェードの `target/DecoTofu-2026.09.12.jar` も生成、いずれも Git 管理外）。
 
 ### Run Unit Tests / ユニットテストの実行
 
@@ -67,8 +65,8 @@ java -jar target/DecoTofu.jar
   * **WebViewer シェルとショートカット**: 開閉可能なツールバー（`Ctrl+Shift+B`）およびステータスバー（`VIEW_TOOLBAR` / `VIEW_STATUS_BAR`）を備え、戻る（`Alt+Left`）・進む（`Alt+Right`）・スマート再読み込み/停止（`F5` / `Ctrl+R` / `Esc`）・ホーム（`Alt+Home`）・ローカル HTML 開く・`Ladders`（`Ctrl+Shift+L`）/ `SOEM`（`Ctrl+Shift+M`）/ `Console`（`Ctrl+Shift+C`、未読エラー件数表示）/ `Plug-ins` 一覧、ズーム（`Ctrl+=` / `Ctrl+-` / `Ctrl+0` / `Ctrl+ホイール`）、ページ内検索（`Ctrl+F`）、フルスクリーン（`F11`）、Light/Dark テーマ同期、および信頼外オリジン遷移時の警告バナーを提供します。
 * **Window Title**: Synchronized with the `<title>` of the loaded HTML page (appending `— [Untrusted]` / `— [信頼外オリジン]` when visiting an untrusted origin).
   * **ウィンドウタイトル**: 読み込まれた HTML ページの `<title>` がウィンドウタイトルになります（信頼外オリジン表示時は `— [信頼外オリジン]` が付きます）。
-* **Window Settings (`properties.xml`)**: Persists `STAGE_MAXIMIZED`, `STAGE_WIDTH`, `STAGE_HEIGHT`, `STAGE_X`, `STAGE_Y`, `THEME`, `WEB_ZOOM`, `VIEW_TOOLBAR`, `VIEW_STATUS_BAR`, and `LANGUAGE` (`auto` / `en` / `ja`). If `properties.xml` contains a corrupted value, it is reported to the console and replaced with its default value (`640.0` × `480.0`, `THEME` `LIGHT`, `WEB_ZOOM` `1.0`, `LANGUAGE` `auto`).
-  * **ウィンドウ設定 (`properties.xml`)**: `STAGE_MAXIMIZED`、`STAGE_WIDTH`、`STAGE_HEIGHT`、`STAGE_X`、`STAGE_Y`、`THEME`、`WEB_ZOOM`、`VIEW_TOOLBAR`、`VIEW_STATUS_BAR`、および `LANGUAGE`（`auto` / `en` / `ja`）を保存します。破損した値がある場合はコンソールに報告され、既定値（`640.0` × `480.0`、`THEME` `LIGHT`、`WEB_ZOOM` `1.0`、`LANGUAGE` `auto`）が使用されます。
+* **Window Settings (`properties.xml`)**: Persists `STAGE_MAXIMIZED`, `STAGE_WIDTH`, `STAGE_HEIGHT`, `STAGE_X`, `STAGE_Y`, `THEME`, `WEB_ZOOM`, `VIEW_TOOLBAR`, `VIEW_STATUS_BAR`, `LANGUAGE` (`auto` / `en` / `ja`), `TRUSTED_ORIGINS`, `DOWNLOAD_MODE` (`ASK` / `AUTO`), and `DOWNLOAD_DIR`. If `properties.xml` contains a corrupted value, it is reported to the console and replaced with its default value (`960.0` × `640.0`, `THEME` `LIGHT`, `WEB_ZOOM` `1.0`, `LANGUAGE` `auto`, `DOWNLOAD_MODE` `ASK`).
+  * **ウィンドウ設定 (`properties.xml`)**: `STAGE_MAXIMIZED`、`STAGE_WIDTH`、`STAGE_HEIGHT`、`STAGE_X`、`STAGE_Y`、`THEME`、`WEB_ZOOM`、`VIEW_TOOLBAR`、`VIEW_STATUS_BAR`、`LANGUAGE`（`auto` / `en` / `ja`）、`TRUSTED_ORIGINS`、`DOWNLOAD_MODE`（`ASK` / `AUTO`）、および `DOWNLOAD_DIR` を保存します。破損した値がある場合はコンソールに報告され、既定値（`960.0` × `640.0`、`THEME` `LIGHT`、`WEB_ZOOM` `1.0`、`LANGUAGE` `auto`、`DOWNLOAD_MODE` `ASK`）が使用されます。
 * **Multilingual Support (`en` / `ja`)**: UI menus, dialogs, ladder command catalog, diff viewer, console logs, and `WebPlugins` messages support English and Japanese, automatically following the OS display locale (`auto`) or switching live via the Ladder Editor `View > Language` menu and `stage.setLanguage(...)` (propagated via system property `decotofu.language` and `WebViewerPlugin.onLanguageChanged(Locale)`).
   * **多言語対応 (`en` / `ja`)**: 各種メニュー、ダイアログ、ラダーコマンド一覧、差分比較画面、コンソールログ、および `WebPlugins` プラグインのメッセージが英語・日本語に対応しています。初期設定は OS の表示ロケール（`auto`）に従い、ラダーエディタの「表示 > 言語」メニューおよび `stage.setLanguage(...)` から実行時に動的に切り替えられます（システムプロパティ `decotofu.language` および `WebViewerPlugin.onLanguageChanged(Locale)` 経由でプラグインへ即時反映されます）。
 * **Application Directory Resolution**: Uses the current working directory if it contains `properties.xml` or `web`; otherwise resolves from the directory containing `DecoTofu.jar` (or its classes directory, searching up to 3 parent directories), falling back to `java.class.path` (up to 3 parents) and finally `user.dir`.
@@ -145,8 +143,8 @@ java -jar target/DecoTofu.jar
 
 * **Loading**: Any JAR placed in `web/plugins/` whose `META-INF/MANIFEST.MF` `Main-Class` implements `ken.mizoguch.webviewer.plugin.WebViewerPlugin` is loaded at startup.
   * **読み込み**: `web/plugins/` ディレクトリに配置された JAR のうち、`MANIFEST.MF` の `Main-Class` が `ken.mizoguch.webviewer.plugin.WebViewerPlugin` を実装しているものが起動時に読み込まれます。
-* **JavaScript Binding**: The return value of `functionName()` becomes a property on the page's `window` object (`window.<functionName>`) when that property is `"undefined"` (pre-existing JavaScript globals are preserved), exposing all `public` methods of the plug-in class to JavaScript.
-  * **JavaScript バインディング**: `functionName()` の戻り値がページの `window` オブジェクト上にまだ未定義（`"undefined"`）である場合にのみ `window.<functionName>` として登録され（既存の JS グローバル変数は上書きされません）、プラグインの `public` メソッドが JavaScript から呼び出せるようになります。
+* **JavaScript Binding**: The return value of `functionName()` becomes a property on the page's `window` object (`window.<functionName>`) when that property is `"undefined"` (pre-existing JavaScript globals are preserved), exposing `plugin.jsApi()` to JavaScript.
+  * **JavaScript バインディング**: `functionName()` の戻り値がページの `window` オブジェクト上にまだ未定義（`"undefined"`）である場合にのみ `plugin.jsApi()` が `window.<functionName>` として登録され（既存の JS グローバル変数は上書きされません）、公開 API メソッドが JavaScript から呼び出せるようになります。
 * **Lifecycle**: In the main `WebViewer`, `plugin.initialize(this)` runs once at startup (before external `web/plugins/*.jar` plug-ins, after built-in `stage`, `soem`, and `ladders`), `plugin.state(newValue)` is called on every `WebEngine` state change, and when the page finishes loading (`Worker.State.SUCCEEDED`), plug-ins are bound to `window` and `setup()` in the page's JavaScript is automatically called if defined. Popup windows reuse the parent's plug-in instances without re-calling `initialize()`, `state()`, or `close()`. On application shutdown, `plugin.close()` is called on all owned plug-ins (a JavaScript `close()` function is not automatically called).
   * **ライフサイクル**: メインの `WebViewer` では起動時に `plugin.initialize(this)` が 1 度呼ばれ（組み込みの `stage`・`soem`・`ladders` の後、`web/plugins/*.jar` が初期化されます）、状態遷移ごとに `plugin.state(newValue)` が通知されます。ページ読み込み完了（`Worker.State.SUCCEEDED`）時に各プラグインが `window` にバインドされ、ページ側の `setup()` 関数が定義されていれば自動実行されます。ポップアップウィンドウは親のプラグインインスタンスを再利用し、`initialize()`・`state()`・`close()` は再呼び出ししません。アプリ終了時にはホストが各プラグインの Java `close()` メソッドを呼び出します（JS 側の `close()` 関数は自動呼び出しされません）。
 * **Fault Isolation**: A JAR whose `Main-Class` does not implement `WebViewerPlugin` is skipped; if a plug-in fails to load, the error is logged and remaining plug-ins continue loading.
@@ -154,7 +152,7 @@ java -jar target/DecoTofu.jar
 * **Official Plug-ins ([WebPlugins](https://github.com/mizoguch-ken/WebPlugins))**:
   * `CapAiClient.jar` (`capaiclient`), `CapAiClient2.jar` (`capaiclient2`), `CapAiClient3.jar` (`capaiclient3`), `CapAiServer.jar` (`capaiserver`)
   * `Db.jar` (`db`), `Dbg.jar` (`dbg`), `File.jar` (`file`), `Ftp.jar` (`ftp`), `Jasper.jar` (`jasper`)
-  * `Llm.jar` (`llm`), `OnlineArt.jar` (`onlineArt`), `Printer.jar` (`printer`), `Serial.jar` (`serial`), `WebCam.jar` (`webcam`)
+  * `Llm.jar` (`llm`), `OnlineArt.jar` (`onlineArt`), `Printer.jar` (`printer`), `Serial.jar` (`serial`), `WebAuto.jar` (`webauto`), `WebCam.jar` (`webcam`)
   * Each official plug-in provides `<plugin>.licenses()` to display the third-party licenses stored in its `licenses.txt`.
   * 各公式プラグインは `<plugin>.licenses()` メソッドを備えており、内包するライブラリのライセンス（`licenses.txt`）を表示できます。
 
@@ -278,8 +276,8 @@ When page loading reaches `Worker.State.SUCCEEDED`, DecoTofu binds three built-i
   * `ladders.fileOpen(...)` / `soem.load(...)` に渡された相対パスは、絶対パスでない限りまずカレントディレクトリ（存在する場合）を調べ、次にアプリケーションディレクトリ（存在する場合）を調べ、どちらも存在しない場合はカレントディレクトリ基準になります。
 * **Callback Name Validation / コールバック関数名の検証**: Callback names passed to `ladders.setOnTraceEvent(...)`, `soem.po2so(...)`, and `soem.setNotify*(...)` are validated against `^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*\z` to prevent script injection. Invalid strings are logged and rejected/ignored.
   * `ladders.setOnTraceEvent(...)`、`soem.po2so(...)`、`soem.setNotify*(...)` に渡すコールバック関数名は正規表現で検証され、不正なスクリプト文字列は拒否・無視されます。
-* **Inherited `WebViewerPlugin` Methods / 継承されるホスト共通メソッド**: Because JavaFX `WebView` exposes all `public` methods on bound Java objects, the 10 `WebViewerPlugin` methods (`initialize`, `functionName`, `state`, `close`, `stage`, `icons`, `webEngine`, `webPath`, `writeStackTrace`, `write`) are also callable on `stage`, `ladders`, and `soem` (plus 7 `SoemPluginListener` internal callback methods on `soem`). Usually JavaScript application code only needs the API methods documented below.
-  * JavaFX `WebView` の仕様上、`WebViewerPlugin` の 10 個の `public` メソッド（`soem` ではさらに `SoemPluginListener` の 7 メソッド）もオブジェクト上に公開されていますが、通常は下記の API メソッドを使用してください。
+* **`JsApi` Facade Encapsulation / `JsApi` ファサードによるカプセル化**: All three built-in objects (`stage`, `ladders`, and `soem`) and official external plug-ins expose dedicated `JsApi` facade objects via `WebViewerPlugin.jsApi()`, keeping host lifecycle (`initialize`, `state`, `close`) and internal listener/host methods hidden from page JavaScript.
+  * 組み込みの 3 オブジェクト（`stage`・`ladders`・`soem`）および公式外部プラグインは `WebViewerPlugin.jsApi()` を通じて専用の `JsApi` ファサードを公開するため、ホストのライフサイクルメソッド（`initialize`・`state`・`close`）や内部リスナーはページの JavaScript からは呼び出せません。
 
 ---
 
@@ -648,7 +646,7 @@ Controls an EtherCAT master built on [DecoTofu-SOEM](https://github.com/mizoguch
 
 #### Strict Lifecycle Order & Usage Example / 厳守すべき呼び出し順序と使用例
 
-1. **`soem.load(libraryPath)`** — Loads the native SOEM shared library once per JVM/plugin lifetime (`web/DecoTofu-SOEM.dll`, `.so`, or `.dylib`).
+1. **`soem.load(libraryPath)`** — Loads the native SOEM shared library once per JVM/plugin lifetime (`web/decotofusoem.dll`, `libdecotofusoem.so`, or `libdecotofusoem.dylib`).
 2. *(Optional)* **`soem.find_adapters()`** / **`soem.version()`** — Discover network interfaces.
 3. **`soem.init(ioSize)`** — Allocates native `ecx_contextt`, `ecx_parcelt`, and `ioSize`-byte IO map.
 4. *(Optional, **BEFORE `start`**)* **`soem.setOverlappedMode(...)`**, **`soem.setPackedMode(...)`**, **`soem.po2so(...)`** — Configure IO mapping mode and PRE_OP→SAFE_OP hooks.
@@ -679,7 +677,7 @@ window.onAllResumed = function () {
 };
 
 function setup() {
-    if (!soem.load("DecoTofu-SOEM.dll")) {
+    if (!soem.load("decotofusoem.dll")) {
         console.error("Failed to load SOEM library");
         return;
     }
@@ -704,14 +702,12 @@ function setup() {
 }
 ```
 
-#### Function Reference / 関数リファレンス (43 API methods)
+#### Function Reference / 関数リファレンス (41 API methods)
 
-##### A. Library Loading, Initialization, Configuration & Lifecycle (18 methods)
+##### A. Library Loading, Initialization, Configuration & Lifecycle (16 methods)
 
 | Signature / シグネチャ | Return & Behavior / 戻り値・仕様 |
 | :--- | :--- |
-| `Soem soem.getSoem()` | Returns the underlying Java `Soem` instance.<br>内部の `Soem` Java オブジェクトを返します。 |
-| `void soem.setState(Worker.State state)` | Sets the internal `Worker.State` directly (mirrors host `state()` updates).<br>内部の `Worker.State` を直接設定します。 |
 | `Boolean soem.load(String libraryPath)` | Resolves `libraryPath` via `PathResolver`, loads the shared library via JNR-FFI, and checks native ABI compatibility (`EC_MAXSLAVE=200`, `EC_MAXGROUP=2`). Can succeed only **once** per plugin instance (`false` if missing, incompatible, or already loaded).<br>共有ライブラリを 1 度だけロードし、ABI 互換性を検証します。 |
 | `Boolean soem.isLoaded()` | Returns `true` if the native SOEM library is loaded.<br>ライブラリがロード済みなら `true` を返します。 |
 | `Boolean soem.isRunning()` | Returns `true` if the cyclic thread exists and reached `OPERATIONAL`.<br>周期スレッドが稼働中（`OPERATIONAL` 到達済み）なら `true` を返します。 |
@@ -840,7 +836,7 @@ Serialized with default `Gson` (all `null` fields are omitted):
   * **Application**: [Build and Run](https://github.com/mizoguch-ken/DecoTofu/wiki/BuildAndRun), [WebViewer](https://github.com/mizoguch-ken/DecoTofu/wiki/WebViewer), [Script API](https://github.com/mizoguch-ken/DecoTofu/wiki/ScriptAPI), [Plug-ins](https://github.com/mizoguch-ken/DecoTofu/wiki/Plugins)
   * **Ladder Logic**: [Ladders](https://github.com/mizoguch-ken/DecoTofu/wiki/Ladders)
   * **EtherCAT**: [EtherCAT](https://github.com/mizoguch-ken/DecoTofu/wiki/EtherCAT) (see also [GcodeFX EtherCAT Wiki](https://github.com/mizoguch-ken/GcodeFX/wiki/EtherCAT) and [Example](https://github.com/mizoguch-ken/GcodeFX/wiki/EtherCAT#example))
-  * **Plug-ins**: [Serial](https://github.com/mizoguch-ken/DecoTofu/wiki/Serial), [Serial Test](https://github.com/mizoguch-ken/DecoTofu/wiki/SerialTest), [OnlineArt](https://github.com/mizoguch-ken/DecoTofu/wiki/OnlineArt), [Db](https://github.com/mizoguch-ken/DecoTofu/wiki/Db), [File](https://github.com/mizoguch-ken/DecoTofu/wiki/File), [Ftp](https://github.com/mizoguch-ken/DecoTofu/wiki/Ftp), [Jasper](https://github.com/mizoguch-ken/DecoTofu/wiki/Jasper), [WebCam](https://github.com/mizoguch-ken/DecoTofu/wiki/WebCam), [Dbg](https://github.com/mizoguch-ken/DecoTofu/wiki/Dbg), [CapAi](https://github.com/mizoguch-ken/DecoTofu/wiki/CapAi), and `Llm` / `Printer` (documented in [WebPlugins](https://github.com/mizoguch-ken/WebPlugins)).
+  * **Plug-ins**: [Serial](https://github.com/mizoguch-ken/DecoTofu/wiki/Serial), [Serial Test](https://github.com/mizoguch-ken/DecoTofu/wiki/SerialTest), [OnlineArt](https://github.com/mizoguch-ken/DecoTofu/wiki/OnlineArt), [Db](https://github.com/mizoguch-ken/DecoTofu/wiki/Db), [File](https://github.com/mizoguch-ken/DecoTofu/wiki/File), [Ftp](https://github.com/mizoguch-ken/DecoTofu/wiki/Ftp), [Jasper](https://github.com/mizoguch-ken/DecoTofu/wiki/Jasper), [WebCam](https://github.com/mizoguch-ken/DecoTofu/wiki/WebCam), [Dbg](https://github.com/mizoguch-ken/DecoTofu/wiki/Dbg), [CapAi](https://github.com/mizoguch-ken/DecoTofu/wiki/CapAi), and `Llm` / `Printer` / `WebAuto` (documented in [WebPlugins](https://github.com/mizoguch-ken/WebPlugins)).
 
 ---
 
@@ -853,7 +849,7 @@ Serialized with default `Gson` (all `null` fields are omitted):
 
 | Component / コンポーネント | License / ライセンス |
 | :--- | :--- |
-| **SOEM (Simple Open EtherCAT Master Library)** | GPL-2.0 with a special exception (an EtherCAT Master License from Beckhoff Automation GmbH is required for an EtherCAT network master) |
+| **SOEM (Simple Open EtherCAT Master Library)** | Dual-licensed: GPL-3.0 or Commercial License (an EtherCAT Master License from Beckhoff Automation GmbH is required for an EtherCAT network master) |
 | **Java Diff Utils** | Apache-2.0 |
 | **Gson** | Apache-2.0 |
 | **JNR-FFI, JFFI** | Apache-2.0 or LGPL-3.0 or later |

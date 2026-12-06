@@ -737,6 +737,11 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
         return jsApi_;
     }
 
+    @Override
+    public PopupPolicy popupPolicy() {
+        return PopupPolicy.SHARED;
+    }
+
     /**
      * check the name of a js function : the name and the arguments build the script of a
      * notification, so a name which comes from a web page can not carry an other

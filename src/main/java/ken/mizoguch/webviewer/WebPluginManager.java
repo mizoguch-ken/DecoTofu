@@ -31,6 +31,7 @@ final class WebPluginManager {
         LOADED,
         SKIPPED_DUPLICATE,
         SKIPPED_NON_PLUGIN,
+        SKIPPED_POPUP_DISABLED,
         FAILED
     }
 
@@ -50,6 +51,7 @@ final class WebPluginManager {
      * used, because a plugin loads its own classes and resources lazily.
      */
     private final List<URLClassLoader> pluginLoaders_ = new ArrayList<>();
+    private final List<WebViewerPlugin> popupOwnedPlugins_ = new ArrayList<>();
     private final List<PluginRecord> records_ = new ArrayList<>();
     private boolean ownsPlugins_;
     private StageSettingsPlugin popupStageSettings_;
@@ -94,42 +96,144 @@ final class WebPluginManager {
             return;
         }
         List<WebViewerPlugin> popupPlugins = new ArrayList<>(parentPlugins.size());
+        List<WebViewerPlugin> createdPopupOwned = new ArrayList<>();
         List<PluginRecord> popupRecords = new ArrayList<>(parentPlugins.size());
         StageSettingsPlugin createdPopupSettings = null;
         for (WebViewerPlugin plugin : parentPlugins) {
-            if (plugin instanceof StageSettingsPlugin) {
-                StageSettingsPlugin popupStageSettings = new StageSettingsPlugin();
-                popupStageSettings.applyTheme(theme);
-                popupStageSettings.initialize(popupHost);
-                createdPopupSettings = popupStageSettings;
-                popupPlugins.add(popupStageSettings);
-                popupRecords.add(new PluginRecord(
-                        popupStageSettings.getClass().getSimpleName(),
-                        safeFunctionName(popupStageSettings),
-                        "popup",
-                        true,
-                        PluginStatus.LOADED,
-                        ""));
-            } else if (plugin != null) {
-                popupPlugins.add(plugin);
+            if (plugin == null) {
+                continue;
+            }
+            boolean isBuiltIn = isBuiltInPlugin(plugin);
+            WebViewerPlugin.PopupPolicy policy;
+            try {
+                policy = plugin.popupPolicy();
+            } catch (LinkageError | RuntimeException ex) {
+                String detail = (ex.getMessage() != null) ? ex.getMessage() : ex.getClass().getSimpleName();
                 popupRecords.add(new PluginRecord(
                         plugin.getClass().getSimpleName(),
                         safeFunctionName(plugin),
                         "parent",
-                        false,
-                        PluginStatus.LOADED,
+                        isBuiltIn,
+                        PluginStatus.FAILED,
+                        detail));
+                if (popupHost != null) {
+                    popupHost.writeStackTrace(WebViewer.class.getName(), ex);
+                }
+                continue;
+            }
+            if (policy == null) {
+                policy = WebViewerPlugin.PopupPolicy.SHARED;
+            }
+            switch (policy) {
+                case ISOLATED -> {
+                    WebViewerPlugin popupInstance = createIsolatedPopupInstance(
+                            popupHost, plugin, theme, isBuiltIn, popupRecords);
+                    if (popupInstance != null) {
+                        popupPlugins.add(popupInstance);
+                        createdPopupOwned.add(popupInstance);
+                        if (popupInstance instanceof StageSettingsPlugin popupStage) {
+                            createdPopupSettings = popupStage;
+                        }
+                    }
+                }
+                case SHARED -> {
+                    popupPlugins.add(plugin);
+                    popupRecords.add(new PluginRecord(
+                            plugin.getClass().getSimpleName(),
+                            safeFunctionName(plugin),
+                            "parent",
+                            isBuiltIn,
+                            PluginStatus.LOADED,
+                            "shared"));
+                }
+                case NONE -> popupRecords.add(new PluginRecord(
+                        plugin.getClass().getSimpleName(),
+                        safeFunctionName(plugin),
+                        "parent",
+                        isBuiltIn,
+                        PluginStatus.SKIPPED_POPUP_DISABLED,
                         ""));
             }
         }
+        boolean aborted;
         synchronized (pluginLock_) {
-            if (!cleanedUp.get()) {
+            aborted = cleanedUp.get();
+            if (!aborted) {
                 plugins_.addAll(popupPlugins);
+                popupOwnedPlugins_.addAll(createdPopupOwned);
                 records_.addAll(popupRecords);
                 if (createdPopupSettings != null) {
                     popupStageSettings_ = createdPopupSettings;
                 }
             }
         }
+        if (aborted) {
+            for (int index = createdPopupOwned.size() - 1; index >= 0; index--) {
+                safeClosePlugin(popupHost, createdPopupOwned.get(index));
+            }
+        }
+    }
+
+    private static WebViewerPlugin createIsolatedPopupInstance(
+            WebViewerPlugin popupHost,
+            WebViewerPlugin parentPlugin,
+            LadderTheme theme,
+            boolean isBuiltIn,
+            List<PluginRecord> popupRecords) {
+        ClassLoader previousTccl = Thread.currentThread().getContextClassLoader();
+        WebViewerPlugin popupInstance = null;
+        boolean initializeAttempted = false;
+        try {
+            Thread.currentThread().setContextClassLoader(parentPlugin.getClass().getClassLoader());
+            popupInstance = parentPlugin.createPopupInstance();
+            if (popupInstance == null) {
+                popupRecords.add(new PluginRecord(
+                        parentPlugin.getClass().getSimpleName(),
+                        safeFunctionName(parentPlugin),
+                        "parent",
+                        isBuiltIn,
+                        PluginStatus.SKIPPED_POPUP_DISABLED,
+                        ""));
+                return null;
+            }
+            if (popupInstance instanceof StageSettingsPlugin popupStage) {
+                popupStage.applyTheme(theme);
+            }
+            initializeAttempted = true;
+            popupInstance.initialize(popupHost);
+            popupRecords.add(new PluginRecord(
+                    popupInstance.getClass().getSimpleName(),
+                    safeFunctionName(popupInstance),
+                    "popup",
+                    isBuiltIn,
+                    PluginStatus.LOADED,
+                    "isolated"));
+            return popupInstance;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            if (initializeAttempted && (popupInstance != null)) {
+                safeClosePlugin(popupHost, popupInstance);
+            }
+            String detail = (ex.getMessage() != null) ? ex.getMessage() : ex.getClass().getSimpleName();
+            popupRecords.add(new PluginRecord(
+                    parentPlugin.getClass().getSimpleName(),
+                    safeFunctionName(parentPlugin),
+                    "popup",
+                    isBuiltIn,
+                    PluginStatus.FAILED,
+                    detail));
+            if (popupHost != null) {
+                popupHost.writeStackTrace(WebViewer.class.getName(), ex);
+            }
+            return null;
+        } finally {
+            Thread.currentThread().setContextClassLoader(previousTccl);
+        }
+    }
+
+    private static boolean isBuiltInPlugin(WebViewerPlugin plugin) {
+        return (plugin instanceof StageSettingsPlugin)
+                || (plugin instanceof ken.mizoguch.soem.SoemPlugin)
+                || (plugin instanceof ken.mizoguch.ladders.LaddersPlugin);
     }
 
     void loadExternalPlugins(WebViewerPlugin host, Path webPath, AtomicBoolean cleanedUp) throws IOException {
@@ -174,8 +278,10 @@ final class WebPluginManager {
                         PluginStatus.SKIPPED_NON_PLUGIN, "No Main-Class"));
                 return;
             }
+            ClassLoader parentLoader = SharedPluginLibraries.resolveParentClassLoader(
+                    jarFile, getClass().getClassLoader());
             URLClassLoader loader = URLClassLoader.newInstance(
-                    new URL[] { pluginFile.toUri().toURL() }, getClass().getClassLoader());
+                    new URL[] { pluginFile.toUri().toURL() }, parentLoader);
             boolean committed = false;
             boolean registeredNameAdded = false;
             boolean initializeAttempted = false;
@@ -255,10 +361,10 @@ final class WebPluginManager {
 
     List<WebViewerPlugin> snapshotOwnedPlugins() {
         synchronized (pluginLock_) {
-            if (!ownsPlugins_ || plugins_.isEmpty()) {
-                return List.of();
+            if (ownsPlugins_) {
+                return plugins_.isEmpty() ? List.of() : new ArrayList<>(plugins_);
             }
-            return new ArrayList<>(plugins_);
+            return popupOwnedPlugins_.isEmpty() ? List.of() : new ArrayList<>(popupOwnedPlugins_);
         }
     }
 
@@ -294,35 +400,44 @@ final class WebPluginManager {
         }
     }
 
-    void notifyPopupLanguageChanged(Locale locale) {
-        StageSettingsPlugin popupSettings;
+    void notifyPopupLanguageChanged(WebViewerPlugin host, Locale locale) {
+        List<WebViewerPlugin> targets;
         synchronized (pluginLock_) {
-            popupSettings = popupStageSettings_;
+            targets = new ArrayList<>(popupOwnedPlugins_);
+            if ((popupStageSettings_ != null) && !containsIdentity(targets, popupStageSettings_)) {
+                targets.add(popupStageSettings_);
+            }
         }
-        if (popupSettings != null) {
-            popupSettings.onLanguageChanged(locale);
+        for (int index = 0, size = targets.size(); index < size; index++) {
+            try {
+                targets.get(index).onLanguageChanged(locale);
+            } catch (Exception ex) {
+                if (host != null) {
+                    host.writeStackTrace(WebViewer.class.getName(), ex);
+                }
+            }
         }
     }
 
     void closeAll(WebViewerPlugin host) {
-        List<WebViewerPlugin> pluginsToClose = List.of();
-        StageSettingsPlugin popupSettingsToClose = null;
+        List<WebViewerPlugin> pluginsToClose;
         List<URLClassLoader> loadersToClose;
         synchronized (pluginLock_) {
             if (ownsPlugins_) {
                 pluginsToClose = new ArrayList<>(plugins_);
                 ownsPlugins_ = false;
             } else {
-                popupSettingsToClose = popupStageSettings_;
+                pluginsToClose = new ArrayList<>(popupOwnedPlugins_);
+                if ((popupStageSettings_ != null) && !containsIdentity(pluginsToClose, popupStageSettings_)) {
+                    pluginsToClose.add(popupStageSettings_);
+                }
             }
+            popupOwnedPlugins_.clear();
             popupStageSettings_ = null;
             plugins_.clear();
             loadersToClose = new ArrayList<>(pluginLoaders_);
             pluginLoaders_.clear();
             records_.clear();
-        }
-        if (popupSettingsToClose != null) {
-            safeClosePlugin(host, popupSettingsToClose);
         }
         for (int index = pluginsToClose.size() - 1; index >= 0; index--) {
             safeClosePlugin(host, pluginsToClose.get(index));
@@ -331,6 +446,15 @@ final class WebPluginManager {
         for (int index = loadersToClose.size() - 1; index >= 0; index--) {
             closePluginLoader(host, loadersToClose.get(index));
         }
+    }
+
+    private static boolean containsIdentity(List<WebViewerPlugin> list, WebViewerPlugin target) {
+        for (int i = 0, size = list.size(); i < size; i++) {
+            if (list.get(i) == target) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void addRecord(PluginRecord record) {
@@ -352,7 +476,9 @@ final class WebPluginManager {
         try {
             plugin.close();
         } catch (Exception ex) {
-            host.writeStackTrace(WebViewer.class.getName(), ex);
+            if (host != null) {
+                host.writeStackTrace(WebViewer.class.getName(), ex);
+            }
         }
     }
 
@@ -360,7 +486,9 @@ final class WebPluginManager {
         try {
             loader.close();
         } catch (IOException ex) {
-            host.writeStackTrace(WebViewer.class.getName(), ex);
+            if (host != null) {
+                host.writeStackTrace(WebViewer.class.getName(), ex);
+            }
         }
     }
 }

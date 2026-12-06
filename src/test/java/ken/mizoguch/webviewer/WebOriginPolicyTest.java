@@ -3,6 +3,8 @@ package ken.mizoguch.webviewer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
 import ken.mizoguch.decotofu.I18n;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -68,5 +70,49 @@ class WebOriginPolicyTest {
         Assumptions.assumeTrue(symlinksSupported, "Symbolic links cannot be created in this environment");
 
         assertFalse(WebOriginPolicy.isTrustedLocation(linkOut.resolve("missing.html").toUri().toString(), webRoot));
+    }
+
+    @Test
+    void normalizeOriginAndAllowlistEnforceExactSchemeHostAndPort(@TempDir Path tempDir) throws Exception {
+        assertEquals("https://llama.mizog.net",
+                WebOriginPolicy.normalizeOrigin("  https://llama.mizog.net/chat?q=1#top  "));
+        assertEquals("https://llama.mizog.net",
+                WebOriginPolicy.normalizeOrigin("HTTPS://LLAMA.MIZOG.NET:443/"));
+        assertEquals("http://example.com",
+                WebOriginPolicy.normalizeOrigin("http://Example.COM:80/ui"));
+        assertEquals("http://localhost:8080",
+                WebOriginPolicy.normalizeOrigin("http://localhost:8080/api"));
+
+        assertNull(WebOriginPolicy.normalizeOrigin(null));
+        assertNull(WebOriginPolicy.normalizeOrigin("   "));
+        assertNull(WebOriginPolicy.normalizeOrigin("https://user:pass@llama.mizog.net/"));
+        assertNull(WebOriginPolicy.normalizeOrigin("https://*.mizog.net/"));
+        assertNull(WebOriginPolicy.normalizeOrigin("https://llama.mizog.net:"));
+        assertNull(WebOriginPolicy.normalizeOrigin("https://llama.mizog.net:0"));
+        assertNull(WebOriginPolicy.normalizeOrigin("file:///C:/web/index.html"));
+        assertNull(WebOriginPolicy.normalizeOrigin("ftp://llama.mizog.net"));
+        assertNull(WebOriginPolicy.normalizeOrigin("https://llama.mizog.net/with space"));
+
+        Set<String> parsed = WebOriginPolicy.parseTrustedOrigins(
+                " https://llama.mizog.net/chat , http://localhost:8080; invalid , HTTPS://LLAMA.MIZOG.NET:443 ");
+        assertEquals(List.of("https://llama.mizog.net", "http://localhost:8080"), List.copyOf(parsed));
+
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        assertTrue(WebOriginPolicy.isTrustedLocation("https://llama.mizog.net/chat?model=x", webRoot, parsed));
+        assertTrue(WebOriginPolicy.isTrustedLocation("https://llama.mizog.net:443/", null, parsed));
+        assertFalse(WebOriginPolicy.isTrustedLocation("http://llama.mizog.net/", webRoot, parsed));
+        assertFalse(WebOriginPolicy.isTrustedLocation("https://sub.llama.mizog.net/", webRoot, parsed));
+        assertFalse(WebOriginPolicy.isTrustedLocation("http://localhost:9090/", webRoot, parsed));
+        assertEquals("https://llama.mizog.net/chat",
+                WebOriginPolicy.formatDisplayLocation("https://llama.mizog.net/chat", webRoot));
+
+        assertEquals("https://llama.mizog.net",
+                WebOriginPolicy.normalizeOrigin("https://llama.mizog.net/search?q=foo*bar"));
+        assertEquals("https://xn--r8jz45g.jp",
+                WebOriginPolicy.normalizeOrigin("https://例え.jp/path"));
+        assertNull(WebOriginPolicy.normalizeOrigin("https://user:pass@例え.jp/"));
+        assertTrue(WebOriginPolicy.isTrustedLocation(
+                "https://例え.jp/page", webRoot, Set.of("https://xn--r8jz45g.jp")));
+        assertFalse(WebOriginPolicy.isTrustedLocation("file://fileserver/share/index.html", webRoot));
     }
 }

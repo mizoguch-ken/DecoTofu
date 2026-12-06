@@ -291,6 +291,7 @@ final class WebPluginsDialog {
             case LOADED -> I18n.get("web.plugins.status.loaded");
             case SKIPPED_DUPLICATE -> I18n.get("web.plugins.status.duplicate");
             case SKIPPED_NON_PLUGIN -> I18n.get("web.plugins.status.nonPlugin");
+            case SKIPPED_POPUP_DISABLED -> I18n.get("web.plugins.status.popupDisabled");
             case FAILED -> I18n.get("web.plugins.status.failed");
         };
     }

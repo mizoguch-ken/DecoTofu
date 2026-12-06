@@ -290,3 +290,143 @@
 .web-status-clickable {
     -fx-cursor: hand;
 }
+
+.web-pdf-toolbar {
+    -fx-background-color: #f1f5f9;
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 3 6 3 6;
+    -fx-spacing: 4;
+}
+
+.web-pdf-toolbar .toggle-button {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 3 7 3 7;
+    -fx-font-size: 11px;
+    -fx-text-fill: #1e293b;
+}
+
+.web-pdf-toolbar .toggle-button:hover {
+    -fx-background-color: #e2e8f0;
+    -fx-border-color: #94a3b8;
+}
+
+.web-pdf-toolbar .toggle-button:selected {
+    -fx-background-color: #dbeafe;
+    -fx-border-color: #2563eb;
+    -fx-text-fill: #1d4ed8;
+    -fx-font-weight: bold;
+}
+
+.web-pdf-toolbar .toggle-button:disabled {
+    -fx-opacity: 0.45;
+}
+
+.web-pdf-title {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1e293b;
+    -fx-padding: 0 4 0 4;
+}
+
+.web-pdf-page-input {
+    -fx-font-size: 11px;
+    -fx-padding: 2 5 2 5;
+}
+
+.web-pdf-scroll {
+    -fx-background-color: #e2e8f0;
+    -fx-background: #e2e8f0;
+}
+
+.web-pdf-scroll > .viewport {
+    -fx-background-color: #e2e8f0;
+}
+
+.web-pdf-canvas {
+    -fx-background-color: #e2e8f0;
+    -fx-padding: 18;
+}
+
+.web-pdf-page-frame {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-width: 1;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.22), 12, 0, 0, 3);
+}
+
+.web-pdf-overlay {
+    -fx-background-color: rgba(241, 245, 249, 0.85);
+}
+
+.web-pdf-error-card {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #fecaca;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 22 26 22 26;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.14), 12, 0, 0, 3);
+}
+
+.web-pdf-error-title {
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #b91c1c;
+}
+
+.web-pdf-error-detail {
+    -fx-font-size: 12px;
+    -fx-text-fill: #475569;
+}
+
+.web-download-bar {
+    -fx-background-color: #f8fafc;
+    -fx-border-color: #cbd5e1 transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 4 8 4 8;
+}
+
+.web-download-bar .button {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 2 8 2 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: #1e293b;
+}
+
+.web-download-bar .button:hover {
+    -fx-background-color: #e2e8f0;
+    -fx-border-color: #94a3b8;
+}
+
+.web-download-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #1e293b;
+}
+
+.web-download-error {
+    -fx-text-fill: #b91c1c;
+    -fx-font-weight: bold;
+}
+
+.web-download-progress {
+    -fx-min-height: 10px;
+    -fx-pref-height: 10px;
+    -fx-max-height: 10px;
+}
+
+.web-download-progress > .track {
+    -fx-background-color: #e2e8f0;
+    -fx-background-radius: 4;
+}
+
+.web-download-progress > .bar {
+    -fx-background-color: #2563eb;
+    -fx-background-radius: 4;
+}

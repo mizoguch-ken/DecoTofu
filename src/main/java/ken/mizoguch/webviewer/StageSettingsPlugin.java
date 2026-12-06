@@ -787,6 +787,10 @@ public class StageSettingsPlugin implements WebViewerPlugin {
             return host.setTheme(parsed.id());
         }
         applyTheme(parsed);
+        WebViewerPlugin viewer = webViewer_;
+        if (viewer instanceof WebViewer webViewer) {
+            runOnFx(() -> webViewer.setTheme(parsed));
+        }
         return true;
     }
 
@@ -860,6 +864,16 @@ public class StageSettingsPlugin implements WebViewerPlugin {
     @Override
     public Object jsApi() {
         return jsApi_;
+    }
+
+    @Override
+    public PopupPolicy popupPolicy() {
+        return PopupPolicy.ISOLATED;
+    }
+
+    @Override
+    public WebViewerPlugin createPopupInstance() {
+        return new StageSettingsPlugin();
     }
 
     @Override

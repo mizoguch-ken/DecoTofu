@@ -13,9 +13,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -29,6 +33,7 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Control;
 import javafx.scene.control.Label;
@@ -125,6 +130,10 @@ public class DesignWebController implements Initializable {
     @FXML
     private MenuItem menuOpenLocalPage;
     @FXML
+    private MenuItem menuTrustedOrigins;
+    @FXML
+    private MenuItem menuDownloadSettings;
+    @FXML
     private MenuItem menuLicenses;
     @FXML
     private MenuItem menuVersion;
@@ -134,6 +143,8 @@ public class DesignWebController implements Initializable {
     private HBox boxUntrustedBanner;
     @FXML
     private Label lblUntrustedBanner;
+    @FXML
+    private Button btnBannerTrust;
     @FXML
     private Button btnBannerHome;
     @FXML
@@ -189,6 +200,12 @@ public class DesignWebController implements Initializable {
     private final AtomicInteger unreadConsoleErrors_ = new AtomicInteger(0);
     private String hoverStatusText_ = "";
     private ToggleGroup languageToggleGroup_;
+    private final List<String> trustedOrigins_ = new ArrayList<>();
+    private volatile WebPdfViewerWindow pdfViewerWindow_;
+    private volatile WebDownloadSupport.DownloadMode downloadMode_ = WebDownloadSupport.DownloadMode.ASK;
+    private volatile String downloadDir_ = "";
+    private WebDownloadBar downloadBar_;
+    private WebDownloadManager downloadManager_;
 
     private static final DateTimeFormatter LOG_FILE_TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
@@ -482,11 +499,15 @@ public class DesignWebController implements Initializable {
                 event.consume();
             }
         } else if (event.isAltDown() && !event.isShortcutDown() && !event.isShiftDown()) {
-            if ((code == KeyCode.LEFT) && (webViewer_ != null)) {
-                webViewer_.goBack();
-                event.consume();
+            if (code == KeyCode.LEFT) {
+                if (webViewer_ != null) {
+                    webViewer_.goBack();
+                    event.consume();
+                }
             } else if ((code == KeyCode.RIGHT) && (webViewer_ != null)) {
-                webViewer_.goForward();
+                if (webViewer_.canGoForward()) {
+                    webViewer_.goForward();
+                }
                 event.consume();
             } else if ((code == KeyCode.HOME) && (webViewer_ != null)) {
                 webViewer_.goHome();
@@ -507,7 +528,7 @@ public class DesignWebController implements Initializable {
                     setToolbarVisible(!toolbarVisible_, true);
                     event.consume();
                 } else if ((code == KeyCode.EQUALS) || (code == KeyCode.PLUS)) {
-                    applyZoom(currentZoom_ + WebSettingsStore.ZOOM_STEP, true);
+                    zoomInShell();
                     event.consume();
                 }
             } else {
@@ -520,13 +541,13 @@ public class DesignWebController implements Initializable {
                     showFindBar();
                     event.consume();
                 } else if ((code == KeyCode.EQUALS) || (code == KeyCode.PLUS) || (code == KeyCode.ADD)) {
-                    applyZoom(currentZoom_ + WebSettingsStore.ZOOM_STEP, true);
+                    zoomInShell();
                     event.consume();
                 } else if ((code == KeyCode.MINUS) || (code == KeyCode.SUBTRACT)) {
-                    applyZoom(currentZoom_ - WebSettingsStore.ZOOM_STEP, true);
+                    zoomOutShell();
                     event.consume();
                 } else if ((code == KeyCode.DIGIT0) || (code == KeyCode.NUMPAD0)) {
-                    applyZoom(WebSettingsStore.DEFAULT_ZOOM, true);
+                    resetZoomShell();
                     event.consume();
                 }
             }
@@ -557,7 +578,7 @@ public class DesignWebController implements Initializable {
         }
         if (btnForward != null) {
             btnForward.setOnAction(e -> {
-                if (webViewer_ != null) {
+                if ((webViewer_ != null) && webViewer_.canGoForward()) {
                     webViewer_.goForward();
                 }
             });
@@ -582,6 +603,9 @@ public class DesignWebController implements Initializable {
                 }
             });
         }
+        if (btnBannerTrust != null) {
+            btnBannerTrust.setOnAction(e -> trustCurrentOrigin());
+        }
         if (btnBannerHome != null) {
             btnBannerHome.setOnAction(e -> {
                 if (webViewer_ != null) {
@@ -594,6 +618,18 @@ public class DesignWebController implements Initializable {
         }
         if (menuOpenLocalPage != null) {
             menuOpenLocalPage.setOnAction(e -> openLocalPage());
+        }
+        if (menuTrustedOrigins != null) {
+            menuTrustedOrigins.setOnAction(e -> showTrustedOriginsDialog());
+        }
+        if (menuDownloadSettings != null) {
+            menuDownloadSettings.setOnAction(e -> showDownloadSettingsDialog());
+        }
+        if (lblTrustBadge != null) {
+            if (!lblTrustBadge.getStyleClass().contains("web-status-clickable")) {
+                lblTrustBadge.getStyleClass().add("web-status-clickable");
+            }
+            lblTrustBadge.setOnMouseClicked(e -> showTrustedOriginsDialog());
         }
         if (btnLadders != null) {
             btnLadders.setOnAction(e -> showLaddersWindow());
@@ -611,16 +647,16 @@ public class DesignWebController implements Initializable {
             btnPlugins.setOnAction(e -> showPluginsWindow());
         }
         if (btnZoomOut != null) {
-            btnZoomOut.setOnAction(e -> applyZoom(currentZoom_ - WebSettingsStore.ZOOM_STEP, true));
+            btnZoomOut.setOnAction(e -> zoomOutShell());
         }
         if (btnZoomIn != null) {
-            btnZoomIn.setOnAction(e -> applyZoom(currentZoom_ + WebSettingsStore.ZOOM_STEP, true));
+            btnZoomIn.setOnAction(e -> zoomInShell());
         }
         if (btnZoomReset != null) {
-            btnZoomReset.setOnAction(e -> applyZoom(WebSettingsStore.DEFAULT_ZOOM, true));
+            btnZoomReset.setOnAction(e -> resetZoomShell());
         }
         if (lblZoomStatus != null) {
-            lblZoomStatus.setOnMouseClicked(e -> applyZoom(WebSettingsStore.DEFAULT_ZOOM, true));
+            lblZoomStatus.setOnMouseClicked(e -> resetZoomShell());
         }
         if (btnTheme != null) {
             btnTheme.setOnAction(e -> applyTheme(
@@ -714,6 +750,116 @@ public class DesignWebController implements Initializable {
         WebPluginsDialog.show(stage_, icons_, currentTheme_, records, webPath_);
     }
 
+    private List<String> snapshotTrustedOrigins() {
+        synchronized (propertiesLock_) {
+            return List.copyOf(trustedOrigins_);
+        }
+    }
+
+    private void showTrustedOriginsDialog() {
+        WebViewer viewer = webViewer_;
+        String location = (viewer != null) ? viewer.getDisplayLocation() : null;
+        String suggested = WebOriginPolicy.normalizeOrigin(location);
+        WebTrustedOriginsDialog.show(stage_, icons_, currentTheme_, snapshotTrustedOrigins(), suggested,
+                updated -> updateTrustedOrigins(updated, true));
+    }
+
+    private void showDownloadSettingsDialog() {
+        WebDownloadSupport.DownloadMode mode;
+        String dir;
+        synchronized (propertiesLock_) {
+            mode = downloadMode_;
+            dir = downloadDir_;
+        }
+        WebDownloadSettingsDialog.show(stage_, icons_, currentTheme_, mode, dir, this::updateDownloadSettings);
+    }
+
+    private void updateDownloadSettings(WebDownloadSupport.DownloadMode mode, String downloadDir) {
+        WebDownloadSupport.DownloadMode resolvedMode = (mode != null) ? mode : WebDownloadSupport.DownloadMode.ASK;
+        String normalizedDir = WebDownloadSupport.normalizeConfiguredDir(downloadDir);
+        synchronized (propertiesLock_) {
+            downloadMode_ = resolvedMode;
+            downloadDir_ = normalizedDir;
+        }
+        persistCurrentProperties();
+        if (downloadManager_ != null) {
+            downloadManager_.setSettings(resolvedMode, normalizedDir);
+        }
+    }
+
+    private void openSavedPdfFromDownloadBar(Path pdfFile) {
+        if ((pdfFile != null) && Files.isRegularFile(pdfFile) && (webViewer_ != null)) {
+            webViewer_.loadLocalPdf(pdfFile);
+        }
+    }
+
+    private void trustCurrentOrigin() {
+        WebViewer viewer = webViewer_;
+        if (viewer == null) {
+            return;
+        }
+        String origin = WebOriginPolicy.normalizeOrigin(viewer.getDisplayLocation());
+        if (origin == null) {
+            return;
+        }
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        configureWebDialog(alert, "web.untrusted.trustConfirm.title");
+        String msg = I18n.get("web.untrusted.trustConfirm.message", origin);
+        if (origin.startsWith("http://")) {
+            msg += I18n.get("web.untrusted.trustConfirm.httpWarning");
+        }
+        alert.setContentText(msg);
+        Optional<ButtonType> result = alert.showAndWait();
+        if (result.isPresent() && (result.get() == ButtonType.OK)) {
+            List<String> next = new ArrayList<>(snapshotTrustedOrigins());
+            if (!next.contains(origin)) {
+                next.add(origin);
+                updateTrustedOrigins(next, true);
+            }
+        }
+    }
+
+    private void updateTrustedOrigins(List<String> updatedOrigins, boolean reloadIfTrustChanged) {
+        Set<String> normalized = new LinkedHashSet<>();
+        if (updatedOrigins != null) {
+            for (String origin : updatedOrigins) {
+                String value = WebOriginPolicy.normalizeOrigin(origin);
+                if (value != null) {
+                    normalized.add(value);
+                }
+            }
+        }
+        synchronized (propertiesLock_) {
+            trustedOrigins_.clear();
+            trustedOrigins_.addAll(normalized);
+        }
+        persistCurrentProperties();
+        WebTrustedOriginsDialog.refreshIfShowing(snapshotTrustedOrigins());
+        WebViewer viewer = webViewer_;
+        if (viewer != null) {
+            boolean wasTrusted = viewer.isCurrentLocationTrusted();
+            viewer.setTrustedOrigins(normalized, reloadIfTrustChanged);
+            boolean nowTrusted = viewer.isCurrentLocationTrusted();
+            if (reloadIfTrustChanged && (wasTrusted != nowTrusted) && !viewer.isLoading()
+                    && !viewer.isOnErrorPage()) {
+                viewer.reload();
+            }
+        }
+        refreshShellState();
+    }
+
+    private void configureWebDialog(Alert alert, String titleKey) {
+        if (stage_ != null) {
+            alert.initOwner(stage_);
+        }
+        if ((icons_ != null) && !icons_.isEmpty()) {
+            ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons_);
+        }
+        LadderTheme.applyToScene(alert.getDialogPane().getScene(), currentTheme_);
+        alert.setTitle(I18n.get(titleKey));
+        alert.setHeaderText(null);
+    }
+
     private void openLocalPage() {
         FileChooser chooser = new FileChooser();
         chooser.setTitle(I18n.get("web.fileChooser.title"));
@@ -721,24 +867,22 @@ public class DesignWebController implements Initializable {
             chooser.setInitialDirectory(webPath_.toFile());
         }
         chooser.getExtensionFilters().addAll(
+                new FileChooser.ExtensionFilter(I18n.get("web.fileChooser.webAndPdf"), "*.html", "*.htm", "*.pdf"),
                 new FileChooser.ExtensionFilter(I18n.get("web.fileChooser.html"), "*.html", "*.htm"),
+                new FileChooser.ExtensionFilter(I18n.get("web.fileChooser.pdf"), "*.pdf"),
                 new FileChooser.ExtensionFilter("All Files (*.*)", "*.*"));
         File selected = chooser.showOpenDialog(stage_);
         if ((selected == null) || (webViewer_ == null)) {
             return;
         }
+        if (selected.getName().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+            webViewer_.loadLocalPdf(selected.toPath());
+            return;
+        }
         String uri = selected.toPath().toUri().toString();
         if (!WebOriginPolicy.isTrustedLocation(uri, webPath_)) {
             Alert alert = new Alert(Alert.AlertType.WARNING);
-            if (stage_ != null) {
-                alert.initOwner(stage_);
-            }
-            if ((icons_ != null) && !icons_.isEmpty()) {
-                ((Stage) alert.getDialogPane().getScene().getWindow()).getIcons().addAll(icons_);
-            }
-            LadderTheme.applyToScene(alert.getDialogPane().getScene(), currentTheme_);
-            alert.setTitle(I18n.get("web.untrusted.badge"));
-            alert.setHeaderText(null);
+            configureWebDialog(alert, "web.untrusted.badge");
             alert.setContentText(I18n.get("web.untrusted.banner"));
             alert.showAndWait();
             return;
@@ -824,10 +968,21 @@ public class DesignWebController implements Initializable {
         if (webViewer_ != null) {
             webViewer_.setTheme(resolved);
         }
+        if (pdfViewerWindow_ != null) {
+            pdfViewerWindow_.setTheme(resolved);
+        }
+        if (downloadBar_ != null) {
+            downloadBar_.setTheme(resolved);
+        }
+        if (downloadManager_ != null) {
+            downloadManager_.setTheme(resolved);
+        }
         if (stageSettingsPlugin_ != null) {
             stageSettingsPlugin_.applyTheme(resolved);
         }
         WebPluginsDialog.applyTheme(resolved);
+        WebTrustedOriginsDialog.applyTheme(resolved);
+        WebDownloadSettingsDialog.applyTheme(resolved);
         if (btnTheme != null) {
             btnTheme.setText(I18n.get((resolved == LadderTheme.DARK)
                     ? "ladder.toolbar.themeLight"
@@ -850,6 +1005,76 @@ public class DesignWebController implements Initializable {
         }
         if (persist) {
             persistCurrentProperties();
+        }
+    }
+
+    private void zoomInShell() {
+        applyZoom(currentZoom_ + WebSettingsStore.ZOOM_STEP, true);
+    }
+
+    private void zoomOutShell() {
+        applyZoom(currentZoom_ - WebSettingsStore.ZOOM_STEP, true);
+    }
+
+    private void resetZoomShell() {
+        applyZoom(WebSettingsStore.DEFAULT_ZOOM, true);
+    }
+
+    private WebViewer.PdfHost createMainPdfHost() {
+        return new WebViewer.PdfHost() {
+            @Override
+            public void onPdfNavigationStarted() {
+                WebPdfViewerWindow pdfWindow = pdfViewerWindow_;
+                if (pdfWindow != null) {
+                    pdfWindow.cancelPendingFetch();
+                }
+                refreshShellState();
+            }
+
+            @Override
+            public void onPdfLoading(String url, String suggestedTitle) {
+                WebPdfViewerWindow pdfWindow = pdfViewerWindow_;
+                if (pdfWindow != null) {
+                    pdfWindow.showLoading(url, suggestedTitle);
+                }
+                refreshShellState();
+            }
+
+            @Override
+            public void onPdfLoaded(WebPdfLoader.PdfDocument document, boolean replacedWebDocument) {
+                WebPdfViewerWindow pdfWindow = pdfViewerWindow_;
+                if (pdfWindow != null) {
+                    pdfWindow.showDocument(document);
+                }
+                if (replacedWebDocument && (webViewer_ != null) && webViewer_.canGoBack()) {
+                    webViewer_.goBack();
+                } else {
+                    refreshShellState();
+                }
+            }
+
+            @Override
+            public void onPdfLoadFailed(String url, String detail) {
+                WebPdfViewerWindow pdfWindow = pdfViewerWindow_;
+                if (pdfWindow != null) {
+                    pdfWindow.showError(url, detail);
+                }
+                refreshShellState();
+            }
+        };
+    }
+
+    private void reloadActivePdf(String url) {
+        WebViewer viewer = webViewer_;
+        if (viewer == null) {
+            return;
+        }
+        WebPdfViewerWindow pdfWindow = pdfViewerWindow_;
+        String target = ((url != null) && !url.isBlank())
+                ? url
+                : ((pdfWindow != null) ? pdfWindow.getCurrentUrl() : null);
+        if ((target != null) && !target.isBlank()) {
+            viewer.reloadPdf(target);
         }
     }
 
@@ -904,7 +1129,7 @@ public class DesignWebController implements Initializable {
             return;
         }
         lblStatusLocation.setText(WebOriginPolicy.formatDisplayLocation(
-                viewer.getWebEngine().getLocation(), webPath_));
+                viewer.getDisplayLocation(), webPath_));
     }
 
     private void refreshShellState() {
@@ -914,9 +1139,10 @@ public class DesignWebController implements Initializable {
         }
         boolean running = viewer.isLoading();
         boolean errorPage = viewer.isOnErrorPage();
+        String location = viewer.getDisplayLocation();
         boolean trusted = viewer.isCurrentLocationTrusted();
-        String location = (viewer.getWebEngine() != null) ? viewer.getWebEngine().getLocation() : null;
-        boolean untrusted = !running && !errorPage && !trusted && (location != null) && !location.isEmpty();
+        boolean untrusted = !running && !errorPage && !trusted
+                && (location != null) && !location.isEmpty();
 
         if (progressLoad != null) {
             progressLoad.setVisible(running);
@@ -925,6 +1151,11 @@ public class DesignWebController implements Initializable {
         if (boxUntrustedBanner != null) {
             boxUntrustedBanner.setVisible(untrusted);
             boxUntrustedBanner.setManaged(untrusted);
+        }
+        if (btnBannerTrust != null) {
+            boolean canTrust = untrusted && (WebOriginPolicy.normalizeOrigin(location) != null);
+            btnBannerTrust.setVisible(canTrust);
+            btnBannerTrust.setManaged(canTrust);
         }
         if (btnBack != null) {
             btnBack.setDisable(!viewer.canGoBack());
@@ -935,6 +1166,13 @@ public class DesignWebController implements Initializable {
         if (btnReloadStop != null) {
             btnReloadStop.setText(running ? "×" : "↻");
             setTooltipText(btnReloadStop, I18n.get(running ? "web.toolbar.stop" : "web.toolbar.reload"));
+        }
+        String zoomLabel = Math.round(currentZoom_ * 100.0) + "%";
+        if (btnZoomReset != null) {
+            btnZoomReset.setText(zoomLabel);
+        }
+        if (lblZoomStatus != null) {
+            lblZoomStatus.setText(zoomLabel);
         }
         if (lblTrustBadge != null) {
             lblTrustBadge.getStyleClass().removeAll("status-stopped", "status-connected",
@@ -1089,6 +1327,12 @@ public class DesignWebController implements Initializable {
         if (menuOpenLocalPage != null) {
             menuOpenLocalPage.setText(I18n.get("web.menu.openFile"));
         }
+        if (menuTrustedOrigins != null) {
+            menuTrustedOrigins.setText(I18n.get("web.menu.trustedOrigins"));
+        }
+        if (menuDownloadSettings != null) {
+            menuDownloadSettings.setText(I18n.get("web.menu.downloadSettings"));
+        }
         if (menuLicenses != null) {
             menuLicenses.setText(I18n.get("menu.help.licenses"));
         }
@@ -1097,6 +1341,9 @@ public class DesignWebController implements Initializable {
         }
         if (lblUntrustedBanner != null) {
             lblUntrustedBanner.setText(I18n.get("web.untrusted.banner"));
+        }
+        if (btnBannerTrust != null) {
+            btnBannerTrust.setText(I18n.get("web.untrusted.trustOrigin"));
         }
         if (btnBannerHome != null) {
             btnBannerHome.setText(I18n.get("web.loadFailed.home"));
@@ -1109,6 +1356,12 @@ public class DesignWebController implements Initializable {
         }
         if (btnFindNext != null) {
             btnFindNext.setText(I18n.get("web.find.next"));
+        }
+        if (pdfViewerWindow_ != null) {
+            pdfViewerWindow_.refreshLocalizedUi();
+        }
+        if (downloadBar_ != null) {
+            downloadBar_.refreshLocalizedUi();
         }
         applyLadderStatusBadge();
         refreshShellState();
@@ -1198,6 +1451,11 @@ public class DesignWebController implements Initializable {
         currentZoom_ = WebSettingsStore.DEFAULT_ZOOM;
         toolbarVisible_ = true;
         statusBarVisible_ = true;
+        synchronized (propertiesLock_) {
+            trustedOrigins_.clear();
+            downloadMode_ = WebDownloadSupport.DownloadMode.ASK;
+            downloadDir_ = "";
+        }
     }
 
     private WebSettingsStore.LoadResult loadProperties(Path propertyFile) {
@@ -1210,6 +1468,12 @@ public class DesignWebController implements Initializable {
         currentZoom_ = s.webZoom;
         toolbarVisible_ = s.toolbarVisible;
         statusBarVisible_ = s.statusBarVisible;
+        synchronized (propertiesLock_) {
+            trustedOrigins_.clear();
+            trustedOrigins_.addAll(s.trustedOrigins);
+            downloadMode_ = (s.downloadMode != null) ? s.downloadMode : WebDownloadSupport.DownloadMode.ASK;
+            downloadDir_ = WebDownloadSupport.normalizeConfiguredDir(s.downloadDir);
+        }
 
         // stage : apply non-maximized bounds before maximized state so unmaximizing restores them
         stageSettings_.setStageMaximized(false, false);
@@ -1253,6 +1517,9 @@ public class DesignWebController implements Initializable {
             s.webZoom = currentZoom_;
             s.toolbarVisible = toolbarVisible_;
             s.statusBarVisible = statusBarVisible_;
+            s.trustedOrigins = new ArrayList<>(trustedOrigins_);
+            s.downloadMode = downloadMode_;
+            s.downloadDir = downloadDir_;
             return WebSettingsStore.save(propertyFile, s);
         }
     }
@@ -1363,10 +1630,36 @@ public class DesignWebController implements Initializable {
         }
 
         // web viewer
+        pdfViewerWindow_ = new WebPdfViewerWindow(() -> icons_, this::reloadActivePdf);
+        pdfViewerWindow_.setTheme(currentTheme_);
+
+        downloadBar_ = new WebDownloadBar(
+                () -> stage_,
+                () -> icons_,
+                this::openSavedPdfFromDownloadBar,
+                this::showDownloadSettingsDialog);
+        if (paneRoot != null) {
+            int statusIdx = paneRoot.getChildren().indexOf(webStatusBar);
+            if (statusIdx >= 0) {
+                paneRoot.getChildren().add(statusIdx, downloadBar_);
+            } else {
+                paneRoot.getChildren().add(downloadBar_);
+            }
+        }
+        downloadManager_ = new WebDownloadManager(
+                () -> stage_,
+                downloadBar_);
+        synchronized (propertiesLock_) {
+            downloadManager_.setSettings(downloadMode_, downloadDir_);
+        }
+
         webViewer_.setTheme(currentTheme_);
+        webViewer_.setTrustedOrigins(snapshotTrustedOrigins());
         webViewer_.setStageSettings(stageSettingsPlugin_);
         webViewer_.setSoem(soemPlugin_);
         webViewer_.setLadders(laddersPlugin_);
+        webViewer_.setPdfHost(createMainPdfHost());
+        webViewer_.setDownloadHost(downloadManager_);
         webViewer_.setNavigationStateListener(this::refreshShellState);
         webViewer_.setStatusTextListener(this::updateHoverStatusText);
         if ((progressLoad != null) && (webViewer_.getWebEngine() != null)) {
@@ -1432,6 +1725,9 @@ public class DesignWebController implements Initializable {
                 }
             }
             WebPluginsDialog.closeIfShowing();
+            WebTrustedOriginsDialog.closeIfShowing();
+            WebDownloadSettingsDialog.closeIfShowing();
+            ConsoleViewerWindow.closeIfShowing();
 
             Consumer<Locale> languageListener = languageListener_;
             languageListener_ = null;
@@ -1452,6 +1748,17 @@ public class DesignWebController implements Initializable {
             if ((ladders != null) && !ladders.awaitCycleStop(cycleWaitMillis)) {
                 Console.write(DesignWebController.class.getName(),
                         I18n.get("log.web.ladderCycleRunning"), true);
+            }
+
+            WebPdfViewerWindow pdfViewerWindow = pdfViewerWindow_;
+            pdfViewerWindow_ = null;
+            if (pdfViewerWindow != null) {
+                pdfViewerWindow.dispose();
+            }
+            WebDownloadManager downloadManager = downloadManager_;
+            downloadManager_ = null;
+            if (downloadManager != null) {
+                downloadManager.dispose();
             }
 
             WebViewer webViewer = webViewer_;
@@ -1511,6 +1818,16 @@ public class DesignWebController implements Initializable {
                     Console.write(DesignWebController.class.getName(),
                             I18n.get("log.web.ladderCycleRunning"), true);
                 }
+            }
+            WebPdfViewerWindow pdfViewerWindow = pdfViewerWindow_;
+            pdfViewerWindow_ = null;
+            if (pdfViewerWindow != null) {
+                pdfViewerWindow.dispose();
+            }
+            WebDownloadManager downloadManager = downloadManager_;
+            downloadManager_ = null;
+            if (downloadManager != null) {
+                downloadManager.dispose();
             }
             WebViewer webViewer = webViewer_;
             webViewer_ = null;

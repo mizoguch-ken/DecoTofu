@@ -6,11 +6,13 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -19,6 +21,8 @@ import javafx.concurrent.Worker;
 import javafx.scene.image.Image;
 import javafx.scene.web.WebEngine;
 import javafx.stage.Stage;
+import javax.net.ssl.SSLHandshakeException;
+import ken.mizoguch.console.Console;
 import ken.mizoguch.decotofu.I18n;
 import ken.mizoguch.ladders.LadderTheme;
 import ken.mizoguch.ladders.LaddersPlugin;
@@ -545,5 +549,197 @@ class WebViewerTest {
         manager.closeAll(host);
         assertTrue(popupSettings.closed, "Popup closeAll must close its owned popup StageSettingsPlugin");
         assertTrue(CLOSE_ORDER.isEmpty(), "Popup closeAll must not close parent-owned plugins");
+    }
+
+    @Test
+    void loadErrorFormattingAndSslDiagnosticsWork(@TempDir Path tempDir) throws Exception {
+        assertEquals("", WebViewer.summarizeThrowable(null));
+
+        Exception root = new CertificateException("PKIX path building failed");
+        Exception outer = new SSLHandshakeException("handshake aborted");
+        outer.initCause(root);
+        String summary = WebViewer.summarizeThrowable(outer);
+        assertTrue(summary.contains("SSLHandshakeException: handshake aborted"));
+        assertTrue(summary.contains("CertificateException: PKIX path building failed"));
+        assertTrue(summary.contains(" <- "));
+
+        Throwable c1 = new Throwable("A");
+        Throwable c2 = new Throwable("B", c1);
+        c1.initCause(c2);
+        String cycleSummary = WebViewer.summarizeThrowable(c2);
+        assertEquals("java.lang.Throwable: B <- java.lang.Throwable: A", cycleSummary);
+
+        Throwable webkitSsl = new Throwable("SSL handshake failed");
+        assertTrue(WebViewer.isSslHandshakeFailure(webkitSsl, ""));
+        assertTrue(WebViewer.isSslHandshakeFailure(outer, ""));
+        assertTrue(WebViewer.isSslHandshakeFailure(null, "java.lang.Throwable: SSL handshake failed"));
+        assertFalse(WebViewer.isSslHandshakeFailure(new IOException("Connection refused"), "Connection refused"));
+
+        String sslLog = WebViewer.formatLoadErrorLog("https://intranet.local/", webkitSsl);
+        assertTrue(sslLog.contains("https://intranet.local/"));
+        assertTrue(sslLog.contains("SSL handshake failed"));
+        assertTrue(sslLog.contains(I18n.get("log.web.loadFailedSslHint")));
+
+        String ioLog = WebViewer.formatLoadErrorLog("https://example.com/", new IOException("Timed out"));
+        assertTrue(ioLog.contains("https://example.com/"));
+        assertTrue(ioLog.contains("Timed out"));
+        assertFalse(ioLog.contains(I18n.get("log.web.loadFailedSslHint")));
+
+        String noExLog = WebViewer.formatLoadErrorLog("https://example.com/down", null);
+        assertTrue(noExLog.contains("https://example.com/down"));
+
+        assertEquals("[https://a.test/] boom (java.io.IOException: io)",
+                WebViewer.formatWebErrorEvent("https://a.test/", "boom", new IOException("io")));
+        assertEquals("[https://a.test/] java.io.IOException: io",
+                WebViewer.formatWebErrorEvent("https://a.test/", "java.io.IOException: io", new IOException("io")));
+
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        Path home = Files.writeString(webRoot.resolve("index.html"), "");
+        String sslHtml = WebViewer.buildLoadErrorHtml(
+                "https://intranet.local/",
+                WebViewer.summarizeThrowable(webkitSsl),
+                webRoot,
+                home.toUri().toString(),
+                LadderTheme.LIGHT);
+        assertTrue(sslHtml.contains("<p class='hint'>"));
+        assertTrue(sslHtml.contains(I18n.get("web.loadFailed.sslHint")));
+
+        String plainHtml = WebViewer.buildLoadErrorHtml(
+                "https://example.com/",
+                "java.io.IOException: Connection timed out",
+                webRoot,
+                home.toUri().toString(),
+                LadderTheme.LIGHT);
+        assertFalse(plainHtml.contains("<p class='hint'>"));
+    }
+
+    @Test
+    void trustedOriginsAllowlistAndNonErrorUntrustedLogWork(@TempDir Path tempDir) throws Exception {
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        Path home = Files.writeString(webRoot.resolve("index.html"), "");
+
+        assertEquals(Worker.State.CANCELLED,
+                WebViewer.effectivePluginState(Worker.State.SUCCEEDED, "https://llama.mizog.net/", webRoot));
+        assertEquals(Worker.State.SUCCEEDED,
+                WebViewer.effectivePluginState(Worker.State.SUCCEEDED, "https://llama.mizog.net/chat",
+                        webRoot, List.of("https://llama.mizog.net")));
+
+        String trustedHttpsHtml = WebViewer.buildLoadErrorHtml(
+                "https://llama.mizog.net/chat",
+                "Timeout",
+                webRoot,
+                home.toUri().toString(),
+                LadderTheme.LIGHT,
+                Set.of("https://llama.mizog.net"));
+        assertTrue(trustedHttpsHtml.contains("window.__decotofuErrorPage.retry()"));
+
+        String untrustedHttpsHtml = WebViewer.buildLoadErrorHtml(
+                "https://other.example/chat",
+                "Timeout",
+                webRoot,
+                home.toUri().toString(),
+                LadderTheme.LIGHT,
+                Set.of("https://llama.mizog.net"));
+        assertFalse(untrustedHttpsHtml.contains("window.__decotofuErrorPage.retry()"));
+
+        String prevProp = System.getProperty(WebOriginPolicy.PROPERTY_TRUSTED_ORIGINS);
+        System.setProperty(WebOriginPolicy.PROPERTY_TRUSTED_ORIGINS, "http://localhost:8080/app");
+        List<Console.LogEntry> captured = new ArrayList<>();
+        Consumer<Console.LogEntry> listener = captured::add;
+        Console.addListener(listener);
+        try {
+            WebViewer viewer = new WebViewer();
+            try {
+                viewer.startUp(null, null, webRoot);
+                assertTrue(viewer.getTrustedOrigins().contains("http://localhost:8080"));
+                assertTrue(viewer.isLocationTrusted("http://localhost:8080/index.html"));
+                assertFalse(viewer.isLocationTrusted("https://llama.mizog.net/"));
+
+                viewer.setTrustedOrigins(List.of("https://llama.mizog.net/chat"));
+                assertEquals(Set.of("https://llama.mizog.net", "http://localhost:8080"), viewer.getTrustedOrigins());
+                assertTrue(viewer.isLocationTrusted("https://llama.mizog.net/"));
+                assertTrue(viewer.isLocationTrusted("http://localhost:8080/"));
+
+                viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, "https://llama.mizog.net/");
+                assertEquals(Worker.State.SUCCEEDED, viewer.getWorkerState());
+
+                viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, "https://untrusted.example/page");
+                assertEquals(Worker.State.CANCELLED, viewer.getWorkerState());
+                Console.LogEntry blockedEntry = captured.stream()
+                        .filter(e -> (e.message() != null) && e.message().contains("https://untrusted.example/page"))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("Expected untrusted origin log entry"));
+                assertFalse(blockedEntry.error(), "Untrusted origin block log must not be marked as error");
+            } finally {
+                viewer.cleanUpNonUi();
+            }
+        } finally {
+            Console.removeListener(listener);
+            if (prevProp != null) {
+                System.setProperty(WebOriginPolicy.PROPERTY_TRUSTED_ORIGINS, prevProp);
+            } else {
+                System.clearProperty(WebOriginPolicy.PROPERTY_TRUSTED_ORIGINS);
+            }
+        }
+    }
+
+    @Test
+    void pdfNavigationSecurityAndDisplayLocationWork() {
+        assertTrue(WebViewer.isLocalPdfNavigationAllowed(null));
+        assertTrue(WebViewer.isLocalPdfNavigationAllowed(""));
+        assertTrue(WebViewer.isLocalPdfNavigationAllowed("file:///C:/web/index.html"));
+        assertFalse(WebViewer.isLocalPdfNavigationAllowed("https://llama.mizog.net/"));
+        assertFalse(WebViewer.isLocalPdfNavigationAllowed("http://localhost:8080/"));
+
+        WebViewer viewer = new WebViewer();
+        try {
+            assertNull(viewer.getDisplayLocation());
+            viewer.setNonUiInterceptedPdfStateForTest("https://llama.mizog.net/chat", true);
+            assertEquals("https://llama.mizog.net/chat", viewer.getDisplayLocation());
+            viewer.load("https://example.com/next");
+            assertEquals("https://llama.mizog.net/chat", viewer.getDisplayLocation());
+            viewer.setNonUiInterceptedPdfStateForTest(null, false);
+            assertNull(viewer.getDisplayLocation());
+            viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, "about:blank");
+            assertFalse(viewer.isOnErrorPage());
+            viewer.load("https://example.com/reset");
+            assertFalse(viewer.isOnErrorPage());
+        } finally {
+            viewer.cleanUpNonUi();
+        }
+        assertEquals(
+                Set.of("downloadUrl", "downloadData", "beginBlobDownload",
+                        "appendBlobChunk", "finishBlobDownload", "failBlobDownload"),
+                publicApiMethodNames(WebViewer.DownloadBridge.class));
+    }
+
+    @Test
+    void isLocalOriginReflectsTrustedLocalVsRemoteLocations(@TempDir Path tempDir) throws Exception {
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        Path home = Files.writeString(webRoot.resolve("index.html"), "");
+
+        WebViewer viewer = new WebViewer();
+        try {
+            viewer.setTrustedOrigins(List.of("https://trusted.example.com"));
+            viewer.startUp(null, null, webRoot);
+            assertFalse(viewer.isLocalOrigin(), "Origin locality must default fail-closed before load");
+
+            viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, home.toUri().toString());
+            assertEquals(Worker.State.SUCCEEDED, viewer.getWorkerState());
+            assertTrue(viewer.isLocalOrigin(), "Local file under webRoot must be marked local");
+
+            viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, "https://trusted.example.com/app");
+            assertEquals(Worker.State.SUCCEEDED, viewer.getWorkerState());
+            assertFalse(viewer.isLocalOrigin(), "Remote trusted HTTPS origin must not be treated as local");
+
+            viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, home.toUri().toString());
+            assertTrue(viewer.isLocalOrigin());
+
+            viewer.handleNonUiStateForTest(Worker.State.SUCCEEDED, "https://untrusted.example.com/page");
+            assertEquals(Worker.State.CANCELLED, viewer.getWorkerState());
+            assertFalse(viewer.isLocalOrigin(), "Untrusted remote origin must clear local origin flag");
+        } finally {
+            viewer.cleanUpNonUi();
+        }
     }
 }
