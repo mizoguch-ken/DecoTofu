@@ -570,4 +570,319 @@ class LadderTest {
         divLadder.run(divMap, CYCLE_TIME);
         assertTrue(errors.stream().anyMatch(msg -> msg.contains("divLadder")));
     }
+
+    @Test
+    void counterCountsEveryScanClampsAtPresetAndResetsWithResetBlock() {
+        Ladder ladder = newGridLadder(1, 3, 4);
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap();
+
+        // Rung 1: LD X0 -> CNT C0 3
+        ladder.findGrid(1, 1).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 1).setAddress("X0");
+        LadderGrid cnt = ladder.findGrid(2, 1);
+        cnt.setBlock(LadderBlock.COUNTER);
+        cnt.setAddress("C0");
+        cnt.getBlockFunctions()[0].setNumber(true);
+        cnt.getBlockFunctions()[0].setValue(3.0);
+        cnt.getBlockFunctions()[0].setRadix(LadderNumber.RADIX_DECIMAL);
+
+        // Rung 2: LD X1 -> RES C0
+        ladder.findGrid(1, 2).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 2).setAddress("X1");
+        ladder.findGrid(2, 2).setBlock(LadderBlock.RESET);
+        ladder.findGrid(2, 2).setAddress("C0");
+
+        // Rung 3: LD X2 -> /CNT C1 3
+        ladder.findGrid(1, 3).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 3).setAddress("X2");
+        LadderGrid cntNot = ladder.findGrid(2, 3);
+        cntNot.setBlock(LadderBlock.COUNTER_NOT);
+        cntNot.setAddress("C1");
+        cntNot.getBlockFunctions()[0].setNumber(true);
+        cntNot.getBlockFunctions()[0].setValue(3.0);
+        cntNot.getBlockFunctions()[0].setRadix(LadderNumber.RADIX_DECIMAL);
+
+        assertTrue(ladder.connectLadder(map, null));
+
+        ConcurrentHashMap<String, LadderIo> globals = map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX);
+        LadderIo x0 = globals.get("X0");
+        LadderIo x1 = globals.get("X1");
+        LadderIo x2 = globals.get("X2");
+        LadderIo c0 = globals.get("C0");
+        LadderIo c1 = globals.get("C1");
+
+        // 1. Scan 1 with X0=1 -> count 1
+        x0.setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(1.0, c0.getCumulativeValue(), 1e-6);
+        assertFalse(c0.isLd());
+
+        // 2. X0=0 holds current count
+        x0.setValue(0.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(1.0, c0.getCumulativeValue(), 1e-6);
+        assertFalse(c0.isLd());
+
+        // 3. Scan 2 and 3 with X0=1 reach preset 3 and turn C0 ON; extra scans clamp at 3
+        x0.setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(2.0, c0.getCumulativeValue(), 1e-6);
+        assertFalse(c0.isLd());
+
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(3.0, c0.getCumulativeValue(), 1e-6);
+        assertTrue(c0.isLd());
+        assertEquals(1.0, c0.getValue(), 1e-6);
+
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(3.0, c0.getCumulativeValue(), 1e-6);
+        assertTrue(c0.isLd());
+
+        // 4. RES C0 resets C0 to 0 while X0=0
+        x0.setValue(0.0);
+        x1.setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(0.0, c0.getCumulativeValue(), 1e-6);
+        assertFalse(c0.isLd());
+
+        // 5. /CNT C1 3 counts per scan while X2=1: ON for counts 1..2, OFF at 3 and clamped at 3
+        x2.setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(1.0, c1.getCumulativeValue(), 1e-6);
+        assertTrue(c1.isLd());
+
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(2.0, c1.getCumulativeValue(), 1e-6);
+        assertTrue(c1.isLd());
+
+        ladder.run(map, CYCLE_TIME);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(3.0, c1.getCumulativeValue(), 1e-6);
+        assertFalse(c1.isLd());
+        assertEquals(0.0, c1.getValue(), 1e-6);
+    }
+
+    @Test
+    void risingEdgeCounterResetByDirectSetValueZeroRequiresFullPresetAgain() {
+        Ladder ladder = newGridLadder(1, 3, 2);
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap();
+
+        // @LD X0 -> CNT C0 3
+        ladder.findGrid(1, 1).setBlock(LadderBlock.LOAD_RISING);
+        ladder.findGrid(1, 1).setAddress("X0");
+        LadderGrid cnt = ladder.findGrid(2, 1);
+        cnt.setBlock(LadderBlock.COUNTER);
+        cnt.setAddress("C0");
+        cnt.getBlockFunctions()[0].setNumber(true);
+        cnt.getBlockFunctions()[0].setValue(3.0);
+        cnt.getBlockFunctions()[0].setRadix(LadderNumber.RADIX_DECIMAL);
+
+        assertTrue(ladder.connectLadder(map, null));
+
+        ConcurrentHashMap<String, LadderIo> globals = map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX);
+        LadderIo x0 = globals.get("X0");
+        LadderIo c0 = globals.get("C0");
+
+        // Send 3 rising edges to complete C0 (cv=3, value=1)
+        for (int i = 0; i < 3; i++) {
+            x0.setValue(1.0);
+            ladder.run(map, CYCLE_TIME);
+            x0.setValue(0.0);
+            ladder.run(map, CYCLE_TIME);
+        }
+        assertEquals(3.0, c0.getCumulativeValue(), 1e-6);
+        assertTrue(c0.isLd());
+        assertEquals(1.0, c0.getValue(), 1e-6);
+
+        // Reset C0 via setValue(0.0) (double-click / F8 / IO table edit)
+        assertEquals(0.0, Ladders.nextToggleValue(LadderBlock.COUNTER, c0), 1e-6);
+        c0.setValue(0.0);
+        assertEquals(0.0, c0.getCumulativeValue(), 1e-6);
+        assertFalse(c0.isLd());
+
+        // Single edge after reset must count to 1 (NOT jump immediately to preset 3 / output 1!)
+        x0.setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(1.0, c0.getCumulativeValue(), 1e-6);
+        assertFalse(c0.isLd());
+        assertEquals(0.0, c0.getValue(), 1e-6);
+
+        // Two more edges reach preset 3
+        x0.setValue(0.0);
+        ladder.run(map, CYCLE_TIME);
+        x0.setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(2.0, c0.getCumulativeValue(), 1e-6);
+        assertFalse(c0.isLd());
+
+        x0.setValue(0.0);
+        ladder.run(map, CYCLE_TIME);
+        x0.setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(3.0, c0.getCumulativeValue(), 1e-6);
+        assertTrue(c0.isLd());
+    }
+
+    @Test
+    void newPlcInstructionsExecuteAndHoldStateProperly() {
+        Ladder ladder = newGridLadder(1, 3, 10);
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap();
+
+        // Row 1: @LD X0 -> ALT Y0
+        ladder.findGrid(1, 1).setBlock(LadderBlock.LOAD_RISING);
+        ladder.findGrid(1, 1).setAddress("X0");
+        ladder.findGrid(2, 1).setBlock(LadderBlock.ALTERNATE);
+        ladder.findGrid(2, 1).setAddress("Y0");
+
+        // Row 2: @LD X1 -> INC D0
+        ladder.findGrid(1, 2).setBlock(LadderBlock.LOAD_RISING);
+        ladder.findGrid(1, 2).setAddress("X1");
+        ladder.findGrid(2, 2).setBlock(LadderBlock.INCREMENT);
+        ladder.findGrid(2, 2).setAddress("D0");
+
+        // Row 3: @LD X2 -> DEC D0
+        ladder.findGrid(1, 3).setBlock(LadderBlock.LOAD_RISING);
+        ladder.findGrid(1, 3).setAddress("X2");
+        ladder.findGrid(2, 3).setBlock(LadderBlock.DECREMENT);
+        ladder.findGrid(2, 3).setAddress("D0");
+
+        // Row 4: LD X3 -> MOD D1 D2 D3
+        ladder.findGrid(1, 4).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 4).setAddress("X3");
+        LadderGrid mod = ladder.findGrid(2, 4);
+        mod.setBlock(LadderBlock.MODULO);
+        mod.setAddress("D1");
+        mod.getBlockFunctions()[0].setAddress("D2");
+        mod.getBlockFunctions()[1].setAddress("D3");
+
+        // Row 5: LD X3 -> MIN D4 D2 D3
+        ladder.findGrid(1, 5).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 5).setAddress("X3");
+        LadderGrid min = ladder.findGrid(2, 5);
+        min.setBlock(LadderBlock.MINIMUM);
+        min.setAddress("D4");
+        min.getBlockFunctions()[0].setAddress("D2");
+        min.getBlockFunctions()[1].setAddress("D3");
+
+        // Row 6: LD X3 -> MAX D5 D2 D3
+        ladder.findGrid(1, 6).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 6).setAddress("X3");
+        LadderGrid max = ladder.findGrid(2, 6);
+        max.setBlock(LadderBlock.MAXIMUM);
+        max.setAddress("D5");
+        max.getBlockFunctions()[0].setAddress("D2");
+        max.getBlockFunctions()[1].setAddress("D3");
+
+        // Row 7: LD X3 -> ABS D6 D7
+        ladder.findGrid(1, 7).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 7).setAddress("X3");
+        LadderGrid abs = ladder.findGrid(2, 7);
+        abs.setBlock(LadderBlock.ABSOLUTE);
+        abs.setAddress("D6");
+        abs.getBlockFunctions()[0].setAddress("D7");
+
+        // Row 8: LD X4 -> TOF T0 3
+        ladder.findGrid(1, 8).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 8).setAddress("X4");
+        LadderGrid tof = ladder.findGrid(2, 8);
+        tof.setBlock(LadderBlock.TIMER_OFF);
+        tof.setAddress("T0");
+        tof.getBlockFunctions()[0].setNumber(true);
+        tof.getBlockFunctions()[0].setValue(3.0);
+        tof.getBlockFunctions()[0].setRadix(LadderNumber.RADIX_DECIMAL);
+
+        // Row 9: LD X5 -> RTO T1 3
+        ladder.findGrid(1, 9).setBlock(LadderBlock.LOAD);
+        ladder.findGrid(1, 9).setAddress("X5");
+        LadderGrid rto = ladder.findGrid(2, 9);
+        rto.setBlock(LadderBlock.TIMER_RETENTIVE);
+        rto.setAddress("T1");
+        rto.getBlockFunctions()[0].setNumber(true);
+        rto.getBlockFunctions()[0].setValue(3.0);
+        rto.getBlockFunctions()[0].setRadix(LadderNumber.RADIX_DECIMAL);
+
+        assertTrue(ladder.connectLadder(map, null));
+
+        ConcurrentHashMap<String, LadderIo> globals = map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX);
+        globals.get("D2").setValue(10.0);
+        globals.get("D3").setValue(3.0);
+        globals.get("D7").setValue(-42.5);
+        globals.get("X0").setValue(1.0);
+        globals.get("X1").setValue(1.0);
+        globals.get("X3").setValue(1.0);
+        globals.get("X4").setValue(1.0);
+        globals.get("X5").setValue(1.0);
+
+        // Scan 1: X0 rises (ALT -> Y0=1), X1 rises (INC -> D0=1), X3 ON, X4 ON (TOF ON), X5 ON (RTO 1ms)
+        ladder.run(map, CYCLE_TIME);
+        globals.get("X0").checkEdge();
+        globals.get("X1").checkEdge();
+        globals.get("X2").checkEdge();
+        assertEquals(1.0, globals.get("Y0").getValue(), 1e-6);
+        assertEquals(1.0, globals.get("D0").getValue(), 1e-6);
+        assertEquals(1.0, globals.get("D1").getValue(), 1e-6);
+        assertEquals(3.0, globals.get("D4").getValue(), 1e-6);
+        assertEquals(10.0, globals.get("D5").getValue(), 1e-6);
+        assertEquals(42.5, globals.get("D6").getValue(), 1e-6);
+        assertTrue(globals.get("T0").isLd());
+        assertEquals(0.0, globals.get("T0").getCumulativeValue(), 1e-6);
+        assertFalse(globals.get("T1").isLd());
+        assertEquals(1.0, globals.get("T1").getCumulativeValue(), 1e-6);
+
+        // Scan 2: Drop X1, X4, X5 -> Y0 holds 1.0, T0 off-delay starts (1ms), T1 retains 1.0ms
+        globals.get("X1").setValue(0.0);
+        globals.get("X4").setValue(0.0);
+        globals.get("X5").setValue(0.0);
+        ladder.run(map, CYCLE_TIME);
+        globals.get("X0").checkEdge();
+        globals.get("X1").checkEdge();
+        globals.get("X2").checkEdge();
+        assertEquals(1.0, globals.get("Y0").getValue(), 1e-6);
+        assertTrue(globals.get("T0").isLd());
+        assertEquals(1.0, globals.get("T0").getCumulativeValue(), 1e-6);
+        assertEquals(1.0, globals.get("T1").getCumulativeValue(), 1e-6);
+
+        // Scan 3: Drop X0, re-raise X1 -> Y0 still holds 1.0, D0 increments to 2.0; T0=2ms (ON), T1 retains 1.0ms
+        globals.get("X0").setValue(0.0);
+        globals.get("X1").setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        globals.get("X0").checkEdge();
+        globals.get("X1").checkEdge();
+        globals.get("X2").checkEdge();
+        assertEquals(1.0, globals.get("Y0").getValue(), 1e-6);
+        assertEquals(2.0, globals.get("D0").getValue(), 1e-6);
+        assertTrue(globals.get("T0").isLd());
+        assertEquals(2.0, globals.get("T0").getCumulativeValue(), 1e-6);
+        assertEquals(1.0, globals.get("T1").getCumulativeValue(), 1e-6);
+
+        // Scan 4: Raise X0 (ALT -> Y0=0), X2 (DEC -> D0=1), X5 (RTO -> T1=2ms); T0 expires to 3ms -> OFF
+        globals.get("X0").setValue(1.0);
+        globals.get("X2").setValue(1.0);
+        globals.get("X5").setValue(1.0);
+        ladder.run(map, CYCLE_TIME);
+        globals.get("X0").checkEdge();
+        globals.get("X1").checkEdge();
+        globals.get("X2").checkEdge();
+        assertEquals(0.0, globals.get("Y0").getValue(), 1e-6);
+        assertEquals(1.0, globals.get("D0").getValue(), 1e-6);
+        assertFalse(globals.get("T0").isLd());
+        assertEquals(3.0, globals.get("T0").getCumulativeValue(), 1e-6);
+        assertFalse(globals.get("T1").isLd());
+        assertEquals(2.0, globals.get("T1").getCumulativeValue(), 1e-6);
+
+        // Scan 5: T0 stays OFF (clamped at 3ms); T1 reaches 3ms -> ON
+        ladder.run(map, CYCLE_TIME);
+        globals.get("X0").checkEdge();
+        globals.get("X1").checkEdge();
+        globals.get("X2").checkEdge();
+        assertFalse(globals.get("T0").isLd());
+        assertEquals(3.0, globals.get("T0").getCumulativeValue(), 1e-6);
+        assertTrue(globals.get("T1").isLd());
+        assertEquals(3.0, globals.get("T1").getCumulativeValue(), 1e-6);
+
+        // MOD by zero sets 0.0 without throwing
+        globals.get("D3").setValue(0.0);
+        assertDoesNotThrow(() -> ladder.run(map, CYCLE_TIME));
+        assertEquals(0.0, globals.get("D1").getValue(), 1e-6);
+    }
 }

@@ -92,6 +92,7 @@ final class LadderHelpDialogs {
                 shortcutRow("cat.view", "Ctrl+= / Ctrl+- / Ctrl+0 / Ctrl+Scroll", "action.zoom"),
                 shortcutRow("cat.view", "Ctrl+Shift+C", "action.console"),
                 shortcutRow("cat.tools", "F7 / F5 / Shift+F5", "action.connectRunStop"),
+                shortcutRow("cat.tools", "F10 / Ctrl+Shift+R / Ctrl+Shift+D", "action.stepResetDiag"),
                 shortcutRow("cat.tools", "Ctrl+Shift+M", "action.soemMonitor"),
                 shortcutRow("cat.web", "F5 / Ctrl+R / Ctrl+Shift+L", "action.webShortcuts"),
                 shortcutRow("cat.web", "Alt+Left / Alt+Right / Alt+Home / Ctrl+F", "action.webNav"),

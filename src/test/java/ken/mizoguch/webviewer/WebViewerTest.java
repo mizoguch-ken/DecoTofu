@@ -711,6 +711,10 @@ class WebViewerTest {
                 Set.of("downloadUrl", "downloadData", "beginBlobDownload",
                         "appendBlobChunk", "finishBlobDownload", "failBlobDownload"),
                 publicApiMethodNames(WebViewer.DownloadBridge.class));
+        assertEquals(
+                Set.of("writeClipboard", "cancelPendingWrite", "readText", "readHtml"),
+                publicApiMethodNames(WebViewer.ClipboardBridge.class));
+        assertFalse(new WebViewer().isEditorFocused());
     }
 
     @Test

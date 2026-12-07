@@ -173,8 +173,15 @@ class DesignLaddersMenuTest {
         assertTrue(fxmlIds.contains("btnStatusErrorClear"));
         assertTrue(fxmlIds.contains("toolBar"));
         assertTrue(fxmlIds.contains("menuViewTheme"));
+        assertTrue(fxmlIds.contains("menuViewBlueprint"));
+        assertTrue(fxmlIds.contains("btnToolBlueprint"));
         assertTrue(fxmlIds.contains("menuViewConsole"));
         assertTrue(fxmlIds.contains("menuToolsSoemMonitor"));
+        assertTrue(fxmlIds.contains("menuToolsStep"));
+        assertTrue(fxmlIds.contains("menuToolsResetAllIo"));
+        assertTrue(fxmlIds.contains("menuToolsDiagnostics"));
+        assertTrue(fxmlIds.contains("btnToolStep"));
+        assertTrue(fxmlIds.contains("btnToolResetIo"));
         assertTrue(fxmlIds.contains("menuHelp"));
         assertTrue(fxmlIds.contains("txtIoFilter"));
         assertTrue(fxmlIds.contains("tableIoFiltered"));
@@ -236,6 +243,7 @@ class DesignLaddersMenuTest {
 
         // Menu-only accelerators must NOT be consumed by ScrollPane filter
         assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.P, false, true, false)));
+        assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.B, false, true, false)));
         assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.S, true, true, false)));
         assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.F, true, true, false)));
         assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.I, false, true, false)));
@@ -244,6 +252,9 @@ class DesignLaddersMenuTest {
         assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.F5, true, false, false)));
         assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.F7, false, false, false)));
         assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.F8, false, false, false)));
+        assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.F10, false, false, false)));
+        assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.R, true, true, false)));
+        assertFalse(LadderKeyHandler.isEditorKey(keyEvent(KeyCode.D, true, true, false)));
     }
 
     @Test
@@ -274,7 +285,7 @@ class DesignLaddersMenuTest {
                         "Every edge-cyclable block should also be invertible: " + block);
             }
         }
-        assertEquals(24, invertibleCount);
+        assertEquals(28, invertibleCount);
         assertEquals(12, edgeCyclableCount);
     }
 

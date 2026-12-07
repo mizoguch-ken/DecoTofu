@@ -43,6 +43,7 @@ final class LadderSettingsStore {
         boolean viewToolbar = true;
         boolean viewIoPanel = true;
         boolean viewStatusBar = true;
+        boolean viewBlueprint = false;
         final List<String> recentFiles = new ArrayList<>();
     }
 
@@ -108,6 +109,7 @@ final class LadderSettingsStore {
             s.viewToolbar = parseBooleanProperty(properties, "VIEW_TOOLBAR", true);
             s.viewIoPanel = parseBooleanProperty(properties, "VIEW_IO_PANEL", true);
             s.viewStatusBar = parseBooleanProperty(properties, "VIEW_STATUS_BAR", true);
+            s.viewBlueprint = parseBooleanProperty(properties, "VIEW_BLUEPRINT", false);
 
             for (int i = 0; i < recentCount; i++) {
                 s.recentFiles.set(i, properties.getProperty("MENU_RECENT_FILE_" + (i + 1), ""));
@@ -156,6 +158,7 @@ final class LadderSettingsStore {
             properties.setProperty("VIEW_TOOLBAR", Boolean.toString(s.viewToolbar));
             properties.setProperty("VIEW_IO_PANEL", Boolean.toString(s.viewIoPanel));
             properties.setProperty("VIEW_STATUS_BAR", Boolean.toString(s.viewStatusBar));
+            properties.setProperty("VIEW_BLUEPRINT", Boolean.toString(s.viewBlueprint));
 
             for (int i = 0; i < s.recentFiles.size(); i++) {
                 String text = s.recentFiles.get(i);

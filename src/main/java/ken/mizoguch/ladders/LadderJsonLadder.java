@@ -7,6 +7,7 @@ package ken.mizoguch.ladders;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  *
@@ -23,6 +24,7 @@ public class LadderJsonLadder {
     private final Integer columnIndex; // *history
     private final Integer rowIndex; // *history
     private List<LadderJsonBlock> blocks;
+    private Map<String, LadderBlueprintLayout.Position> blueprintLayout;
 
     /**
      *
@@ -41,6 +43,7 @@ public class LadderJsonLadder {
         this.columnIndex = null;
         this.rowIndex = null;
         this.blocks = null;
+        this.blueprintLayout = null;
     }
 
     /**
@@ -57,6 +60,7 @@ public class LadderJsonLadder {
         this.columnIndex = null;
         this.rowIndex = null;
         this.blocks = null;
+        this.blueprintLayout = null;
     }
 
     /**
@@ -74,6 +78,7 @@ public class LadderJsonLadder {
         this.columnIndex = null;
         this.rowIndex = null;
         this.blocks = null;
+        this.blueprintLayout = null;
     }
 
     /**
@@ -92,6 +97,7 @@ public class LadderJsonLadder {
         this.columnIndex = columnIndex;
         this.rowIndex = rowIndex;
         this.blocks = null;
+        this.blueprintLayout = null;
     }
 
     /**
@@ -110,6 +116,7 @@ public class LadderJsonLadder {
         this.columnIndex = null;
         this.rowIndex = null;
         this.blocks = null;
+        this.blueprintLayout = null;
     }
 
     /**
@@ -182,6 +189,14 @@ public class LadderJsonLadder {
      */
     public List<LadderJsonBlock> getBlocks() {
         return blocks;
+    }
+
+    public Map<String, LadderBlueprintLayout.Position> getBlueprintLayout() {
+        return blueprintLayout;
+    }
+
+    public void setBlueprintLayout(Map<String, LadderBlueprintLayout.Position> blueprintLayout) {
+        this.blueprintLayout = blueprintLayout;
     }
 
     /**

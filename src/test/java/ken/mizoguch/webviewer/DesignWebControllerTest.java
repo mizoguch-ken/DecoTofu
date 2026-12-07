@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.Properties;
 import java.util.Set;
 import javafx.fxml.FXML;
+import javafx.scene.input.KeyCode;
 import javax.xml.parsers.DocumentBuilderFactory;
 import ken.mizoguch.decotofu.I18n;
 import ken.mizoguch.ladders.LadderTheme;
@@ -89,6 +90,20 @@ class DesignWebControllerTest {
         assertTrue(dark.contains("<!DOCTYPE html>"));
         assertTrue(dark.contains("#151a20"));
         assertTrue(dark.contains("ladders.show()"));
+    }
+
+    @Test
+    void editorShortcutsDeferOnlyPlainShortcutFAndRWhenEditorFocused() {
+        assertTrue(DesignWebController.shouldDeferShortcutToEditor(KeyCode.F, true, false, false, true));
+        assertTrue(DesignWebController.shouldDeferShortcutToEditor(KeyCode.R, true, false, false, true));
+
+        assertFalse(DesignWebController.shouldDeferShortcutToEditor(KeyCode.F, true, false, false, false));
+        assertFalse(DesignWebController.shouldDeferShortcutToEditor(KeyCode.R, true, false, false, false));
+        assertFalse(DesignWebController.shouldDeferShortcutToEditor(KeyCode.F5, false, false, false, true));
+        assertFalse(DesignWebController.shouldDeferShortcutToEditor(KeyCode.F, false, false, false, true));
+        assertFalse(DesignWebController.shouldDeferShortcutToEditor(KeyCode.F, true, true, false, true));
+        assertFalse(DesignWebController.shouldDeferShortcutToEditor(KeyCode.F, true, false, true, true));
+        assertFalse(DesignWebController.shouldDeferShortcutToEditor(KeyCode.EQUALS, true, false, false, true));
     }
 
     @Test

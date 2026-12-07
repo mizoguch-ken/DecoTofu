@@ -149,6 +149,7 @@ public class LadderIo {
     public synchronized boolean setValue(double value) {
         isDefaultLd_ = false;
         value_ = value;
+        cumulativeValue_ = 0.0;
         isLd_ = Double.isFinite(value) && (value != 0.0);
         checkEdge();
         isOldLd_ = isLd_;
@@ -163,6 +164,7 @@ public class LadderIo {
     public synchronized boolean setValueNot(double value) {
         isDefaultLd_ = true;
         value_ = value;
+        cumulativeValue_ = 0.0;
         isLd_ = Double.isFinite(value) && (value != 0.0);
         checkEdge();
         isOldLd_ = isLd_;
@@ -260,6 +262,9 @@ public class LadderIo {
             long dt = Math.max(0L, cycleTime);
             cumulativeValue_ += (dt / 1000000.0);
             if ((time <= cumulativeValue_)) {
+                if (Double.isFinite(time)) {
+                    cumulativeValue_ = Math.max(0.0, time);
+                }
                 value_ = value;
                 isLd_ = true;
             } else {
@@ -292,6 +297,9 @@ public class LadderIo {
                 value_ = value;
                 isLd_ = true;
             } else {
+                if (Double.isFinite(time)) {
+                    cumulativeValue_ = Math.max(0.0, time);
+                }
                 value_ = 0.0;
                 isLd_ = false;
             }
@@ -299,6 +307,71 @@ public class LadderIo {
             cumulativeValue_ = 0.0;
             value_ = 0.0;
             isLd_ = false;
+        }
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * Off-delay timer (TOF): turns ON immediately when rung is TRUE (resetting elapsed time),
+     * and counts down when rung turns FALSE before turning OFF.
+     *
+     * @param value
+     * @param time
+     * @param cycleTime
+     * @return
+     */
+    public synchronized boolean setValueTimerOff(double value, double time, long cycleTime) {
+        isDefaultLd_ = false;
+        if (value != 0.0) {
+            cumulativeValue_ = 0.0;
+            value_ = value;
+            isLd_ = true;
+        } else if (isLd_) {
+            long dt = Math.max(0L, cycleTime);
+            cumulativeValue_ += (dt / 1000000.0);
+            if (!Double.isFinite(time) || (time <= cumulativeValue_)) {
+                cumulativeValue_ = Double.isFinite(time) ? Math.max(0.0, time) : 0.0;
+                value_ = 0.0;
+                isLd_ = false;
+            } else {
+                value_ = 1.0;
+                isLd_ = true;
+            }
+        } else {
+            value_ = 0.0;
+            isLd_ = false;
+        }
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * Retentive on-delay timer (RTO): accumulates elapsed time while rung is TRUE and retains
+     * its progress and output state when rung turns FALSE until reset via RES or setValue.
+     *
+     * @param value
+     * @param time
+     * @param cycleTime
+     * @return
+     */
+    public synchronized boolean setValueTimerRetentive(double value, double time, long cycleTime) {
+        isDefaultLd_ = false;
+        if (value != 0.0) {
+            long dt = Math.max(0L, cycleTime);
+            cumulativeValue_ += (dt / 1000000.0);
+            if (time <= cumulativeValue_) {
+                if (Double.isFinite(time)) {
+                    cumulativeValue_ = Math.max(0.0, time);
+                }
+                value_ = value;
+                isLd_ = true;
+            } else {
+                value_ = 0.0;
+                isLd_ = false;
+            }
         }
         checkEdge();
         isOldLd_ = isLd_;
@@ -316,6 +389,9 @@ public class LadderIo {
         if (value != 0.0) {
             cumulativeValue_++;
             if (count <= cumulativeValue_) {
+                if (Double.isFinite(count)) {
+                    cumulativeValue_ = Math.max(0.0, count);
+                }
                 value_ = value;
                 isLd_ = true;
             } else {
@@ -346,6 +422,9 @@ public class LadderIo {
                 value_ = value;
                 isLd_ = true;
             } else {
+                if (Double.isFinite(count)) {
+                    cumulativeValue_ = Math.max(0.0, count);
+                }
                 value_ = 0.0;
                 isLd_ = false;
             }

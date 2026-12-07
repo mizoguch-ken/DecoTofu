@@ -312,4 +312,46 @@ class LadderIoStoreTest {
         assertEquals(2, ioMap.size());
         assertEquals(2, commentMap.size());
     }
+
+    @Test
+    void resetAllValuesClearsValuesCumulativesEdgesAndScriptWrites() {
+        LadderIoStore store = store("OUT", "TIM");
+
+        store.createIo(LADDER_IDX, "LOCAL");
+        LadderIo out = store.io(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, "OUT");
+        LadderIo tim = store.io(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, "TIM");
+        LadderIo loc = store.io(LADDER_IDX, "LOCAL");
+        out.setValue(1.0);
+        tim.setValueTimer(1.0, 100.0, 60_000_000L);
+        loc.setValue(42.0);
+        store.setScript(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, "OUT", 5.0);
+
+        store.resetAllValues();
+
+        assertEquals(0.0, out.getValue(), 1e-6);
+        assertFalse(out.isLd());
+        assertEquals(0.0, tim.getCumulativeValue(), 1e-6);
+        assertEquals(0.0, loc.getValue(), 1e-6);
+        assertTrue(store.getScriptIoMap().get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).isEmpty());
+    }
+
+    @Test
+    void applyScriptIoPreservesStoppedModeEdgeOnFirstScanAndClearsOnSecondScan() {
+        LadderIoStore store = store("X0");
+        int g = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+
+        store.setInitialValue(g, "X0", 1.0);
+        store.setScript(g, "X0", 1.0);
+        assertTrue(store.io(g, "X0").isLdRising());
+
+        // 1st scan (e.g., F10 Step): edge stays true for the scan to observe
+        store.applyScriptIo();
+        assertTrue(store.io(g, "X0").isLdRising());
+        assertEquals(1.0, store.io(g, "X0").getValue(), 1e-6);
+
+        // 2nd scan: edge clears and pending entry is consumed
+        store.applyScriptIo();
+        assertFalse(store.io(g, "X0").isLdRising());
+        assertFalse(store.getScriptIoMap().get(g).containsKey("X0"));
+    }
 }

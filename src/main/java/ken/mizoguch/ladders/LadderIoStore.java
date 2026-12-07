@@ -102,6 +102,28 @@ class LadderIoStore {
     }
 
     /**
+     * reset all registered I/O values, timer/counter cumulative values, and pending script writes.
+     */
+    void resetAllValues() {
+        synchronized (lock_) {
+            for (ConcurrentHashMap<String, LadderIo> row : ioMap_) {
+                if (row != null) {
+                    for (LadderIo io : row.values()) {
+                        if (io != null) {
+                            io.resetValue();
+                        }
+                    }
+                }
+            }
+            for (ConcurrentHashMap<String, LadderIo> row : scriptIoMap_) {
+                if (row != null) {
+                    row.clear();
+                }
+            }
+        }
+    }
+
+    /**
      * register an address of a ladder when it is not registered yet
      *
      * @param idx
@@ -423,7 +445,13 @@ class LadderIoStore {
                         io.checkEdge();
                         iterator.remove();
                     } else {
-                        io.setValue(entry.getValue().getValue());
+                        double targetValue = entry.getValue().getValue();
+                        boolean alreadyAppliedWithEdge = (Double.compare(io.getValue(), targetValue) == 0)
+                                && (io.isLdRising() || io.isLdFalling())
+                                && (io.getCumulativeValue() == 0.0);
+                        if (!alreadyAppliedWithEdge) {
+                            io.setValue(targetValue);
+                        }
                         entry.getValue().setCycled(true);
                     }
                 }

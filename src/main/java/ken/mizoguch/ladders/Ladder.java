@@ -47,6 +47,7 @@ public class Ladder {
     private final Set<String> runDivZeroErrorSet_;
     private final Set<LadderIo> writtenIoThisScan_;
     private final List<LadderStatusTracker.ErrorLocation> connectErrorLocations_;
+    private final LadderBlueprintLayout blueprintLayout_;
     private int column_, row_;
     private int idx_;
     private String name_;
@@ -72,6 +73,7 @@ public class Ladder {
         runDivZeroErrorSet_ = new HashSet<>();
         writtenIoThisScan_ = Collections.newSetFromMap(new IdentityHashMap<>());
         connectErrorLocations_ = new ArrayList<>();
+        blueprintLayout_ = new LadderBlueprintLayout();
 
         column_ = gridColumn;
         row_ = gridRow;
@@ -97,6 +99,10 @@ public class Ladder {
         return List.copyOf(connectErrorLocations_);
     }
 
+    LadderBlueprintLayout getBlueprintLayout() {
+        return blueprintLayout_;
+    }
+
     /**
      *
      * @return
@@ -111,6 +117,7 @@ public class Ladder {
             ladder.getLadderGrids().add(ladderGrids_.get(index).copy());
         }
         ladder.connectGrids();
+        ladder.getBlueprintLayout().copyFrom(blueprintLayout_);
         return ladder;
     }
 
@@ -449,6 +456,9 @@ public class Ladder {
                     case OUT_FALLING_NOT:
                     case SET:
                     case RESET:
+                    case ALTERNATE:
+                    case INCREMENT:
+                    case DECREMENT:
                     case RANDOM:
                     case SCRIPT:
                         address = grid.getAddress();
@@ -470,6 +480,9 @@ public class Ladder {
                     case SUBTRACTION:
                     case MULTIPLICATION:
                     case DIVISION:
+                    case MODULO:
+                    case MINIMUM:
+                    case MAXIMUM:
                     case AVERAGE:
                     case SHIFT_LEFT_BITS:
                     case SHIFT_RIGHT_BITS:
@@ -489,8 +502,11 @@ public class Ladder {
                         }
                         break;
                     case NOT_BITS:
+                    case ABSOLUTE:
                     case TIMER:
                     case TIMER_NOT:
+                    case TIMER_OFF:
+                    case TIMER_RETENTIVE:
                     case COUNTER:
                     case COUNTER_NOT:
                     case MOVE:
@@ -650,6 +666,23 @@ public class Ladder {
                         writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
+                    case ALTERNATE -> {
+                        io.setValue(io.isLd() ? 0.0 : 1.0);
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
+                    case INCREMENT -> {
+                        double cur = io.getValue();
+                        io.setValue(Double.isFinite(cur) ? (cur + 1.0) : 1.0);
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
+                    case DECREMENT -> {
+                        double cur = io.getValue();
+                        io.setValue(Double.isFinite(cur) ? (cur - 1.0) : -1.0);
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
                     case AND_BITS -> {
                         io.setValue(
                                 (long) functionValue(ioMap, grid, 0)
@@ -673,6 +706,11 @@ public class Ladder {
                     }
                     case NOT_BITS -> {
                         io.setValue(~(long) functionValue(ioMap, grid, 0));
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
+                    case ABSOLUTE -> {
+                        io.setValue(Math.abs(functionValue(ioMap, grid, 0)));
                         writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
@@ -702,6 +740,29 @@ public class Ladder {
                         } else {
                             io.setValue(functionValue(ioMap, grid, 0) / divisor);
                         }
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
+                    case MODULO -> {
+                        double divisor = functionValue(ioMap, grid, 1);
+                        if ((divisor == 0.0) || !Double.isFinite(divisor)) {
+                            io.setValue(0.0);
+                            writeDivZeroError(grid);
+                        } else {
+                            io.setValue(functionValue(ioMap, grid, 0) % divisor);
+                        }
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
+                    case MINIMUM -> {
+                        io.setValue(
+                                Math.min(functionValue(ioMap, grid, 0), functionValue(ioMap, grid, 1)));
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
+                    case MAXIMUM -> {
+                        io.setValue(
+                                Math.max(functionValue(ioMap, grid, 0), functionValue(ioMap, grid, 1)));
                         writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
@@ -747,6 +808,16 @@ public class Ladder {
                     }
                     case TIMER_NOT -> {
                         io.setValueTimerNot(1, functionValue(ioMap, grid, 0), cycleTime);
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
+                    case TIMER_OFF -> {
+                        io.setValueTimerOff(1, functionValue(ioMap, grid, 0), cycleTime);
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = 1;
+                    }
+                    case TIMER_RETENTIVE -> {
+                        io.setValueTimerRetentive(1, functionValue(ioMap, grid, 0), cycleTime);
                         writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = 1;
                     }
@@ -817,9 +888,16 @@ public class Ladder {
                         writtenIoThisScan_.add(io);
                         runConnectNumbers_[blockIndex(grid)] = -1;
                     }
-                    case SET, RESET, AND_BITS, OR_BITS, XOR_BITS, NOT_BITS, ADDITION,
-                            SUBTRACTION, MULTIPLICATION, DIVISION, AVERAGE, SHIFT_LEFT_BITS,
-                            SHIFT_RIGHT_BITS, SIGMOID, RANDOM, COUNTER, COUNTER_NOT, MOVE,
+                    case TIMER_OFF -> {
+                        io.setValueTimerOff(0, functionValue(ioMap, grid, 0), cycleTime);
+                        writtenIoThisScan_.add(io);
+                        runConnectNumbers_[blockIndex(grid)] = -1;
+                    }
+                    case SET, RESET, ALTERNATE, INCREMENT, DECREMENT,
+                            AND_BITS, OR_BITS, XOR_BITS, NOT_BITS, ABSOLUTE,
+                            ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, MODULO,
+                            MINIMUM, MAXIMUM, AVERAGE, SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS,
+                            SIGMOID, RANDOM, TIMER_RETENTIVE, COUNTER, COUNTER_NOT, MOVE,
                             SCRIPT -> {
                         if (!writtenIoThisScan_.contains(io)) {
                             io.checkEdge();
@@ -862,10 +940,11 @@ public class Ladder {
         size = switch (grid.getBlock()) {
             case COMPARISON_EQUAL, COMPARISON_NOT_EQUAL, COMPARISON_LESS, COMPARISON_LESS_EQUAL,
                     COMPARISON_GREATER, COMPARISON_GREATER_EQUAL, COMPARISON_AND_BITS,
-                    COMPARISON_OR_BITS, COMPARISON_XOR_BITS, NOT_BITS, TIMER, TIMER_NOT,
+                    COMPARISON_OR_BITS, COMPARISON_XOR_BITS, NOT_BITS, ABSOLUTE,
+                    TIMER, TIMER_NOT, TIMER_OFF, TIMER_RETENTIVE,
                     COUNTER, COUNTER_NOT, MOVE -> 1;
             case AND_BITS, OR_BITS, XOR_BITS, ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION,
-                    AVERAGE, SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS, SIGMOID -> 2;
+                    MODULO, MINIMUM, MAXIMUM, AVERAGE, SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS, SIGMOID -> 2;
             default -> 0;
         };
         functions = grid.getBlockFunctions();

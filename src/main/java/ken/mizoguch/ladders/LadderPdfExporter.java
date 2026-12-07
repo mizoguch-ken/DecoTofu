@@ -930,6 +930,9 @@ class LadderPdfExporter {
                                 break;
                             case SET:
                             case RESET:
+                            case ALTERNATE:
+                            case INCREMENT:
+                            case DECREMENT:
                             case RANDOM:
                                 // address
                                 contentStream.beginText();
@@ -963,7 +966,10 @@ class LadderPdfExporter {
                                 contentStream.endText();
                                 break;
                             case NOT_BITS:
+                            case ABSOLUTE:
                             case TIMER:
+                            case TIMER_OFF:
+                            case TIMER_RETENTIVE:
                             case COUNTER:
                             case MOVE:
                                 // address
@@ -1053,6 +1059,9 @@ class LadderPdfExporter {
                             case SUBTRACTION:
                             case MULTIPLICATION:
                             case DIVISION:
+                            case MODULO:
+                            case MINIMUM:
+                            case MAXIMUM:
                             case AVERAGE:
                             case SHIFT_LEFT_BITS:
                             case SHIFT_RIGHT_BITS:

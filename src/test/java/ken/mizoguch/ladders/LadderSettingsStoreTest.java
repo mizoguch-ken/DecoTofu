@@ -29,6 +29,7 @@ class LadderSettingsStoreTest {
         s.viewToolbar = false;
         s.viewIoPanel = false;
         s.viewStatusBar = false;
+        s.viewBlueprint = true;
         s.recentFiles.add("a.json");
         s.recentFiles.add("b.json");
 
@@ -46,6 +47,7 @@ class LadderSettingsStoreTest {
         assertFalse(loaded.viewToolbar);
         assertFalse(loaded.viewIoPanel);
         assertFalse(loaded.viewStatusBar);
+        assertTrue(loaded.viewBlueprint);
         assertEquals("a.json", loaded.recentFiles.get(0));
         assertEquals("b.json", loaded.recentFiles.get(1));
         assertEquals("", loaded.recentFiles.get(2));
@@ -57,6 +59,7 @@ class LadderSettingsStoreTest {
         assertFalse(missing.loaded());
         assertEquals(LadderTheme.LIGHT, missing.settings().theme);
         assertEquals(LadderSettingsStore.DEFAULT_ZOOM, missing.settings().zoomLevel);
+        assertFalse(missing.settings().viewBlueprint);
 
         Path corrupt = tempDir.resolve("corrupt.xml");
         String xml = """
@@ -77,5 +80,6 @@ class LadderSettingsStoreTest {
         assertEquals(640.0, parsed.settings().stageWidth);
         assertEquals(LadderSettingsStore.MIN_ZOOM, parsed.settings().zoomLevel);
         assertEquals(LadderTheme.LIGHT, parsed.settings().theme);
+        assertFalse(parsed.settings().viewBlueprint);
     }
 }

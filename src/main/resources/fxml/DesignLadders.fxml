@@ -15,6 +15,7 @@
 <?import javafx.scene.control.TableColumn?>
 <?import javafx.scene.control.TableView?>
 <?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.ToggleButton?>
 <?import javafx.scene.control.ToolBar?>
 <?import javafx.scene.control.TreeTableColumn?>
 <?import javafx.scene.control.TreeTableView?>
@@ -242,6 +243,11 @@
                   <CheckMenuItem fx:id="menuViewToolbar" mnemonicParsing="false" selected="true" text="Toolbar" />
                   <CheckMenuItem fx:id="menuViewIoPanel" mnemonicParsing="false" selected="true" text="I/O Panel" />
                   <CheckMenuItem fx:id="menuViewStatusBar" mnemonicParsing="false" selected="true" text="Status Bar" />
+                  <CheckMenuItem fx:id="menuViewBlueprint" mnemonicParsing="false" text="Blueprint View">
+                     <accelerator>
+                        <KeyCodeCombination alt="UP" code="B" control="UP" meta="UP" shift="UP" shortcut="DOWN" />
+                     </accelerator>
+                  </CheckMenuItem>
                   <SeparatorMenuItem mnemonicParsing="false" />
                   <MenuItem fx:id="menuViewZoomIn" mnemonicParsing="false" text="Zoom In">
                      <accelerator>
@@ -301,14 +307,29 @@
                         <KeyCodeCombination alt="UP" code="F5" control="UP" meta="UP" shift="DOWN" shortcut="UP" />
                      </accelerator>
                   </MenuItem>
+                  <MenuItem fx:id="menuToolsStep" mnemonicParsing="false" text="Step">
+                     <accelerator>
+                        <KeyCodeCombination alt="UP" code="F10" control="UP" meta="UP" shift="UP" shortcut="UP" />
+                     </accelerator>
+                  </MenuItem>
                   <SeparatorMenuItem mnemonicParsing="false" />
                   <MenuItem fx:id="menuToolsToggleValue" mnemonicParsing="false" text="Toggle Block Value">
                      <accelerator>
                         <KeyCodeCombination alt="UP" code="F8" control="UP" meta="UP" shift="UP" shortcut="UP" />
                      </accelerator>
                   </MenuItem>
+                  <MenuItem fx:id="menuToolsResetAllIo" mnemonicParsing="false" text="Reset All I/O">
+                     <accelerator>
+                        <KeyCodeCombination alt="UP" code="R" control="UP" meta="UP" shift="DOWN" shortcut="DOWN" />
+                     </accelerator>
+                  </MenuItem>
                   <MenuItem fx:id="menuToolsResetCycleStats" mnemonicParsing="false" text="Reset Cycle Time Stats" />
                   <SeparatorMenuItem mnemonicParsing="false" />
+                  <MenuItem fx:id="menuToolsDiagnostics" mnemonicParsing="false" text="Check Ladder...">
+                     <accelerator>
+                        <KeyCodeCombination alt="UP" code="D" control="UP" meta="UP" shift="DOWN" shortcut="DOWN" />
+                     </accelerator>
+                  </MenuItem>
                   <MenuItem fx:id="menuToolsUnusedIo" mnemonicParsing="false" text="Unused I/O..." />
                   <MenuItem fx:id="menuToolsSoemMonitor" mnemonicParsing="false" text="SOEM EtherCAT Monitor...">
                      <accelerator>
@@ -348,6 +369,10 @@
             <Button fx:id="btnToolConnect" focusTraversable="false" mnemonicParsing="false" text="Connect" />
             <Button fx:id="btnToolRun" focusTraversable="false" mnemonicParsing="false" text="Run" />
             <Button fx:id="btnToolStop" disable="true" focusTraversable="false" mnemonicParsing="false" text="Stop" />
+            <Button fx:id="btnToolStep" focusTraversable="false" mnemonicParsing="false" text="Step" />
+            <Button fx:id="btnToolResetIo" focusTraversable="false" mnemonicParsing="false" text="Reset I/O" />
+            <Separator orientation="VERTICAL" />
+            <ToggleButton fx:id="btnToolBlueprint" focusTraversable="false" mnemonicParsing="false" text="Blueprint" />
             <Separator orientation="VERTICAL" />
             <Button fx:id="btnToolZoomOut" focusTraversable="false" mnemonicParsing="false" text="-" />
             <Label fx:id="lblToolZoom" minWidth="44.0" text="100%" />

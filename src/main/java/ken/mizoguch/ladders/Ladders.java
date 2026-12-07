@@ -97,7 +97,7 @@ public class Ladders extends Service<Void> {
     private volatile LadderCycleTask activeCycleTask_;
     private volatile long idealCycleTime_;
     private volatile long lastCycleTime_, minCycleTime_, maxCycleTime_;
-    private volatile boolean isCycling_, isChanged_;
+    private volatile boolean isCycling_, isChanged_, hasStepped_;
     /**
      * run the javascript of the script blocks of a ladder loaded from a file
      */
@@ -582,6 +582,7 @@ public class Ladders extends Service<Void> {
             ladders_ = null;
             laddersSize_ = 0;
         }
+        hasStepped_ = false;
         telemetry_.resetCycleStats();
         telemetry_.clearWritableBounds();
         updateCycleTimes(0L, 0L, 0L);
@@ -1191,6 +1192,99 @@ public class Ladders extends Service<Void> {
         return allOk;
     }
 
+    boolean hasStepped() {
+        return hasStepped_;
+    }
+
+    static double nextToggleValue(LadderBlock block, LadderIo io) {
+        if (io == null) {
+            return 0.0;
+        }
+        if ((block == LadderBlock.COUNTER) || (block == LadderBlock.TIMER)
+                || (block == LadderBlock.TIMER_RETENTIVE)) {
+            if ((io.getValue() != 0.0) || (io.getCumulativeValue() > 0.0)) {
+                return 0.0;
+            }
+            return 1.0;
+        }
+        return (io.getValue() == 0.0) ? 1.0 : 0.0;
+    }
+
+    public synchronized boolean stepLadder() {
+        if (isCycling_) {
+            return false;
+        }
+        if ((ladders_ == null) || statusTracker_.snapshot().needsReconnect()) {
+            if (!connectLadder()) {
+                return false;
+            }
+        }
+        if (ioStore_.isEmpty() || (ladders_ == null)) {
+            String msg = I18n.get("log.ladder.ioEmpty");
+            Console.write(Ladders.class.getName(), msg, true);
+            notifyStatus(statusTracker_.onRunStartFailed(msg));
+            return false;
+        }
+
+        long stepCycleTime = (idealCycleTime_ > 0L)
+                ? idealCycleTime_
+                : TimeUnit.MILLISECONDS.toNanos(1L);
+        String traceEvent = null;
+        try {
+            synchronized (lock_) {
+                Soem soem = register_.getSoem();
+                if (soem != null) {
+                    for (LadderRegisterSoemIo registerIo : register_.getRegisterSoemOut()) {
+                        LadderIo cycleIo = ioStore_.globalIo(registerIo.address());
+                        if (cycleIo != null) {
+                            double rawOut = cycleIo.getValue();
+                            long outBits = Double.isFinite(rawOut) ? (long) rawOut : 0L;
+                            soem.out(registerIo.slave(), registerIo.bitsOffset(),
+                                    registerIo.bitsMask(), outBits);
+                        }
+                    }
+                    for (LadderRegisterSoemIo registerIo : register_.getRegisterSoemIn()) {
+                        Long registerSoemValue = soem.in(registerIo.slave(),
+                                registerIo.bitsOffset(), registerIo.bitsMask());
+                        LadderIo cycleIo = ioStore_.globalIo(registerIo.address());
+                        if ((registerSoemValue != null) && (cycleIo != null)) {
+                            cycleIo.setValue(registerSoemValue);
+                        }
+                    }
+                }
+                ioStore_.applyScriptIo();
+                CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap = ioStore_.getIoMap();
+                boolean scriptEnable = isScriptEnable_;
+                for (int index = 0; index < ladders_.length; index++) {
+                    ladders_[index].run(ioMap, stepCycleTime, scriptEnable);
+                }
+                traceEvent = telemetry_.onCycleComplete(ioStore_, stepCycleTime);
+            }
+            hasStepped_ = true;
+            updateCycleTimes(stepCycleTime,
+                    (minCycleTime_ == 0L) ? stepCycleTime : Math.min(minCycleTime_, stepCycleTime),
+                    Math.max(maxCycleTime_, stepCycleTime));
+            telemetry_.notifyListener(traceEvent);
+            if (ladderController_ != null) {
+                ladderController_.refreshLadder();
+            }
+            return true;
+        } catch (Exception ex) {
+            String err = I18n.get("log.ladder.cycleError", LadderStatusTracker.formatThrowable(ex));
+            Console.writeStackTrace(Ladders.class.getName(), ex);
+            reportError(err);
+            return false;
+        }
+    }
+
+    public void resetAllIo() {
+        ioStore_.resetAllValues();
+        hasStepped_ = false;
+        if (ladderController_ != null) {
+            ladderController_.refreshLadder();
+        }
+    }
+
     public synchronized boolean runStartLadder() {
         if (isCycling_) {
             return false;
@@ -1209,6 +1303,7 @@ public class Ladders extends Service<Void> {
         }
         // the synchronized start refuses a second start asked while the first one is
         // not done yet : the cycle of the ladder would be started twice
+        hasStepped_ = false;
         isCycling_ = true;
         notifyStatus(statusTracker_.onRunStarted());
         if (Platform.isFxApplicationThread()) {

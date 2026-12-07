@@ -179,6 +179,9 @@ public class LadderCommand {
                                 LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH,
                                 LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT);
                         restoreBlocks(history_.getOriginal(), pane, true);
+                        if (history_.getOriginal().getBlueprintLayout() != null) {
+                            pane.getLadder().getBlueprintLayout().fromJsonMap(history_.getOriginal().getBlueprintLayout());
+                        }
                         if (history_.getComments() != null) {
                             for (Map.Entry<String, String> entry : history_.getComments().entrySet()) {
                                 changeComment(history_.getOriginal().getIdx(), entry.getKey(), entry.getValue());
@@ -332,6 +335,9 @@ public class LadderCommand {
                                 LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH,
                                 LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT);
                         restoreBlocks(history_.getRevised(), pane, true);
+                        if (history_.getRevised().getBlueprintLayout() != null) {
+                            pane.getLadder().getBlueprintLayout().fromJsonMap(history_.getRevised().getBlueprintLayout());
+                        }
                         if (history_.getComments() != null) {
                             for (Map.Entry<String, String> entry : history_.getComments().entrySet()) {
                                 changeComment(history_.getRevised().getIdx(), entry.getKey(), entry.getValue());
@@ -776,6 +782,9 @@ public class LadderCommand {
         Ladder src = sourcePane.getLadder();
         LadderJsonLadder snapshot = new LadderJsonLadder(idx, name, src.getColumn(), src.getRow());
         backupBlocks(snapshot, sourcePane);
+        if (!src.getBlueprintLayout().isEmpty()) {
+            snapshot.setBlueprintLayout(src.getBlueprintLayout().toJsonMap());
+        }
 
         Map<String, String> copiedComments = null;
         int srcIdx = src.getIdx();
@@ -800,6 +809,7 @@ public class LadderCommand {
             pane = ladderCreate(idx, name, src.getColumn(), src.getRow(),
                     gridMinSize, gridMaxSize, gridContentsWidth, gridContentsHight);
             restoreBlocks(snapshot, pane, true);
+            pane.getLadder().getBlueprintLayout().copyFrom(src.getBlueprintLayout());
             if (copiedComments != null) {
                 for (Map.Entry<String, String> entry : copiedComments.entrySet()) {
                     changeComment(idx, entry.getKey(), entry.getValue());
@@ -823,6 +833,9 @@ public class LadderCommand {
             history_.setOriginal(new LadderJsonLadder(pane.getLadder().getIdx(), pane.getLadder().getName(),
                     pane.getLadder().getColumn(), pane.getLadder().getRow()));
             backupBlocks(history_.getOriginal(), pane);
+            if (!pane.getLadder().getBlueprintLayout().isEmpty()) {
+                history_.getOriginal().setBlueprintLayout(pane.getLadder().getBlueprintLayout().toJsonMap());
+            }
             int commentIdx = tabIndex + 1;
             if ((commentIdx < ladders_.getCommentMap().size())
                     && !ladders_.getCommentMap().get(commentIdx).isEmpty()) {
@@ -879,7 +892,8 @@ public class LadderCommand {
             int columnIndex, columnSize, rowIndex, rowSize;
 
             // delete line
-            gridColumnBegin = ladder.findGrid(0, grid.getRowIndex());
+            int removedRow = grid.getRowIndex();
+            gridColumnBegin = ladder.findGrid(0, removedRow);
             gridBuf = gridColumnBegin;
 
             for (columnIndex = 0, columnSize = ladder.getColumn(); columnIndex < columnSize; columnIndex++) {
@@ -925,6 +939,7 @@ public class LadderCommand {
                 }
             }
             ladder.setRow(ladder.getRow() - 1);
+            ladder.getBlueprintLayout().onRemoveRow(removedRow);
             pane.layout();
             return true;
         }
@@ -957,7 +972,8 @@ public class LadderCommand {
 
             // insert line
             gridColumnBegin = ladder.findGrid(0, ladder.getRow() - 1);
-            rowIndex = grid.getRowIndex();
+            int insertedRow = grid.getRowIndex();
+            rowIndex = insertedRow;
             gridBuf = ladder.findGrid(0, rowIndex);
             gridRight = null;
 
@@ -1000,6 +1016,7 @@ public class LadderCommand {
                 gridColumnBegin = gridColumnBegin.getUpLadderGrid();
             }
             ladder.setRow(ladder.getRow() + 1);
+            ladder.getBlueprintLayout().onInsertRow(insertedRow);
             pane.layout();
             return true;
         } else {
@@ -1089,6 +1106,7 @@ public class LadderCommand {
         }
 
         ladder.setColumn(oldCols - 1);
+        ladder.getBlueprintLayout().onRemoveColumn(targetCol);
         relinkAllGrids(pane);
         pane.layout();
         return true;
@@ -1176,6 +1194,7 @@ public class LadderCommand {
         }
 
         relinkAllGrids(pane);
+        ladder.getBlueprintLayout().onInsertColumn(targetCol);
         pane.layout();
         return true;
     }
@@ -1572,14 +1591,21 @@ public class LadderCommand {
                         case OUT_FALLING_NOT:
                         case SET:
                         case RESET:
+                        case ALTERNATE:
+                        case INCREMENT:
+                        case DECREMENT:
                         case AND_BITS:
                         case OR_BITS:
                         case XOR_BITS:
                         case NOT_BITS:
+                        case ABSOLUTE:
                         case ADDITION:
                         case SUBTRACTION:
                         case MULTIPLICATION:
                         case DIVISION:
+                        case MODULO:
+                        case MINIMUM:
+                        case MAXIMUM:
                         case AVERAGE:
                         case SHIFT_LEFT_BITS:
                         case SHIFT_RIGHT_BITS:
@@ -1587,6 +1613,8 @@ public class LadderCommand {
                         case RANDOM:
                         case TIMER:
                         case TIMER_NOT:
+                        case TIMER_OFF:
+                        case TIMER_RETENTIVE:
                         case COUNTER:
                         case COUNTER_NOT:
                         case MOVE:
@@ -1664,14 +1692,21 @@ public class LadderCommand {
                         case OUT_FALLING_NOT:
                         case SET:
                         case RESET:
+                        case ALTERNATE:
+                        case INCREMENT:
+                        case DECREMENT:
                         case AND_BITS:
                         case OR_BITS:
                         case XOR_BITS:
                         case NOT_BITS:
+                        case ABSOLUTE:
                         case ADDITION:
                         case SUBTRACTION:
                         case MULTIPLICATION:
                         case DIVISION:
+                        case MODULO:
+                        case MINIMUM:
+                        case MAXIMUM:
                         case AVERAGE:
                         case SHIFT_LEFT_BITS:
                         case SHIFT_RIGHT_BITS:
@@ -1679,6 +1714,8 @@ public class LadderCommand {
                         case RANDOM:
                         case TIMER:
                         case TIMER_NOT:
+                        case TIMER_OFF:
+                        case TIMER_RETENTIVE:
                         case COUNTER:
                         case COUNTER_NOT:
                         case MOVE:
@@ -1822,14 +1859,21 @@ public class LadderCommand {
                         case OUT_FALLING_NOT:
                         case SET:
                         case RESET:
+                        case ALTERNATE:
+                        case INCREMENT:
+                        case DECREMENT:
                         case AND_BITS:
                         case OR_BITS:
                         case XOR_BITS:
                         case NOT_BITS:
+                        case ABSOLUTE:
                         case ADDITION:
                         case SUBTRACTION:
                         case MULTIPLICATION:
                         case DIVISION:
+                        case MODULO:
+                        case MINIMUM:
+                        case MAXIMUM:
                         case AVERAGE:
                         case SHIFT_LEFT_BITS:
                         case SHIFT_RIGHT_BITS:
@@ -1837,6 +1881,8 @@ public class LadderCommand {
                         case RANDOM:
                         case TIMER:
                         case TIMER_NOT:
+                        case TIMER_OFF:
+                        case TIMER_RETENTIVE:
                         case COUNTER:
                         case COUNTER_NOT:
                         case MOVE:
@@ -2806,6 +2852,9 @@ public class LadderCommand {
         LadderJsonLadder jsonLadder = new LadderJsonLadder(ladder.getIdx(), ladder.getName(), ladder.getColumn(),
                 ladder.getRow());
         backupBlocks(jsonLadder, pane);
+        if (!ladder.getBlueprintLayout().isEmpty()) {
+            jsonLadder.setBlueprintLayout(ladder.getBlueprintLayout().toJsonMap());
+        }
         return jsonLadder;
     }
 
@@ -2908,6 +2957,9 @@ public class LadderCommand {
             case OUT_FALLING_NOT:
             case SET:
             case RESET:
+            case ALTERNATE:
+            case INCREMENT:
+            case DECREMENT:
             case RANDOM:
                 return new LadderJsonBlock(grid.getColumnIndex(), grid.getRowIndex(),
                         grid.getBlock().toString(),
@@ -2929,16 +2981,22 @@ public class LadderCommand {
             case OR_BITS:
             case XOR_BITS:
             case NOT_BITS:
+            case ABSOLUTE:
             case ADDITION:
             case SUBTRACTION:
             case MULTIPLICATION:
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
             case AVERAGE:
             case SHIFT_LEFT_BITS:
             case SHIFT_RIGHT_BITS:
             case SIGMOID:
             case TIMER:
             case TIMER_NOT:
+            case TIMER_OFF:
+            case TIMER_RETENTIVE:
             case COUNTER:
             case COUNTER_NOT:
             case MOVE:
@@ -3060,7 +3118,13 @@ public class LadderCommand {
                 jsonLadder.getName(), column, row,
                 LadderDefaults.LADDER_DEFAULT_GRID_MIN_SIZE, LadderDefaults.LADDER_DEFAULT_GRID_MAX_SIZE,
                 LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_WIDTH, LadderDefaults.LADDER_DEFAULT_GRID_CONTENTS_HIGHT);
-        return restoreBlocks(jsonLadder, pane, isEditing, commentMap);
+        if (!restoreBlocks(jsonLadder, pane, isEditing, commentMap)) {
+            return false;
+        }
+        if ((pane != null) && (jsonLadder.getBlueprintLayout() != null)) {
+            pane.getLadder().getBlueprintLayout().fromJsonMap(jsonLadder.getBlueprintLayout());
+        }
+        return true;
     }
 
     /**
@@ -3294,6 +3358,9 @@ public class LadderCommand {
             case OUT_FALLING_NOT:
             case SET:
             case RESET:
+            case ALTERNATE:
+            case INCREMENT:
+            case DECREMENT:
             case RANDOM:
                 if (jsonBlock.getAddress() == null) {
                     writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[address]"), true);
@@ -3319,16 +3386,22 @@ public class LadderCommand {
             case OR_BITS:
             case XOR_BITS:
             case NOT_BITS:
+            case ABSOLUTE:
             case ADDITION:
             case SUBTRACTION:
             case MULTIPLICATION:
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
             case AVERAGE:
             case SHIFT_LEFT_BITS:
             case SHIFT_RIGHT_BITS:
             case SIGMOID:
             case TIMER:
             case TIMER_NOT:
+            case TIMER_OFF:
+            case TIMER_RETENTIVE:
             case COUNTER:
             case COUNTER_NOT:
             case MOVE:

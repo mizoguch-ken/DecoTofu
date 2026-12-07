@@ -430,3 +430,263 @@
     -fx-background-color: #2563eb;
     -fx-background-radius: 4;
 }
+
+.tool-bar .toggle-button {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 3 8 3 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: #1e293b;
+}
+
+.tool-bar .toggle-button:hover {
+    -fx-background-color: #e2e8f0;
+    -fx-border-color: #94a3b8;
+}
+
+.tool-bar .toggle-button:selected {
+    -fx-background-color: #2563eb;
+    -fx-border-color: #1d4ed8;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.blueprint-toolbar {
+    -fx-background-color: #f8fafc;
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.blueprint-tab-strip {
+    -fx-background-color: #f1f5f9;
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.blueprint-bar-btn,
+.blueprint-bar-toggle,
+.blueprint-tab-btn {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 2 8 2 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: #1e293b;
+}
+
+.blueprint-bar-btn:hover,
+.blueprint-bar-toggle:hover,
+.blueprint-tab-btn:hover {
+    -fx-background-color: #e2e8f0;
+    -fx-border-color: #94a3b8;
+}
+
+.blueprint-bar-toggle:selected,
+.blueprint-tab-btn-active {
+    -fx-background-color: #2563eb;
+    -fx-border-color: #1d4ed8;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.blueprint-search-field {
+    -fx-font-size: 11px;
+    -fx-padding: 2 6 2 6;
+}
+
+.blueprint-stats-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #475569;
+}
+
+.blueprint-empty-hint {
+    -fx-font-size: 13px;
+    -fx-text-fill: #64748b;
+    -fx-padding: 16;
+}
+
+.blueprint-tab-frame {
+    -fx-background-color: rgba(255, 255, 255, 0.58);
+    -fx-border-color: #94a3b8;
+    -fx-border-width: 1.4;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 8 12 12 12;
+}
+
+.blueprint-tab-frame-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1e293b;
+}
+
+.blueprint-card {
+    -fx-background-color: rgba(255, 255, 255, 0.96);
+    -fx-border-color: #94a3b8;
+    -fx-border-width: 1.4;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.16), 8, 0, 0, 2);
+}
+
+.blueprint-card-rail {
+    -fx-border-color: #dc2626;
+}
+
+.blueprint-card-comment {
+    -fx-background-color: #fffbeb;
+    -fx-border-color: #d97706;
+}
+
+.blueprint-card-selected {
+    -fx-border-color: #f97316;
+    -fx-border-width: 2.2;
+}
+
+.blueprint-card-matched {
+    -fx-border-color: #2563eb;
+    -fx-border-width: 2.2;
+}
+
+.blueprint-card-active {
+    -fx-border-color: #16a34a;
+    -fx-border-width: 2.0;
+    -fx-effect: dropshadow(gaussian, rgba(34, 197, 94, 0.35), 10, 0, 0, 0);
+}
+
+.blueprint-card-error {
+    -fx-border-color: #dc2626;
+    -fx-border-width: 2.0;
+}
+
+.blueprint-card-header {
+    -fx-background-radius: 6 6 0 0;
+    -fx-padding: 4 8 4 8;
+}
+
+.blueprint-hdr-rail { -fx-background-color: #b91c1c; }
+.blueprint-hdr-contact { -fx-background-color: #047857; }
+.blueprint-hdr-comparison { -fx-background-color: #0369a1; }
+.blueprint-hdr-output { -fx-background-color: #be123c; }
+.blueprint-hdr-timer { -fx-background-color: #b45309; }
+.blueprint-hdr-arith { -fx-background-color: #6d28d9; }
+.blueprint-hdr-bitwise { -fx-background-color: #4338ca; }
+.blueprint-hdr-script { -fx-background-color: #0f766e; }
+.blueprint-hdr-comment { -fx-background-color: #64748b; }
+
+.blueprint-card-title {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffffff;
+}
+
+.blueprint-coord-badge {
+    -fx-background-color: rgba(255, 255, 255, 0.20);
+    -fx-text-fill: #f8fafc;
+    -fx-font-size: 9px;
+    -fx-padding: 1 4 1 4;
+    -fx-background-radius: 3;
+}
+
+.blueprint-value-badge {
+    -fx-background-color: #0f172a;
+    -fx-text-fill: #86efac;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-padding: 1 5 1 5;
+    -fx-background-radius: 3;
+}
+
+.blueprint-card-body {
+    -fx-padding: 6 8 7 8;
+}
+
+.blueprint-pin-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #0f172a;
+    -fx-font-weight: bold;
+}
+
+.blueprint-pin-literal {
+    -fx-font-size: 11px;
+    -fx-text-fill: #b45309;
+    -fx-font-family: "Consolas", "Monospaced";
+}
+
+.blueprint-card-comment-text {
+    -fx-font-size: 10px;
+    -fx-text-fill: #475569;
+}
+
+.blueprint-card-script-text {
+    -fx-font-size: 10px;
+    -fx-text-fill: #0f766e;
+    -fx-font-family: "Consolas", "Monospaced";
+}
+
+.blueprint-crosstab-chip {
+    -fx-background-color: #f3e8ff;
+    -fx-border-color: #c084fc;
+    -fx-text-fill: #6b21a8;
+    -fx-font-size: 10px;
+    -fx-padding: 1 5 1 5;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+}
+
+.blueprint-crosstab-chip:hover {
+    -fx-background-color: #e9d5ff;
+}
+
+.blueprint-error-badge {
+    -fx-background-color: #fee2e2;
+    -fx-text-fill: #b91c1c;
+    -fx-font-size: 9px;
+    -fx-font-weight: bold;
+    -fx-padding: 1 5 1 5;
+    -fx-background-radius: 3;
+}
+
+.blueprint-palette {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #2563eb;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.25), 14, 0, 0, 4);
+}
+
+.blueprint-palette-title {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #0f172a;
+}
+
+.blueprint-palette-mnemonic {
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-padding: 2 5 2 5;
+    -fx-background-radius: 3;
+}
+
+.blueprint-palette-item-text {
+    -fx-font-size: 11px;
+    -fx-text-fill: #1e293b;
+}
+
+.blueprint-toast {
+    -fx-background-color: rgba(15, 23, 42, 0.88);
+    -fx-text-fill: #f8fafc;
+    -fx-font-size: 11px;
+    -fx-padding: 5 10 5 10;
+    -fx-background-radius: 5;
+}
+
+.blueprint-toast-error {
+    -fx-background-color: rgba(185, 28, 28, 0.92);
+    -fx-text-fill: #ffffff;
+}

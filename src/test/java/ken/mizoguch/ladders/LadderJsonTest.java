@@ -221,4 +221,28 @@ class LadderJsonTest {
         assertEquals("%IX1.0", addressed.getAddress());
         assertEquals("comment", addressed.getComment());
     }
+
+    @Test
+    void newPlcInstructionEnumNamesAndCommandsRoundTripThroughJson() {
+        Gson gson = new Gson();
+        LadderBlock[] newBlocks = {
+                LadderBlock.ALTERNATE,
+                LadderBlock.INCREMENT,
+                LadderBlock.DECREMENT,
+                LadderBlock.MODULO,
+                LadderBlock.MINIMUM,
+                LadderBlock.MAXIMUM,
+                LadderBlock.ABSOLUTE,
+                LadderBlock.TIMER_OFF,
+                LadderBlock.TIMER_RETENTIVE
+        };
+        for (LadderBlock block : newBlocks) {
+            LadderJsonBlock jsonBlock = new LadderJsonBlock(Integer.valueOf(3), Integer.valueOf(1),
+                    block.toString(), Boolean.FALSE, Boolean.FALSE, "D0", null, null, null);
+            String serialized = gson.toJson(jsonBlock);
+            LadderJsonBlock restored = gson.fromJson(serialized, LadderJsonBlock.class);
+            assertEquals(block, LadderBlock.valueOf(restored.getBlock()));
+            assertEquals(block, LadderBlock.get(block.toCommand()));
+        }
+    }
 }

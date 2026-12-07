@@ -2446,15 +2446,15 @@ var TextInput = /** @class */ (function () {
     };
     TextInput.prototype.handleClipboardData = function (e, data, forceIEMime) {
         var clipboardData = e.clipboardData || window["clipboardData"];
-        if (!(clipboardData || window.clipboardData) || BROKEN_SETDATA)
+        if (!clipboardData || BROKEN_SETDATA)
             return;
         var mime = USE_IE_MIME_TYPE || forceIEMime ? "Text" : "text/plain";
         try {
             if (data) {
-                return (clipboardData.setData(mime, data) || window.clipboardData.setData(mime, data)) !== false;
+                return clipboardData.setData(mime, data) !== false;
             }
             else {
-                return (clipboardData.getData(mime) || window.clipboardData.getData(mime));
+                return clipboardData.getData(mime);
             }
         }
         catch (e) {

@@ -432,3 +432,263 @@
     -fx-background-color: #3b82f6;
     -fx-background-radius: 4;
 }
+
+.tool-bar .toggle-button {
+    -fx-background-color: #242c35;
+    -fx-border-color: #334155;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 3 8 3 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: #e2e8f0;
+}
+
+.tool-bar .toggle-button:hover {
+    -fx-background-color: #334155;
+    -fx-border-color: #60a5fa;
+}
+
+.tool-bar .toggle-button:selected {
+    -fx-background-color: #2563eb;
+    -fx-border-color: #60a5fa;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.blueprint-toolbar {
+    -fx-background-color: #181d23;
+    -fx-border-color: transparent transparent #334155 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.blueprint-tab-strip {
+    -fx-background-color: #151a20;
+    -fx-border-color: transparent transparent #334155 transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.blueprint-bar-btn,
+.blueprint-bar-toggle,
+.blueprint-tab-btn {
+    -fx-background-color: #242c35;
+    -fx-border-color: #334155;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 2 8 2 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: #e2e8f0;
+}
+
+.blueprint-bar-btn:hover,
+.blueprint-bar-toggle:hover,
+.blueprint-tab-btn:hover {
+    -fx-background-color: #334155;
+    -fx-border-color: #60a5fa;
+}
+
+.blueprint-bar-toggle:selected,
+.blueprint-tab-btn-active {
+    -fx-background-color: #2563eb;
+    -fx-border-color: #60a5fa;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.blueprint-search-field {
+    -fx-font-size: 11px;
+    -fx-padding: 2 6 2 6;
+}
+
+.blueprint-stats-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #94a3b8;
+}
+
+.blueprint-empty-hint {
+    -fx-font-size: 13px;
+    -fx-text-fill: #64748b;
+    -fx-padding: 16;
+}
+
+.blueprint-tab-frame {
+    -fx-background-color: rgba(30, 36, 43, 0.55);
+    -fx-border-color: #475569;
+    -fx-border-width: 1.4;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 8 12 12 12;
+}
+
+.blueprint-tab-frame-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #e2e8f0;
+}
+
+.blueprint-card {
+    -fx-background-color: rgba(24, 30, 38, 0.96);
+    -fx-border-color: #475569;
+    -fx-border-width: 1.4;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 10, 0, 0, 3);
+}
+
+.blueprint-card-rail {
+    -fx-border-color: #ef4444;
+}
+
+.blueprint-card-comment {
+    -fx-background-color: #262015;
+    -fx-border-color: #d97706;
+}
+
+.blueprint-card-selected {
+    -fx-border-color: #fb923c;
+    -fx-border-width: 2.2;
+}
+
+.blueprint-card-matched {
+    -fx-border-color: #60a5fa;
+    -fx-border-width: 2.2;
+}
+
+.blueprint-card-active {
+    -fx-border-color: #22c55e;
+    -fx-border-width: 2.0;
+    -fx-effect: dropshadow(gaussian, rgba(34, 197, 94, 0.40), 12, 0, 0, 0);
+}
+
+.blueprint-card-error {
+    -fx-border-color: #ef4444;
+    -fx-border-width: 2.0;
+}
+
+.blueprint-card-header {
+    -fx-background-radius: 6 6 0 0;
+    -fx-padding: 4 8 4 8;
+}
+
+.blueprint-hdr-rail { -fx-background-color: #991b1b; }
+.blueprint-hdr-contact { -fx-background-color: #065f46; }
+.blueprint-hdr-comparison { -fx-background-color: #075985; }
+.blueprint-hdr-output { -fx-background-color: #9f1239; }
+.blueprint-hdr-timer { -fx-background-color: #92400e; }
+.blueprint-hdr-arith { -fx-background-color: #5b21b6; }
+.blueprint-hdr-bitwise { -fx-background-color: #3730a3; }
+.blueprint-hdr-script { -fx-background-color: #115e59; }
+.blueprint-hdr-comment { -fx-background-color: #475569; }
+
+.blueprint-card-title {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f8fafc;
+}
+
+.blueprint-coord-badge {
+    -fx-background-color: rgba(255, 255, 255, 0.16);
+    -fx-text-fill: #e2e8f0;
+    -fx-font-size: 9px;
+    -fx-padding: 1 4 1 4;
+    -fx-background-radius: 3;
+}
+
+.blueprint-value-badge {
+    -fx-background-color: #0b1117;
+    -fx-text-fill: #4ade80;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-padding: 1 5 1 5;
+    -fx-background-radius: 3;
+}
+
+.blueprint-card-body {
+    -fx-padding: 6 8 7 8;
+}
+
+.blueprint-pin-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #e2e8f0;
+    -fx-font-weight: bold;
+}
+
+.blueprint-pin-literal {
+    -fx-font-size: 11px;
+    -fx-text-fill: #fbbf24;
+    -fx-font-family: "Consolas", "Monospaced";
+}
+
+.blueprint-card-comment-text {
+    -fx-font-size: 10px;
+    -fx-text-fill: #94a3b8;
+}
+
+.blueprint-card-script-text {
+    -fx-font-size: 10px;
+    -fx-text-fill: #5eead4;
+    -fx-font-family: "Consolas", "Monospaced";
+}
+
+.blueprint-crosstab-chip {
+    -fx-background-color: #3b0764;
+    -fx-border-color: #a855f7;
+    -fx-text-fill: #e9d5ff;
+    -fx-font-size: 10px;
+    -fx-padding: 1 5 1 5;
+    -fx-background-radius: 3;
+    -fx-border-radius: 3;
+}
+
+.blueprint-crosstab-chip:hover {
+    -fx-background-color: #581c87;
+}
+
+.blueprint-error-badge {
+    -fx-background-color: #7f1d1d;
+    -fx-text-fill: #fecaca;
+    -fx-font-size: 9px;
+    -fx-font-weight: bold;
+    -fx-padding: 1 5 1 5;
+    -fx-background-radius: 3;
+}
+
+.blueprint-palette {
+    -fx-background-color: #1e242b;
+    -fx-border-color: #60a5fa;
+    -fx-border-width: 1.5;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.55), 16, 0, 0, 4);
+}
+
+.blueprint-palette-title {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f8fafc;
+}
+
+.blueprint-palette-mnemonic {
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-padding: 2 5 2 5;
+    -fx-background-radius: 3;
+}
+
+.blueprint-palette-item-text {
+    -fx-font-size: 11px;
+    -fx-text-fill: #e2e8f0;
+}
+
+.blueprint-toast {
+    -fx-background-color: rgba(30, 41, 59, 0.92);
+    -fx-text-fill: #f8fafc;
+    -fx-font-size: 11px;
+    -fx-padding: 5 10 5 10;
+    -fx-background-radius: 5;
+}
+
+.blueprint-toast-error {
+    -fx-background-color: rgba(153, 27, 27, 0.95);
+    -fx-text-fill: #ffffff;
+}

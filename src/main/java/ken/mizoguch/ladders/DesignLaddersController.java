@@ -37,6 +37,7 @@ import javafx.fxml.FXMLLoader;
 import javafx.fxml.Initializable;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
+import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -63,6 +64,7 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
@@ -229,6 +231,8 @@ public class DesignLaddersController implements Initializable {
     @FXML
     private CheckMenuItem menuViewStatusBar;
     @FXML
+    private CheckMenuItem menuViewBlueprint;
+    @FXML
     private MenuItem menuViewZoomIn;
     @FXML
     private MenuItem menuViewZoomOut;
@@ -266,9 +270,15 @@ public class DesignLaddersController implements Initializable {
     @FXML
     private MenuItem menuToolsStop;
     @FXML
+    private MenuItem menuToolsStep;
+    @FXML
     private MenuItem menuToolsToggleValue;
     @FXML
+    private MenuItem menuToolsResetAllIo;
+    @FXML
     private MenuItem menuToolsResetCycleStats;
+    @FXML
+    private MenuItem menuToolsDiagnostics;
     @FXML
     private MenuItem menuToolsUnusedIo;
     @FXML
@@ -309,6 +319,12 @@ public class DesignLaddersController implements Initializable {
     private Button btnToolRun;
     @FXML
     private Button btnToolStop;
+    @FXML
+    private Button btnToolStep;
+    @FXML
+    private Button btnToolResetIo;
+    @FXML
+    private ToggleButton btnToolBlueprint;
     @FXML
     private Button btnToolZoomOut;
     @FXML
@@ -736,6 +752,10 @@ public class DesignLaddersController implements Initializable {
     private DesignLaddersDifferenceController activeDiffController_;
     private LadderPdfOptions lastPdfOptions_ = LadderPdfOptions.DEFAULT;
     private ContextMenu activeContextMenu_;
+    private LadderBlueprintPane blueprintPane_;
+    private boolean blueprintMode_ = false;
+    private Node commandInputAnchorNode_ = null;
+    private final AtomicBoolean blueprintRebuildPending_ = new AtomicBoolean(false);
     private volatile Consumer<LadderTheme> themeChangeListener_;
     private volatile Consumer<LadderStatus> statusChangeListener_;
 
@@ -800,6 +820,274 @@ public class DesignLaddersController implements Initializable {
         return zoomLevel_;
     }
 
+    private void initBlueprintPane() {
+        if ((blueprintPane_ != null) || (paneLadderContainer == null)) {
+            return;
+        }
+        blueprintPane_ = new LadderBlueprintPane(createBlueprintHost());
+        blueprintPane_.setVisible(false);
+        blueprintPane_.setManaged(false);
+        blueprintPane_.applyTheme(currentTheme_);
+        int insertIdx = paneLadderContainer.getChildren().indexOf(tabLadder);
+        if (insertIdx >= 0) {
+            paneLadderContainer.getChildren().add(insertIdx + 1, blueprintPane_);
+        } else {
+            paneLadderContainer.getChildren().add(0, blueprintPane_);
+        }
+        if (boxCommandInput != null) {
+            boxCommandInput.toFront();
+        }
+    }
+
+    private LadderBlueprintPane.BlueprintHost createBlueprintHost() {
+        return new LadderBlueprintPane.BlueprintHost() {
+            @Override
+            public Ladders getLadders() {
+                return ladders_;
+            }
+
+            @Override
+            public List<LadderPane> getAllLadderPanes() {
+                List<LadderPane> panes = new ArrayList<>();
+                if (tabLadder != null) {
+                    for (Tab tab : tabLadder.getTabs()) {
+                        if ((tab.getContent() instanceof ScrollPane sp) && (sp.getContent() instanceof LadderPane lp)) {
+                            panes.add(lp);
+                        }
+                    }
+                }
+                return panes;
+            }
+
+            @Override
+            public int getActiveTabIndex() {
+                return (tabLadder != null) ? tabLadder.getSelectionModel().getSelectedIndex() : -1;
+            }
+
+            @Override
+            public CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> getIoMap() {
+                return (ladders_ != null) ? ladders_.getIoMap() : new CopyOnWriteArrayList<>();
+            }
+
+            @Override
+            public CopyOnWriteArrayList<ConcurrentHashMap<String, String>> getCommentMap() {
+                return (ladders_ != null) ? ladders_.getCommentMap() : new CopyOnWriteArrayList<>();
+            }
+
+            @Override
+            public boolean isCycling() {
+                return (ladders_ != null) && ladders_.isCycling();
+            }
+
+            @Override
+            public int getDisplayRadix(int ladderIdx, String address) {
+                return (ladders_ != null) ? ladders_.getDisplayRadix(ladderIdx, address) : LadderNumber.RADIX_DECIMAL;
+            }
+
+            @Override
+            public void onSelectTab(int tabIndex) {
+                if ((tabLadder != null) && (tabIndex >= 0) && (tabIndex < tabLadder.getTabs().size())) {
+                    tabLadder.getSelectionModel().select(tabIndex);
+                }
+            }
+
+            @Override
+            public void onCreateNewTab() {
+                if (ladders_ != null) {
+                    ladders_.ladderNewTab();
+                }
+            }
+
+            @Override
+            public void onSelectCell(int tabIndex, int col, int row) {
+                selectGridInTab(tabIndex, col, row, false);
+            }
+
+            @Override
+            public void onEditCell(int tabIndex, int col, int row, Node anchorNode,
+                    String initialTextOverride, boolean selectAll) {
+                if ((tabLadder == null) || (tabIndex < 0) || (tabIndex >= tabLadder.getTabs().size())) {
+                    return;
+                }
+                Tab tab = tabLadder.getTabs().get(tabIndex);
+                if (!((tab.getContent() instanceof ScrollPane sp) && (sp.getContent() instanceof LadderPane pane))) {
+                    return;
+                }
+                LadderGrid grid = pane.getLadder().findGrid(col, row);
+                if (grid == null) {
+                    return;
+                }
+                tabLadder.getSelectionModel().select(tabIndex);
+                ladders_.getLadderCommand().blockChangeSelect(sp, pane, grid, false);
+                if (grid.getBlock() == LadderBlock.SCRIPT) {
+                    openScriptEditorDialog(pane, sp, grid);
+                    scheduleBlueprintRebuild();
+                } else {
+                    String initial = (initialTextOverride != null)
+                            ? initialTextOverride
+                            : LadderPane.formatGridCommand(grid);
+                    showCommandInput(pane, sp, initial, selectAll, null, anchorNode);
+                }
+            }
+
+            @Override
+            public void onInvertCell(int tabIndex, int col, int row) {
+                if (selectGridInTab(tabIndex, col, row, true)) {
+                    invertSelectedBlockInActivePane();
+                    scheduleBlueprintRebuild();
+                }
+            }
+
+            @Override
+            public void onCycleEdgeCell(int tabIndex, int col, int row) {
+                if (selectGridInTab(tabIndex, col, row, true)) {
+                    dispatchPaneKey(KeyCode.SLASH, false, true, false);
+                    scheduleBlueprintRebuild();
+                }
+            }
+
+            @Override
+            public void onToggleValue(int tabIndex, int col, int row) {
+                if (selectGridInTab(tabIndex, col, row, true)) {
+                    toggleSelectedBlockValue();
+                    refreshLadder();
+                }
+            }
+
+            @Override
+            public void onFindUsages(int tabIndex, int col, int row) {
+                if (selectGridInTab(tabIndex, col, row, true)) {
+                    dispatchPaneKey(KeyCode.F, false, true, false);
+                }
+            }
+
+            @Override
+            public void onJumpToLadderView(int tabIndex, int col, int row) {
+                setBlueprintMode(false);
+                selectGridInTab(tabIndex, col, row, true);
+            }
+
+            @Override
+            public void onMutated(LadderPane pane) {
+                markPaneEdited(pane);
+                refreshIoFilter();
+            }
+
+            @Override
+            public void onStatusFeedback(String message, boolean error) {
+                if (error && (message != null) && !message.isEmpty() && (ladders_ != null)) {
+                    ladders_.reportError(message);
+                }
+            }
+
+            @Override
+            public void onZoomChanged(double zoom) {
+                if (lblToolZoom != null) {
+                    lblToolZoom.setText(Math.round(zoom * 100.0) + "%");
+                }
+            }
+        };
+    }
+
+    private boolean selectGridInTab(int tabIndex, int col, int row, boolean switchTab) {
+        if ((tabLadder == null) || (ladders_ == null)
+                || (tabIndex < 0) || (tabIndex >= tabLadder.getTabs().size())) {
+            return false;
+        }
+        Tab tab = tabLadder.getTabs().get(tabIndex);
+        if (!((tab.getContent() instanceof ScrollPane sp) && (sp.getContent() instanceof LadderPane pane))) {
+            return false;
+        }
+        LadderGrid grid = pane.getLadder().findGrid(col, row);
+        if (grid == null) {
+            return false;
+        }
+        if (switchTab && (tabLadder.getSelectionModel().getSelectedIndex() != tabIndex)) {
+            tabLadder.getSelectionModel().select(tabIndex);
+        }
+        ladders_.getLadderCommand().blockChangeSelect(sp, pane, grid, false);
+        return true;
+    }
+
+    void jumpToCellInActiveView(int tabIndex, int col, int row) {
+        if (!selectGridInTab(tabIndex, col, row, true)) {
+            return;
+        }
+        if (blueprintMode_ && (blueprintPane_ != null)) {
+            blueprintPane_.focusCell(tabIndex, col, row);
+        } else if (stage_ != null) {
+            stage_.requestFocus();
+        }
+    }
+
+    boolean isBlueprintMode() {
+        return blueprintMode_;
+    }
+
+    LadderBlueprintPane getBlueprintPane() {
+        return blueprintPane_;
+    }
+
+    void setBlueprintMode(boolean enabled) {
+        initBlueprintPane();
+        closeCommandInput(false);
+        blueprintMode_ = enabled;
+        if (menuViewBlueprint != null) {
+            menuViewBlueprint.setSelected(enabled);
+        }
+        if (btnToolBlueprint != null) {
+            btnToolBlueprint.setSelected(enabled);
+        }
+        if (tabLadder != null) {
+            tabLadder.setVisible(!enabled);
+            tabLadder.setManaged(!enabled);
+        }
+        if (blueprintPane_ != null) {
+            blueprintPane_.setVisible(enabled);
+            blueprintPane_.setManaged(enabled);
+        }
+        if (boxCommandInput != null) {
+            boxCommandInput.toFront();
+        }
+        if (enabled && (blueprintPane_ != null)) {
+            blueprintPane_.applyTheme(currentTheme_);
+            blueprintPane_.rebuildGraph(true);
+            LadderPane pane = selectedLadderPane();
+            if ((pane != null) && !pane.getPreviousGrids().isEmpty()) {
+                LadderGrid sel = pane.getPreviousGrids().get(pane.getPreviousGrids().size() - 1);
+                blueprintPane_.selectCellWithoutMove(
+                        tabLadder.getSelectionModel().getSelectedIndex(),
+                        sel.getColumnIndex(),
+                        sel.getRowIndex());
+            }
+            if (lblToolZoom != null) {
+                lblToolZoom.setText(Math.round(blueprintPane_.getZoom() * 100.0) + "%");
+            }
+            blueprintPane_.requestFocus();
+        } else if (!enabled) {
+            if (lblToolZoom != null) {
+                lblToolZoom.setText(Math.round(zoomLevel_ * 100.0) + "%");
+            }
+            if (tabLadder != null) {
+                tabLadder.requestFocus();
+            }
+        }
+    }
+
+    void scheduleBlueprintRebuild() {
+        if (!blueprintMode_ || (blueprintPane_ == null)) {
+            return;
+        }
+        if (blueprintRebuildPending_.compareAndSet(false, true)) {
+            Platform.runLater(() -> {
+                blueprintRebuildPending_.set(false);
+                if (blueprintMode_ && (blueprintPane_ != null)) {
+                    blueprintPane_.rebuildGraph(true);
+                }
+            });
+        }
+    }
+
     void applyTheme(LadderTheme theme) {
         currentTheme_ = (theme != null) ? theme : LadderTheme.LIGHT;
         LadderTheme.applyToGridDefaults(currentTheme_);
@@ -830,6 +1118,9 @@ public class DesignLaddersController implements Initializable {
         if (activeDiffController_ != null) {
             activeDiffController_.applyTheme(currentTheme_);
         }
+        if (blueprintPane_ != null) {
+            blueprintPane_.applyTheme(currentTheme_);
+        }
         Consumer<LadderTheme> themeListener = themeChangeListener_;
         if (themeListener != null) {
             themeListener.accept(currentTheme_);
@@ -845,7 +1136,12 @@ public class DesignLaddersController implements Initializable {
                 }
             }
         }
-        if (lblToolZoom != null) {
+        if (blueprintMode_ && (blueprintPane_ != null)) {
+            blueprintPane_.setZoom(zoomLevel_);
+            if (lblToolZoom != null) {
+                lblToolZoom.setText(Math.round(blueprintPane_.getZoom() * 100.0) + "%");
+            }
+        } else if (lblToolZoom != null) {
             lblToolZoom.setText(Math.round(zoomLevel_ * 100.0) + "%");
         }
     }
@@ -887,6 +1183,7 @@ public class DesignLaddersController implements Initializable {
             if (pane.applyScriptBlock(grid, scrollPane, r.address(), r.script(), r.comment())) {
                 markPaneEdited(pane);
                 refreshIoFilter();
+                scheduleBlueprintRebuild();
                 return true;
             }
         }
@@ -927,7 +1224,8 @@ public class DesignLaddersController implements Initializable {
                     OUT, OUT_NOT, OUT_RISING, OUT_RISING_NOT, OUT_FALLING, OUT_FALLING_NOT,
                     COMPARISON_EQUAL, COMPARISON_NOT_EQUAL, COMPARISON_LESS, COMPARISON_LESS_EQUAL,
                     COMPARISON_GREATER, COMPARISON_GREATER_EQUAL,
-                    SET, RESET, TIMER, TIMER_NOT, COUNTER, COUNTER_NOT -> true;
+                    SET, RESET, INCREMENT, DECREMENT, MINIMUM, MAXIMUM,
+                    TIMER, TIMER_NOT, COUNTER, COUNTER_NOT -> true;
             default -> false;
         };
     }
@@ -1039,6 +1337,7 @@ public class DesignLaddersController implements Initializable {
         LadderPane pane = selectedLadderPane();
         if ((pane != null) && pane.invertSelectedBlock()) {
             markPaneEdited(pane);
+            scheduleBlueprintRebuild();
         }
     }
 
@@ -1054,6 +1353,7 @@ public class DesignLaddersController implements Initializable {
                 }
             }
             markPaneEdited(pane);
+            scheduleBlueprintRebuild();
         }
     }
 
@@ -1072,6 +1372,7 @@ public class DesignLaddersController implements Initializable {
                 ladders_.getLadderCommand().blockChangeSelect(scrollPane, pane, next, false);
             }
             markPaneEdited(pane);
+            scheduleBlueprintRebuild();
         }
     }
 
@@ -1083,6 +1384,7 @@ public class DesignLaddersController implements Initializable {
         LadderIoToolsDialogs.showReplaceAddressDialog(
                 stage_, icons_, currentTheme_, ladders_, selectedTab(), initialFind);
         refreshIoFilter();
+        scheduleBlueprintRebuild();
     }
 
     void setAllIoExpanded(boolean expanded) {
@@ -1106,6 +1408,9 @@ public class DesignLaddersController implements Initializable {
                     tabLadder.getSelectionModel().select(index);
                     ladders_.getLadderCommand().blockChangeSelect(scrollPane, pane,
                             gridPane.getLadderGrid(), false);
+                    if (blueprintMode_ && (blueprintPane_ != null)) {
+                        blueprintPane_.focusCell(index, tblIo.getColumn(), tblIo.getRow());
+                    }
                 }
                 break;
             }
@@ -1404,6 +1709,11 @@ public class DesignLaddersController implements Initializable {
 
     boolean showCommandInput(LadderPane pane, ScrollPane scrollPane, String initialText,
             boolean selectAll, String customHint) {
+        return showCommandInput(pane, scrollPane, initialText, selectAll, customHint, null);
+    }
+
+    boolean showCommandInput(LadderPane pane, ScrollPane scrollPane, String initialText,
+            boolean selectAll, String customHint, Node customAnchorNode) {
         if ((pane == null) || (boxCommandInput == null) || (txtCommandInput == null)) {
             return false;
         }
@@ -1431,6 +1741,8 @@ public class DesignLaddersController implements Initializable {
         commandInputScrollPane_ = scrollPane;
         commandInputGrid_ = targetGrid;
         commandInputGridPane_ = targetGridPane;
+        commandInputAnchorNode_ = customAnchorNode;
+        final Node effectiveAnchor = (customAnchorNode != null) ? customAnchorNode : targetGridPane;
 
         String text = (initialText != null) ? initialText : "";
         txtCommandInput.setText(text);
@@ -1440,10 +1752,11 @@ public class DesignLaddersController implements Initializable {
 
         boxCommandInput.setVisible(true);
         boxCommandInput.toFront();
-        positionCommandInput(targetGridPane);
+        positionCommandInput(effectiveAnchor);
         Platform.runLater(() -> {
-            if (isCommandInputActive() && (commandInputGridPane_ == targetGridPane)) {
-                positionCommandInput(targetGridPane);
+            Node currentAnchor = (commandInputAnchorNode_ != null) ? commandInputAnchorNode_ : commandInputGridPane_;
+            if (isCommandInputActive() && (currentAnchor == effectiveAnchor)) {
+                positionCommandInput(effectiveAnchor);
             }
         });
 
@@ -1457,11 +1770,11 @@ public class DesignLaddersController implements Initializable {
         return true;
     }
 
-    private void positionCommandInput(LadderGridPane gridPane) {
-        if ((gridPane == null) || (paneLadderContainer == null) || (boxCommandInput == null)) {
+    private void positionCommandInput(Node anchorNode) {
+        if ((anchorNode == null) || (paneLadderContainer == null) || (boxCommandInput == null)) {
             return;
         }
-        Bounds gridSceneBounds = gridPane.localToScene(gridPane.getBoundsInLocal());
+        Bounds gridSceneBounds = anchorNode.localToScene(anchorNode.getBoundsInLocal());
         if (gridSceneBounds == null) {
             return;
         }
@@ -1520,6 +1833,7 @@ public class DesignLaddersController implements Initializable {
                 }
                 ladders_.setTitle();
                 closeCommandInput(true);
+                scheduleBlueprintRebuild();
                 break;
             case NO_CHANGE:
                 closeCommandInput(true);
@@ -1543,6 +1857,7 @@ public class DesignLaddersController implements Initializable {
         commandInputScrollPane_ = null;
         commandInputGrid_ = null;
         commandInputGridPane_ = null;
+        commandInputAnchorNode_ = null;
         if (boxCommandInput != null) {
             boxCommandInput.setVisible(false);
         }
@@ -1554,7 +1869,9 @@ public class DesignLaddersController implements Initializable {
             txtCommandInput.clear();
         }
         if (restoreFocus) {
-            if (scrollPane != null) {
+            if (blueprintMode_ && (blueprintPane_ != null)) {
+                blueprintPane_.requestFocus();
+            } else if (scrollPane != null) {
                 scrollPane.requestFocus();
             } else if (tabLadder != null) {
                 tabLadder.requestFocus();
@@ -1639,9 +1956,12 @@ public class DesignLaddersController implements Initializable {
         int idx = address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
                 ? pane.getLadder().getIdx()
                 : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-        Double gridValue = ladders_.getValue(idx, address);
-        if (gridValue != null) {
-            ladders_.setValue(idx, address, (gridValue == 0.0) ? 1.0 : 0.0);
+        LadderIo io = ladders_.getIoStore().io(idx, address);
+        if (io != null) {
+            ladders_.setValue(idx, address, Ladders.nextToggleValue(grid.getBlock(), io));
+            if (!ladders_.isCycling()) {
+                refreshLadder();
+            }
         }
     }
 
@@ -2048,12 +2368,14 @@ public class DesignLaddersController implements Initializable {
             Tab tab = selectedTab();
             LadderPane pane = selectedLadderPane();
             ladders_.undo(tab, pane);
+            scheduleBlueprintRebuild();
         });
         menuEditRedo.setOnAction((ActionEvent event) -> {
             closeCommandInput(false);
             Tab tab = selectedTab();
             LadderPane pane = selectedLadderPane();
             ladders_.redo(tab, pane);
+            scheduleBlueprintRebuild();
         });
         menuEditCut.setOnAction((ActionEvent event) -> {
             dispatchPaneKey(KeyCode.X, false, true, false);
@@ -2222,6 +2544,9 @@ public class DesignLaddersController implements Initializable {
             menuViewToolbar.setSelected(toolbarVisible_);
             menuViewIoPanel.setSelected(ioVisible);
             menuViewStatusBar.setSelected(statusBar.isVisible());
+            if (menuViewBlueprint != null) {
+                menuViewBlueprint.setSelected(blueprintMode_);
+            }
             menuViewZoomIn.setDisable(zoomLevel_ >= LadderSettingsStore.MAX_ZOOM - 1e-6);
             menuViewZoomOut.setDisable(zoomLevel_ <= LadderSettingsStore.MIN_ZOOM + 1e-6);
             menuViewZoomReset.setDisable(Math.abs(zoomLevel_ - LadderSettingsStore.DEFAULT_ZOOM) < 1e-6);
@@ -2239,6 +2564,11 @@ public class DesignLaddersController implements Initializable {
         menuViewStatusBar.setOnAction((ActionEvent event) -> {
             setStatusBarVisible(menuViewStatusBar.isSelected());
         });
+        if (menuViewBlueprint != null) {
+            menuViewBlueprint.setOnAction((ActionEvent event) -> {
+                setBlueprintMode(menuViewBlueprint.isSelected());
+            });
+        }
         menuViewZoomIn.setOnAction((ActionEvent event) -> applyZoom(zoomLevel_ + 0.1));
         menuViewZoomOut.setOnAction((ActionEvent event) -> applyZoom(zoomLevel_ - 0.1));
         menuViewZoomReset.setOnAction((ActionEvent event) -> applyZoom(LadderSettingsStore.DEFAULT_ZOOM));
@@ -2273,6 +2603,7 @@ public class DesignLaddersController implements Initializable {
             boolean cycling = ladders_.isCycling();
             menuToolsRun.setDisable(cycling);
             menuToolsStop.setDisable(!cycling);
+            menuToolsStep.setDisable(cycling);
             menuToolsToggleValue.setDisable(!canToggleSelectedBlockValue());
             menuToolsUnusedIo.setDisable(cycling);
             menuToolsScriptEnable.setSelected(ladders_.isScriptEnable());
@@ -2294,11 +2625,21 @@ public class DesignLaddersController implements Initializable {
         menuToolsStop.setOnAction((ActionEvent event) -> {
             ladders_.stopLadder();
         });
+        menuToolsStep.setOnAction((ActionEvent event) -> {
+            ladders_.stepLadder();
+        });
         menuToolsToggleValue.setOnAction((ActionEvent event) -> {
             toggleSelectedBlockValue();
         });
+        menuToolsResetAllIo.setOnAction((ActionEvent event) -> {
+            ladders_.resetAllIo();
+        });
         menuToolsResetCycleStats.setOnAction((ActionEvent event) -> {
             ladders_.resetCycleStatistics();
+        });
+        menuToolsDiagnostics.setOnAction((ActionEvent event) -> {
+            LadderIoToolsDialogs.showDiagnosticsDialog(stage_, icons_, currentTheme_, ladders_,
+                    this::jumpToCellInActiveView);
         });
         menuToolsUnusedIo.setOnAction((ActionEvent event) -> {
             LadderIoToolsDialogs.showUnusedIoDialog(stage_, icons_, currentTheme_, ladders_);
@@ -2344,6 +2685,15 @@ public class DesignLaddersController implements Initializable {
         btnToolConnect.setOnAction(e -> menuToolsConnect.fire());
         btnToolRun.setOnAction(e -> menuToolsRun.fire());
         btnToolStop.setOnAction(e -> menuToolsStop.fire());
+        if (btnToolStep != null) {
+            btnToolStep.setOnAction(e -> menuToolsStep.fire());
+        }
+        if (btnToolResetIo != null) {
+            btnToolResetIo.setOnAction(e -> menuToolsResetAllIo.fire());
+        }
+        if (btnToolBlueprint != null) {
+            btnToolBlueprint.setOnAction(e -> setBlueprintMode(btnToolBlueprint.isSelected()));
+        }
         btnToolZoomOut.setOnAction(e -> applyZoom(zoomLevel_ - 0.1));
         btnToolZoomIn.setOnAction(e -> applyZoom(zoomLevel_ + 0.1));
         btnToolZoomReset.setOnAction(e -> applyZoom(LadderSettingsStore.DEFAULT_ZOOM));
@@ -2530,11 +2880,12 @@ public class DesignLaddersController implements Initializable {
                     if (idx < ovTreeTable.size()) {
                         String ioAddress = event.getRowValue().getValue().getAddress();
                         if ((ioAddress != null) && !ioAddress.isEmpty()) {
-                            if (!event.getOldValue().equals(event.getNewValue())) {
-                                int targetIdx = ioAddress.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
-                                        ? idx
-                                        : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-                                ladders_.setValue(targetIdx, ioAddress, event.getNewValue());
+                            int targetIdx = ioAddress.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)
+                                    ? idx
+                                    : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+                            ladders_.setValue(targetIdx, ioAddress, event.getNewValue());
+                            if (!ladders_.isCycling()) {
+                                refreshLadder();
                             }
                             treeTableIo.refresh();
                             return;
@@ -2550,60 +2901,20 @@ public class DesignLaddersController implements Initializable {
             }
         });
         tableIo.setOnKeyReleased((KeyEvent event) -> {
-            ScrollPane scrollPane;
-            LadderPane pane;
-            LadderGridPane gridPane;
-            LadderTableIo tblIo;
-
             switch (event.getCode()) {
                 case UP:
                 case DOWN:
                     event.consume();
-                    tblIo = tableIo.getSelectionModel().getSelectedItem();
-                    if (tblIo != null) {
-                        for (int index = 0, size = tabLadder.getTabs().size(); index < size; index++) {
-                            scrollPane = (ScrollPane) tabLadder.getTabs().get(index).getContent();
-                            pane = (LadderPane) scrollPane.getContent();
-                            if (pane.getLadder().getName().equals(tblIo.getName())) {
-                                gridPane = pane.findGridPane(tblIo.getColumn(), tblIo.getRow());
-                                if (gridPane != null) {
-                                    tabLadder.getSelectionModel().select(index);
-                                    ladders_.getLadderCommand().blockChangeSelect(scrollPane, pane,
-                                            gridPane.getLadderGrid(), false);
-                                }
-                            }
-                        }
-                    }
+                    jumpToTableIo(tableIo.getSelectionModel().getSelectedItem());
                     break;
                 default:
                     break;
             }
         });
         tableIo.setOnMouseClicked((MouseEvent event) -> {
-            ScrollPane scrollPane;
-            LadderPane pane;
-            LadderGridPane gridPane;
-            LadderTableIo tblIo;
-
             event.consume();
-            switch (event.getClickCount()) {
-                case 1:
-                    tblIo = tableIo.getSelectionModel().getSelectedItem();
-                    if (tblIo != null) {
-                        for (int index = 0, size = tabLadder.getTabs().size(); index < size; index++) {
-                            scrollPane = (ScrollPane) tabLadder.getTabs().get(index).getContent();
-                            pane = (LadderPane) scrollPane.getContent();
-                            if (pane.getLadder().getName().equals(tblIo.getName())) {
-                                gridPane = pane.findGridPane(tblIo.getColumn(), tblIo.getRow());
-                                if (gridPane != null) {
-                                    tabLadder.getSelectionModel().select(index);
-                                    ladders_.getLadderCommand().blockChangeSelect(scrollPane, pane,
-                                            gridPane.getLadderGrid(), false);
-                                }
-                            }
-                        }
-                    }
-                    break;
+            if (event.getClickCount() == 1) {
+                jumpToTableIo(tableIo.getSelectionModel().getSelectedItem());
             }
         });
         tableIoName.setCellValueFactory((param) -> {
@@ -2675,6 +2986,7 @@ public class DesignLaddersController implements Initializable {
                     }
                 }
             }
+            scheduleBlueprintRebuild();
         });
         for (Tab existingTab : tabLadder.getTabs()) {
             attachTabEnhancements(existingTab);
@@ -2714,6 +3026,7 @@ public class DesignLaddersController implements Initializable {
             if (isCommandInputActive()) {
                 closeCommandInput(false);
             }
+            scheduleBlueprintRebuild();
         });
 
         // inline command input
@@ -2892,6 +3205,9 @@ public class DesignLaddersController implements Initializable {
         menuViewToolbar.setText(I18n.get("menu.view.toolbar"));
         menuViewIoPanel.setText(I18n.get("menu.view.ioPanel"));
         menuViewStatusBar.setText(I18n.get("menu.view.statusBar"));
+        if (menuViewBlueprint != null) {
+            menuViewBlueprint.setText(I18n.get("menu.view.blueprint"));
+        }
         menuViewZoomIn.setText(I18n.get("menu.view.zoomIn"));
         menuViewZoomOut.setText(I18n.get("menu.view.zoomOut"));
         menuViewZoomReset.setText(I18n.get("menu.view.zoomReset"));
@@ -2913,8 +3229,11 @@ public class DesignLaddersController implements Initializable {
         menuToolsConnect.setText(I18n.get("menu.tools.connect"));
         menuToolsRun.setText(I18n.get("menu.tools.run"));
         menuToolsStop.setText(I18n.get("menu.tools.stop"));
+        menuToolsStep.setText(I18n.get("menu.tools.step"));
         menuToolsToggleValue.setText(I18n.get("menu.tools.toggleValue"));
+        menuToolsResetAllIo.setText(I18n.get("menu.tools.resetAllIo"));
         menuToolsResetCycleStats.setText(I18n.get("menu.tools.resetCycleStats"));
+        menuToolsDiagnostics.setText(I18n.get("menu.tools.diagnostics"));
         menuToolsUnusedIo.setText(I18n.get("menu.tools.unusedIo"));
         menuToolsSoemMonitor.setText(I18n.get("menu.tools.soemMonitor"));
         menuToolsIdealCycleTime.setText(I18n.get("menu.tools.idealCycleTime"));
@@ -2945,6 +3264,18 @@ public class DesignLaddersController implements Initializable {
         btnToolRun.setTooltip(new Tooltip(I18n.get("menu.tools.run") + " (F5)"));
         btnToolStop.setText(I18n.get("ladder.toolbar.stop"));
         btnToolStop.setTooltip(new Tooltip(I18n.get("menu.tools.stop") + " (Shift+F5)"));
+        if (btnToolStep != null) {
+            btnToolStep.setText(I18n.get("ladder.toolbar.step"));
+            btnToolStep.setTooltip(new Tooltip(I18n.get("menu.tools.step") + " (F10)"));
+        }
+        if (btnToolResetIo != null) {
+            btnToolResetIo.setText(I18n.get("ladder.toolbar.resetIo"));
+            btnToolResetIo.setTooltip(new Tooltip(I18n.get("menu.tools.resetAllIo") + " (Ctrl+Shift+R)"));
+        }
+        if (btnToolBlueprint != null) {
+            btnToolBlueprint.setText(I18n.get("ladder.toolbar.blueprint"));
+            btnToolBlueprint.setTooltip(new Tooltip(I18n.get("ladder.toolbar.blueprintTooltip")));
+        }
         btnToolZoomOut.setTooltip(new Tooltip(I18n.get("menu.view.zoomOut") + " (Ctrl+-)"));
         btnToolZoomIn.setTooltip(new Tooltip(I18n.get("menu.view.zoomIn") + " (Ctrl+=)"));
         btnToolZoomReset.setTooltip(new Tooltip(I18n.get("menu.view.zoomReset") + " (Ctrl+0)"));
@@ -3011,6 +3342,9 @@ public class DesignLaddersController implements Initializable {
 
         ConsoleViewerWindow.refreshLocalizedUi();
         SoemMonitorDialog.refreshLocalizedUi();
+        if (blueprintPane_ != null) {
+            blueprintPane_.refreshLocalizedUi();
+        }
     }
 
     private void runInitDesign() {
@@ -3027,6 +3361,8 @@ public class DesignLaddersController implements Initializable {
         setToolbarVisible(toolbarVisible_);
         menuViewIoPanel.setSelected(splitIoLadder.getItems().contains(splitIoIo));
         menuViewStatusBar.setSelected(statusBar.isVisible());
+        initBlueprintPane();
+        setBlueprintMode(blueprintMode_);
         menuToolsStop.setDisable(true);
         if (btnToolStop != null) {
             btnToolStop.setDisable(true);
@@ -3132,6 +3468,7 @@ public class DesignLaddersController implements Initializable {
         if (statusListener != null) {
             statusListener.accept(status);
         }
+        scheduleBlueprintRebuild();
     }
 
     private void showStatusErrorDialog() {
@@ -3229,6 +3566,9 @@ public class DesignLaddersController implements Initializable {
                     if (grid != null) {
                         tabLadder.getSelectionModel().select(i);
                         ladders_.getLadderCommand().blockChangeSelect(sp, pane, grid, false);
+                        if (blueprintMode_ && (blueprintPane_ != null)) {
+                            blueprintPane_.focusCell(i, loc.column(), loc.row());
+                        }
                     }
                     break;
                 }
@@ -3312,11 +3652,15 @@ public class DesignLaddersController implements Initializable {
         menuTabMoveRight.setDisable(bln);
         menuToolsRun.setDisable(bln);
         menuToolsStop.setDisable(!bln);
+        menuToolsStep.setDisable(bln);
         if (btnToolRun != null) {
             btnToolRun.setDisable(bln);
         }
         if (btnToolStop != null) {
             btnToolStop.setDisable(!bln);
+        }
+        if (btnToolStep != null) {
+            btnToolStep.setDisable(bln);
         }
         if (btnToolUndo != null) {
             btnToolUndo.setDisable(bln);
@@ -3436,10 +3780,46 @@ public class DesignLaddersController implements Initializable {
                 && (sp.getContent() instanceof LadderPane pane)) {
             pane.refreshView(ioMap, sp);
         }
+        if (blueprintMode_ && (blueprintPane_ != null)) {
+            blueprintPane_.refreshLiveValues(ioMap, ladders_.isCycling() || ladders_.hasStepped());
+        }
+        syncTreeTableIoValues(ioMap, false);
         if (treeTableIo != null) {
             treeTableIo.refresh();
         }
         refreshIoFilter();
+    }
+
+    private void syncTreeTableIoValues(
+            CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap,
+            boolean expandedOnly) {
+        if ((treeTableIo == null) || (treeTableIo.getRoot() == null) || (ioMap == null)) {
+            return;
+        }
+        ObservableList<TreeItem<LadderTreeTableIo>> ladderRows = treeTableIo.getRoot().getChildren();
+        for (int ladderIndex = 0; ladderIndex < ladderRows.size(); ladderIndex++) {
+            TreeItem<LadderTreeTableIo> ladderRow = ladderRows.get(ladderIndex);
+            if ((expandedOnly && !ladderRow.isExpanded()) || (ladderIndex >= ioMap.size())) {
+                continue;
+            }
+            ConcurrentHashMap<String, LadderIo> ladderIoMap = ioMap.get(ladderIndex);
+            for (TreeItem<LadderTreeTableIo> ioRow : ladderRow.getChildren()) {
+                LadderTreeTableIo tableIo = ioRow.getValue();
+                if (tableIo == null) {
+                    continue;
+                }
+                LadderIo ladderIo = ladderIoMap.get(tableIo.getAddress());
+                if (ladderIo == null) {
+                    // the io of the row is not registered any more : the cycle does
+                    // not answer it, so the value of the row is left as it is
+                    continue;
+                }
+                double value = ladderIo.getValue();
+                if (value != tableIo.getValue()) {
+                    tableIo.setValue(value);
+                }
+            }
+        }
     }
 
     /**
@@ -3472,38 +3852,11 @@ public class DesignLaddersController implements Initializable {
 
                             ((LadderPane) selectedScrollPane.getContent()).refreshView(ioMap_, selectedScrollPane);
                         }
-
-                        // tree table refresh : the row of the tree answers the ladder of the io map
-                        ObservableList<TreeItem<LadderTreeTableIo>> ladderRows = treeTableIo.getRoot().getChildren();
-
-                        for (int ladderIndex = 0; ladderIndex < ladderRows.size(); ladderIndex++) {
-                            TreeItem<LadderTreeTableIo> ladderRow = ladderRows.get(ladderIndex);
-
-                            if (!ladderRow.isExpanded() || (ladderIndex >= ioMap_.size())) {
-                                continue;
-                            }
-                            ConcurrentHashMap<String, LadderIo> ladderIoMap = ioMap_.get(ladderIndex);
-
-                            for (TreeItem<LadderTreeTableIo> ioRow : ladderRow.getChildren()) {
-                                LadderTreeTableIo tableIo = ioRow.getValue();
-                                LadderIo ladderIo;
-
-                                if (tableIo == null) {
-                                    continue;
-                                }
-                                ladderIo = ladderIoMap.get(tableIo.getAddress());
-                                if (ladderIo == null) {
-                                    // the io of the row is not registered any more : the cycle does
-                                    // not answer it, so the value of the row is left as it is
-                                    continue;
-                                }
-                                double value = ladderIo.getValue();
-
-                                if (value != tableIo.getValue()) {
-                                    tableIo.setValue(value);
-                                }
-                            }
+                        if (blueprintMode_ && (blueprintPane_ != null)) {
+                            blueprintPane_.refreshLiveValues(ioMap_, ladders_.isCycling() || ladders_.hasStepped());
                         }
+
+                        syncTreeTableIoValues(ioMap_, true);
                         if ((txtIoFilter != null) && !txtIoFilter.getText().isBlank()) {
                             refreshIoFilter();
                         }
@@ -3592,6 +3945,7 @@ public class DesignLaddersController implements Initializable {
         currentTheme_ = LadderTheme.LIGHT;
         zoomLevel_ = LadderSettingsStore.DEFAULT_ZOOM;
         toolbarVisible_ = true;
+        blueprintMode_ = false;
 
         // ladder scripts
         ladders_.setScriptEnable(true);
@@ -3606,6 +3960,12 @@ public class DesignLaddersController implements Initializable {
         }
         if (menuViewStatusBar != null) {
             menuViewStatusBar.setSelected(true);
+        }
+        if (menuViewBlueprint != null) {
+            menuViewBlueprint.setSelected(false);
+        }
+        if (btnToolBlueprint != null) {
+            btnToolBlueprint.setSelected(false);
         }
 
         // menu
@@ -3638,6 +3998,7 @@ public class DesignLaddersController implements Initializable {
             toolbarVisible_ = s.viewToolbar;
             setIoPanelVisible(s.viewIoPanel);
             setStatusBarVisible(s.viewStatusBar);
+            blueprintMode_ = s.viewBlueprint;
 
             for (int i = 0; i < recentFileMenus_.size(); i++) {
                 recentFileMenus_.get(i).setText(s.recentFiles.get(i));
@@ -3674,6 +4035,7 @@ public class DesignLaddersController implements Initializable {
         s.viewToolbar = toolbarVisible_;
         s.viewIoPanel = (splitIoLadder != null) && splitIoLadder.getItems().contains(splitIoIo);
         s.viewStatusBar = (statusBar != null) && statusBar.isVisible();
+        s.viewBlueprint = blueprintMode_;
         for (MenuItem recentFileMenu : recentFileMenus_) {
             String text = recentFileMenu.getText();
             s.recentFiles.add((text != null) ? text : "");
@@ -3751,6 +4113,7 @@ public class DesignLaddersController implements Initializable {
         statusChangeListener_ = null;
         ConsoleViewerWindow.closeIfShowing();
         SoemMonitorDialog.closeIfShowing();
+        LadderIoToolsDialogs.closeDiagnosticsIfShowing();
         ladders_.cleanUp();
 
         return true;
@@ -3781,6 +4144,9 @@ public class DesignLaddersController implements Initializable {
         commandInputScrollPane_ = null;
         commandInputGrid_ = null;
         commandInputGridPane_ = null;
+        commandInputAnchorNode_ = null;
+        blueprintMode_ = false;
+        blueprintRebuildPending_.set(false);
         contactCommandItems_ = new ArrayList<>();
         outputCommandItems_ = new ArrayList<>();
         commandCategoryMenus_ = new EnumMap<>(LadderCommandCatalog.Category.class);

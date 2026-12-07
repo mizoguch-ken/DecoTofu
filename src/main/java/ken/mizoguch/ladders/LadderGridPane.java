@@ -1958,6 +1958,7 @@ public class LadderGridPane extends AnchorPane {
                 changeBlockFunction();
                 break;
             case NOT_BITS:
+            case ABSOLUTE:
                 // address value
                 // -|NOT address|
                 // comment
@@ -1991,7 +1992,7 @@ public class LadderGridPane extends AnchorPane {
                 line.setStroke(baseStrokeColor_);
                 line.setStrokeWidth(baseStrokeWidth_);
                 grpBlock_.getChildren().add(line); // -| |
-                label = new Label(LadderBlock.NOT_BITS.toCommand());
+                label = new Label(ladderGrid_.getBlock().toCommand());
                 label.setAlignment(Pos.CENTER);
                 label.setTextAlignment(TextAlignment.CENTER);
                 grpBlock_.getChildren().add(label); // -|NOT|
@@ -2154,6 +2155,9 @@ public class LadderGridPane extends AnchorPane {
                 changeBlockFunction();
                 break;
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
                 // address value
                 // -|DIV address address|
                 // comment
@@ -2191,10 +2195,10 @@ public class LadderGridPane extends AnchorPane {
                 line.setStroke(baseStrokeColor_);
                 line.setStrokeWidth(baseStrokeWidth_);
                 grpBlock_.getChildren().add(line); // -| |
-                label = new Label(LadderBlock.DIVISION.toCommand());
+                label = new Label(ladderGrid_.getBlock().toCommand());
                 label.setAlignment(Pos.CENTER);
                 label.setTextAlignment(TextAlignment.CENTER);
-                grpBlock_.getChildren().add(label); // -|DIV|
+                grpBlock_.getChildren().add(label);
 
                 changeBlockIO();
                 changeBlockWidth(getWidth());
@@ -2404,6 +2408,9 @@ public class LadderGridPane extends AnchorPane {
                 changeBlockFunction();
                 break;
             case RANDOM:
+            case ALTERNATE:
+            case INCREMENT:
+            case DECREMENT:
                 // address value
                 // -|RND|
                 // comment
@@ -2433,10 +2440,10 @@ public class LadderGridPane extends AnchorPane {
                 line.setStroke(baseStrokeColor_);
                 line.setStrokeWidth(baseStrokeWidth_);
                 grpBlock_.getChildren().add(line); // -| |
-                label = new Label(LadderBlock.RANDOM.toCommand());
+                label = new Label(ladderGrid_.getBlock().toCommand());
                 label.setAlignment(Pos.CENTER);
                 label.setTextAlignment(TextAlignment.CENTER);
-                grpBlock_.getChildren().add(label); // -|RND|
+                grpBlock_.getChildren().add(label);
 
                 changeBlockIO();
                 changeBlockWidth(getWidth());
@@ -2445,6 +2452,8 @@ public class LadderGridPane extends AnchorPane {
                 changeComment();
                 break;
             case TIMER:
+            case TIMER_OFF:
+            case TIMER_RETENTIVE:
                 // address value
                 // -|TIM time|
                 // comment
@@ -2478,10 +2487,10 @@ public class LadderGridPane extends AnchorPane {
                 line.setStroke(baseStrokeColor_);
                 line.setStrokeWidth(baseStrokeWidth_);
                 grpBlock_.getChildren().add(line); // -| |
-                label = new Label(LadderBlock.TIMER.toCommand());
+                label = new Label(ladderGrid_.getBlock().toCommand());
                 label.setAlignment(Pos.CENTER);
                 label.setTextAlignment(TextAlignment.CENTER);
-                grpBlock_.getChildren().add(label); // -|TIM|
+                grpBlock_.getChildren().add(label);
 
                 changeBlockIO();
                 changeBlockWidth(getWidth());
@@ -2820,10 +2829,13 @@ public class LadderGridPane extends AnchorPane {
                 ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
                 updateBlockTooltip();
             }
-            case SET, RESET, AND_BITS, OR_BITS, XOR_BITS, NOT_BITS,
-                    ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, AVERAGE,
+            case SET, RESET, ALTERNATE, INCREMENT, DECREMENT,
+                    AND_BITS, OR_BITS, XOR_BITS, NOT_BITS, ABSOLUTE,
+                    ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, MODULO,
+                    MINIMUM, MAXIMUM, AVERAGE,
                     SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS, SIGMOID, RANDOM,
-                    TIMER, TIMER_NOT, COUNTER, COUNTER_NOT, MOVE, SCRIPT -> {
+                    TIMER, TIMER_NOT, TIMER_OFF, TIMER_RETENTIVE,
+                    COUNTER, COUNTER_NOT, MOVE, SCRIPT -> {
                 energized = ladderGrid_.isBlockLd();
                 setOnFill((Shape) grpBlock_.getChildren().get(0), energized);
                 ((Labeled) grpBlock_.getChildren().get(2)).setText(formatDisplayValue());
@@ -3134,6 +3146,9 @@ public class LadderGridPane extends AnchorPane {
                 break;
             case SET:
             case RESET:
+            case ALTERNATE:
+            case INCREMENT:
+            case DECREMENT:
             case RANDOM:
                 grpBlock_.getChildren().get(0).setLayoutX(width6);
                 ((Rectangle) grpBlock_.getChildren().get(0)).setWidth(width - width3);
@@ -3158,6 +3173,9 @@ public class LadderGridPane extends AnchorPane {
             case SUBTRACTION:
             case MULTIPLICATION:
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
             case AVERAGE:
             case SHIFT_LEFT_BITS:
             case SHIFT_RIGHT_BITS:
@@ -3183,7 +3201,10 @@ public class LadderGridPane extends AnchorPane {
                 ((Region) grpBlock_.getChildren().get(9)).setPrefWidth(width - width3 - (baseStrokeWidth_ * 2.0));
                 break;
             case NOT_BITS:
+            case ABSOLUTE:
             case TIMER:
+            case TIMER_OFF:
+            case TIMER_RETENTIVE:
             case COUNTER:
             case MOVE:
             case SCRIPT:
@@ -3563,6 +3584,9 @@ public class LadderGridPane extends AnchorPane {
                 break;
             case SET:
             case RESET:
+            case ALTERNATE:
+            case INCREMENT:
+            case DECREMENT:
             case RANDOM:
                 grpBlock_.getChildren().get(0).setLayoutY(height4);
                 ((Rectangle) grpBlock_.getChildren().get(0)).setHeight(height - height2);
@@ -3590,6 +3614,9 @@ public class LadderGridPane extends AnchorPane {
             case SUBTRACTION:
             case MULTIPLICATION:
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
             case AVERAGE:
             case SHIFT_LEFT_BITS:
             case SHIFT_RIGHT_BITS:
@@ -3620,7 +3647,10 @@ public class LadderGridPane extends AnchorPane {
                 ((Region) grpBlock_.getChildren().get(9)).setPrefHeight(height6);
                 break;
             case NOT_BITS:
+            case ABSOLUTE:
             case TIMER:
+            case TIMER_OFF:
+            case TIMER_RETENTIVE:
             case COUNTER:
             case MOVE:
             case SCRIPT:
@@ -3788,14 +3818,21 @@ public class LadderGridPane extends AnchorPane {
             case COMPARISON_XOR_BITS:
             case SET:
             case RESET:
+            case ALTERNATE:
+            case INCREMENT:
+            case DECREMENT:
             case AND_BITS:
             case OR_BITS:
             case XOR_BITS:
             case NOT_BITS:
+            case ABSOLUTE:
             case ADDITION:
             case SUBTRACTION:
             case MULTIPLICATION:
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
             case AVERAGE:
             case SHIFT_LEFT_BITS:
             case SHIFT_RIGHT_BITS:
@@ -3803,6 +3840,8 @@ public class LadderGridPane extends AnchorPane {
             case RANDOM:
             case TIMER:
             case TIMER_NOT:
+            case TIMER_OFF:
+            case TIMER_RETENTIVE:
             case COUNTER:
             case COUNTER_NOT:
             case MOVE:
@@ -3847,14 +3886,21 @@ public class LadderGridPane extends AnchorPane {
             case COMPARISON_XOR_BITS:
             case SET:
             case RESET:
+            case ALTERNATE:
+            case INCREMENT:
+            case DECREMENT:
             case AND_BITS:
             case OR_BITS:
             case XOR_BITS:
             case NOT_BITS:
+            case ABSOLUTE:
             case ADDITION:
             case SUBTRACTION:
             case MULTIPLICATION:
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
             case AVERAGE:
             case SHIFT_LEFT_BITS:
             case SHIFT_RIGHT_BITS:
@@ -3862,6 +3908,8 @@ public class LadderGridPane extends AnchorPane {
             case RANDOM:
             case TIMER:
             case TIMER_NOT:
+            case TIMER_OFF:
+            case TIMER_RETENTIVE:
             case COUNTER:
             case COUNTER_NOT:
             case MOVE:
@@ -3889,6 +3937,7 @@ public class LadderGridPane extends AnchorPane {
             case COMPARISON_OR_BITS:
             case COMPARISON_XOR_BITS:
             case NOT_BITS:
+            case ABSOLUTE:
             case MOVE:
                 if (ladderGrid_.getBlockFunctions()[0].isNumber()) {
                     ((Labeled) grpBlock_.getChildren().get(4)).setText(LadderNumber.format(
@@ -3905,6 +3954,9 @@ public class LadderGridPane extends AnchorPane {
             case SUBTRACTION:
             case MULTIPLICATION:
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
             case AVERAGE:
             case SHIFT_LEFT_BITS:
             case SHIFT_RIGHT_BITS:
@@ -3926,11 +3978,14 @@ public class LadderGridPane extends AnchorPane {
                 }
                 break;
             case TIMER:
+            case TIMER_RETENTIVE:
             case COUNTER:
                 if (ladderGrid_.getBlockFunctions()[0].isNumber()) {
-                    if (!ladderGrid_.isBlockLd()) {
+                    double remaining = ladderGrid_.getBlockFunctions()[0].getValue()
+                            - ladderGrid_.getCumulativeValue();
+                    if (!ladderGrid_.isBlockLd() && (remaining > 0.0)) {
                         ((Labeled) grpBlock_.getChildren().get(4)).setText(LadderNumber.format(
-                                ladderGrid_.getBlockFunctions()[0].getValue() - ladderGrid_.getCumulativeValue(),
+                                remaining,
                                 ladderGrid_.getBlockFunctions()[0].getRadix()));
                     } else {
                         ((Labeled) grpBlock_.getChildren().get(4)).setText("0");
@@ -3940,16 +3995,17 @@ public class LadderGridPane extends AnchorPane {
                 }
                 break;
             case TIMER_NOT:
+            case TIMER_OFF:
             case COUNTER_NOT:
                 if (ladderGrid_.getBlockFunctions()[0].isNumber()) {
-                    if (ladderGrid_.isBlockLd()) {
+                    double remaining = ladderGrid_.getBlockFunctions()[0].getValue()
+                            - ladderGrid_.getCumulativeValue();
+                    if (remaining > 0.0) {
                         ((Labeled) grpBlock_.getChildren().get(4)).setText(LadderNumber.format(
-                                ladderGrid_.getBlockFunctions()[0].getValue() - ladderGrid_.getCumulativeValue(),
+                                remaining,
                                 ladderGrid_.getBlockFunctions()[0].getRadix()));
                     } else {
-                        ((Labeled) grpBlock_.getChildren().get(4)).setText(LadderNumber.format(
-                                ladderGrid_.getBlockFunctions()[0].getValue(),
-                                ladderGrid_.getBlockFunctions()[0].getRadix()));
+                        ((Labeled) grpBlock_.getChildren().get(4)).setText("0");
                     }
                 } else {
                     ((Labeled) grpBlock_.getChildren().get(4)).setText(ladderGrid_.getBlockFunctions()[0].getAddress());

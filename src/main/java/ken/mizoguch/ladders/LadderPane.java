@@ -126,6 +126,9 @@ public class LadderPane extends GridPane {
             case OUT_FALLING_NOT:
             case SET:
             case RESET:
+            case ALTERNATE:
+            case INCREMENT:
+            case DECREMENT:
             case RANDOM:
                 defaultValue.append(grid.getBlock().toCommand());
                 defaultValue.append(" ");
@@ -141,8 +144,11 @@ public class LadderPane extends GridPane {
             case COMPARISON_OR_BITS:
             case COMPARISON_XOR_BITS:
             case NOT_BITS:
+            case ABSOLUTE:
             case TIMER:
             case TIMER_NOT:
+            case TIMER_OFF:
+            case TIMER_RETENTIVE:
             case COUNTER:
             case COUNTER_NOT:
             case MOVE:
@@ -165,6 +171,9 @@ public class LadderPane extends GridPane {
             case SUBTRACTION:
             case MULTIPLICATION:
             case DIVISION:
+            case MODULO:
+            case MINIMUM:
+            case MAXIMUM:
             case AVERAGE:
             case SHIFT_LEFT_BITS:
             case SHIFT_RIGHT_BITS:
@@ -511,14 +520,21 @@ public class LadderPane extends GridPane {
                             case OUT_FALLING_NOT:
                             case SET:
                             case RESET:
+                            case ALTERNATE:
+                            case INCREMENT:
+                            case DECREMENT:
                             case AND_BITS:
                             case OR_BITS:
                             case XOR_BITS:
                             case NOT_BITS:
+                            case ABSOLUTE:
                             case ADDITION:
                             case SUBTRACTION:
                             case MULTIPLICATION:
                             case DIVISION:
+                            case MODULO:
+                            case MINIMUM:
+                            case MAXIMUM:
                             case AVERAGE:
                             case SHIFT_LEFT_BITS:
                             case SHIFT_RIGHT_BITS:
@@ -533,6 +549,8 @@ public class LadderPane extends GridPane {
                                 break;
                             case TIMER:
                             case TIMER_NOT:
+                            case TIMER_OFF:
+                            case TIMER_RETENTIVE:
                             case COUNTER:
                             case COUNTER_NOT:
                                 grid.setBlockValue(io.getValue());
@@ -927,6 +945,10 @@ public class LadderPane extends GridPane {
             case COMPARISON_GREATER_EQUAL -> LadderBlock.COMPARISON_LESS;
             case SET -> LadderBlock.RESET;
             case RESET -> LadderBlock.SET;
+            case INCREMENT -> LadderBlock.DECREMENT;
+            case DECREMENT -> LadderBlock.INCREMENT;
+            case MINIMUM -> LadderBlock.MAXIMUM;
+            case MAXIMUM -> LadderBlock.MINIMUM;
             case TIMER -> LadderBlock.TIMER_NOT;
             case TIMER_NOT -> LadderBlock.TIMER;
             case COUNTER -> LadderBlock.COUNTER_NOT;
@@ -1169,6 +1191,27 @@ public class LadderPane extends GridPane {
                                             }
                                         }
                                         break;
+                                    case ALTERNATE:
+                                        if (columnIndex < ladder_.getColumn()) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
+                                                block = LadderBlock.ALTERNATE;
+                                            }
+                                        }
+                                        break;
+                                    case INCREMENT:
+                                        if (columnIndex < ladder_.getColumn()) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
+                                                block = LadderBlock.INCREMENT;
+                                            }
+                                        }
+                                        break;
+                                    case DECREMENT:
+                                        if (columnIndex < ladder_.getColumn()) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
+                                                block = LadderBlock.DECREMENT;
+                                            }
+                                        }
+                                        break;
                                     case AND_BITS:
                                         if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
                                             if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
@@ -1197,6 +1240,13 @@ public class LadderPane extends GridPane {
                                         if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
                                             if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
                                                 block = LadderBlock.NOT_BITS;
+                                            }
+                                        }
+                                        break;
+                                    case ABSOLUTE:
+                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
+                                                block = LadderBlock.ABSOLUTE;
                                             }
                                         }
                                         break;
@@ -1229,6 +1279,30 @@ public class LadderPane extends GridPane {
                                             if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
                                                     && !mBlock[3].isEmpty()) {
                                                 block = LadderBlock.DIVISION;
+                                            }
+                                        }
+                                        break;
+                                    case MODULO:
+                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
+                                                    && !mBlock[3].isEmpty()) {
+                                                block = LadderBlock.MODULO;
+                                            }
+                                        }
+                                        break;
+                                    case MINIMUM:
+                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
+                                                    && !mBlock[3].isEmpty()) {
+                                                block = LadderBlock.MINIMUM;
+                                            }
+                                        }
+                                        break;
+                                    case MAXIMUM:
+                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
+                                                    && !mBlock[3].isEmpty()) {
+                                                block = LadderBlock.MAXIMUM;
                                             }
                                         }
                                         break;
@@ -1282,6 +1356,20 @@ public class LadderPane extends GridPane {
                                         if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
                                             if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
                                                 block = LadderBlock.TIMER_NOT;
+                                            }
+                                        }
+                                        break;
+                                    case TIMER_OFF:
+                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
+                                                block = LadderBlock.TIMER_OFF;
+                                            }
+                                        }
+                                        break;
+                                    case TIMER_RETENTIVE:
+                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
+                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
+                                                block = LadderBlock.TIMER_RETENTIVE;
                                             }
                                         }
                                         break;
@@ -1427,6 +1515,9 @@ public class LadderPane extends GridPane {
                             case OUT_FALLING_NOT:
                             case SET:
                             case RESET:
+                            case ALTERNATE:
+                            case INCREMENT:
+                            case DECREMENT:
                             case RANDOM:
                             case SCRIPT:
                                 if (mBlock[1].startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
@@ -1486,6 +1577,9 @@ public class LadderPane extends GridPane {
                             case SUBTRACTION:
                             case MULTIPLICATION:
                             case DIVISION:
+                            case MODULO:
+                            case MINIMUM:
+                            case MAXIMUM:
                             case AVERAGE:
                             case SHIFT_LEFT_BITS:
                             case SHIFT_RIGHT_BITS:
@@ -1541,8 +1635,11 @@ public class LadderPane extends GridPane {
                                 }
                                 break;
                             case NOT_BITS:
+                            case ABSOLUTE:
                             case TIMER:
                             case TIMER_NOT:
+                            case TIMER_OFF:
+                            case TIMER_RETENTIVE:
                             case COUNTER:
                             case COUNTER_NOT:
                             case MOVE:
@@ -1648,14 +1745,21 @@ public class LadderPane extends GridPane {
                             case COMPARISON_XOR_BITS:
                             case SET:
                             case RESET:
+                            case ALTERNATE:
+                            case INCREMENT:
+                            case DECREMENT:
                             case AND_BITS:
                             case OR_BITS:
                             case XOR_BITS:
                             case NOT_BITS:
+                            case ABSOLUTE:
                             case ADDITION:
                             case SUBTRACTION:
                             case MULTIPLICATION:
                             case DIVISION:
+                            case MODULO:
+                            case MINIMUM:
+                            case MAXIMUM:
                             case AVERAGE:
                             case SHIFT_LEFT_BITS:
                             case SHIFT_RIGHT_BITS:
@@ -1663,6 +1767,8 @@ public class LadderPane extends GridPane {
                             case RANDOM:
                             case TIMER:
                             case TIMER_NOT:
+                            case TIMER_OFF:
+                            case TIMER_RETENTIVE:
                             case COUNTER:
                             case COUNTER_NOT:
                             case MOVE:
@@ -1851,9 +1957,13 @@ public class LadderPane extends GridPane {
                                             if (gridAddress.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
                                                 idx = ladder_.getIdx();
                                             }
-                                            Double gridValue = ladders_.getValue(idx, gridAddress);
-                                            if (gridValue != null) {
-                                                ladders_.setValue(idx, gridAddress, (gridValue == 0.0) ? 1.0 : 0.0);
+                                            LadderIo io = ladders_.getIoStore().io(idx, gridAddress);
+                                            if (io != null) {
+                                                double nextValue = Ladders.nextToggleValue(grid.getBlock(), io);
+                                                ladders_.setValue(idx, gridAddress, nextValue);
+                                                if (!ladders_.isCycling() && (ladders_.getDesignController() != null)) {
+                                                    ladders_.getDesignController().refreshLadder();
+                                                }
                                             }
                                         }
                                     }

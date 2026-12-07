@@ -33,12 +33,16 @@ import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.concurrent.Worker;
+import javafx.event.EventHandler;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.image.Image;
+import javafx.scene.input.DragEvent;
+import javafx.scene.input.Dragboard;
+import javafx.scene.input.TransferMode;
 import javafx.scene.web.PopupFeatures;
 import javafx.scene.web.PromptData;
 import javafx.scene.web.WebEngine;
@@ -249,10 +253,46 @@ public final class WebViewer implements WebViewerPlugin {
         }
     }
 
+    /**
+     * Restricted bridge exposed only via closure during trusted page initialization to preserve
+     * standard clipboard copy/cut/paste semantics in JavaFX {@code WebView}.
+     */
+    public final class ClipboardBridge {
+
+        private ClipboardBridge() {
+        }
+
+        public boolean writeClipboard(String plainText, String htmlText) {
+            if (cleanedUp_.get() || !isCurrentLocationTrusted()) {
+                return false;
+            }
+            return clipboardCoordinator_.scheduleWrite(plainText, htmlText);
+        }
+
+        public void cancelPendingWrite() {
+            clipboardCoordinator_.cancelPendingWrite();
+        }
+
+        public String readText() {
+            if (cleanedUp_.get() || !isCurrentLocationTrusted()) {
+                return null;
+            }
+            return clipboardCoordinator_.readText();
+        }
+
+        public String readHtml() {
+            if (cleanedUp_.get() || !isCurrentLocationTrusted()) {
+                return null;
+            }
+            return clipboardCoordinator_.readHtml();
+        }
+    }
+
     private static final int MAX_POPUP_STAGES = 8;
 
     private volatile Stage stage_;
     private volatile List<Image> icons_;
+    private final WebView webView_;
     private final WebEngine webEngine_;
     private volatile Worker.State workerState_;
     private volatile Path webPath_;
@@ -270,6 +310,15 @@ public final class WebViewer implements WebViewerPlugin {
     private final JsErrorBridge jsErrorBridge_ = new JsErrorBridge();
     private final ErrorPageBridge errorPageBridge_ = new ErrorPageBridge();
     private final DownloadBridge downloadBridge_ = new DownloadBridge();
+    private final WebEditorCompat.ClipboardCoordinator clipboardCoordinator_ =
+            new WebEditorCompat.ClipboardCoordinator(WebEditorCompat.fxSystemClipboard(), WebViewer::deferOnFx);
+    private final ClipboardBridge clipboardBridge_ = new ClipboardBridge();
+    private volatile JSObject editorCompatHandle_;
+    private boolean fileDragActive_;
+    private final EventHandler<DragEvent> fileDragEnteredFilter_ = this::handleFileDragEntered;
+    private final EventHandler<DragEvent> fileDragOverFilter_ = this::handleFileDragOver;
+    private final EventHandler<DragEvent> fileDragExitedFilter_ = this::handleFileDragExited;
+    private final EventHandler<DragEvent> fileDragDroppedFilter_ = this::handleFileDragDropped;
     private final Object listenerLock_ = new Object();
     private Consumer<Locale> languageListener_;
     private ChangeListener<Worker.State> loadWorkerListener_;
@@ -684,6 +733,17 @@ public final class WebViewer implements WebViewerPlugin {
         }
     }
 
+    public boolean isEditorFocused() {
+        if ((webEngine_ == null) || cleanedUp_.get() || onErrorPage_.get()) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(webEngine_.executeScript(WebEditorCompat.EDITOR_FOCUS_CHECK_SCRIPT));
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     List<WebPluginManager.PluginRecord> getPluginRecords() {
         return pluginManager_.snapshotRecords();
     }
@@ -880,10 +940,14 @@ public final class WebViewer implements WebViewerPlugin {
         if (Platform.isFxApplicationThread()) {
             task.run();
         } else {
-            try {
-                Platform.runLater(task);
-            } catch (IllegalStateException ignored) {
-            }
+            deferOnFx(task);
+        }
+    }
+
+    private static void deferOnFx(Runnable task) {
+        try {
+            Platform.runLater(task);
+        } catch (IllegalStateException ignored) {
         }
     }
 
@@ -919,6 +983,8 @@ public final class WebViewer implements WebViewerPlugin {
         PdfHost pdfHost = pdfHost_;
         boolean activeEngineWithPdf = (webEngine_ != null) && (pdfHost != null);
         if ((newValue == Worker.State.SCHEDULED) && !loadingErrorPage_.get()) {
+            editorCompatHandle_ = null;
+            fileDragActive_ = false;
             currentLocationLocal_ = WebOriginPolicy.isTrustedLocalFile(location, webPath_);
             onErrorPage_.set(false);
             cancelOwnerDownloads();
@@ -942,6 +1008,8 @@ public final class WebViewer implements WebViewerPlugin {
             }
         }
         if ((newValue == Worker.State.RUNNING) && !loadingErrorPage_.get()) {
+            editorCompatHandle_ = null;
+            fileDragActive_ = false;
             currentLocationLocal_ = WebOriginPolicy.isTrustedLocalFile(location, webPath_);
             onErrorPage_.set(false);
             if ((location != null) && !location.isEmpty()) {
@@ -1069,6 +1137,7 @@ public final class WebViewer implements WebViewerPlugin {
                 if (downloadHost_ != null) {
                     installDownloadInterceptor(false);
                 }
+                installEditorCompat(false);
             }
             workerState_ = effectiveState;
             notifyPluginState(effectiveState);
@@ -1112,6 +1181,7 @@ public final class WebViewer implements WebViewerPlugin {
             if (downloadHost_ != null) {
                 installDownloadInterceptor(true);
             }
+            installEditorCompat(true);
             if (Boolean.TRUE.equals(webEngine_.executeScript("typeof window.setup === 'function'"))) {
                 try {
                     webEngine_.executeScript("setup();");
@@ -1739,6 +1809,114 @@ public final class WebViewer implements WebViewerPlugin {
         }
     }
 
+    private void installEditorCompat(boolean trustedPage) {
+        if (webEngine_ == null) {
+            return;
+        }
+        try {
+            Object fnObj = webEngine_.executeScript(WebEditorCompat.COMPAT_SHIM_FACTORY_SCRIPT);
+            if (fnObj instanceof JSObject fn) {
+                Object result = fn.call(
+                        "call", null, trustedPage ? clipboardBridge_ : null, Boolean.valueOf(trustedPage));
+                editorCompatHandle_ = (trustedPage && (result instanceof JSObject handle)) ? handle : null;
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private boolean shouldInterceptFileDrop(DragEvent event) {
+        if ((event == null) || cleanedUp_.get() || (webView_ == null) || (webEngine_ == null)
+                || (editorCompatHandle_ == null) || onErrorPage_.get() || !isCurrentLocationTrusted()) {
+            return false;
+        }
+        if (event.getGestureSource() == webView_) {
+            return false;
+        }
+        Dragboard dragboard = event.getDragboard();
+        return (dragboard != null) && dragboard.hasFiles() && !dragboard.getFiles().isEmpty();
+    }
+
+    private void handleFileDragEntered(DragEvent event) {
+        handleFileDragHover(event, "enter");
+    }
+
+    private void handleFileDragOver(DragEvent event) {
+        handleFileDragHover(event, "over");
+    }
+
+    private void handleFileDragHover(DragEvent event, String kind) {
+        if (!shouldInterceptFileDrop(event)) {
+            return;
+        }
+        fileDragActive_ = true;
+        if (dispatchFileDrag(kind, event)) {
+            event.acceptTransferModes(TransferMode.COPY);
+        }
+        event.consume();
+    }
+
+    private void handleFileDragExited(DragEvent event) {
+        if (!fileDragActive_) {
+            return;
+        }
+        fileDragActive_ = false;
+        if ((webView_ != null) && (editorCompatHandle_ != null)) {
+            dispatchFileDrag("leave", event);
+        }
+        event.consume();
+    }
+
+    private void handleFileDragDropped(DragEvent event) {
+        if (!shouldInterceptFileDrop(event)) {
+            return;
+        }
+        fileDragActive_ = false;
+        WebEditorCompat.PreparedDrop prepared = WebEditorCompat.prepareDroppedFiles(event.getDragboard().getFiles());
+        for (String reason : prepared.skippedReasons()) {
+            write(WebViewer.class.getName(), reason, false);
+        }
+        boolean accepted = false;
+        if (!prepared.files().isEmpty()) {
+            accepted = dispatchFileDrop(event, WebEditorCompat.toDroppedFilesJson(prepared.files()));
+        }
+        event.setDropCompleted(accepted);
+        event.consume();
+    }
+
+    private boolean dispatchFileDrag(String kind, DragEvent event) {
+        JSObject handle = editorCompatHandle_;
+        if ((handle == null) || (webView_ == null) || (event == null)) {
+            return false;
+        }
+        double zoom = webView_.getZoom();
+        double clientX = WebEditorCompat.toClientCoord(event.getX(), zoom);
+        double clientY = WebEditorCompat.toClientCoord(event.getY(), zoom);
+        try {
+            Object result = handle.call("dispatchFileDrag", kind, Double.valueOf(clientX), Double.valueOf(clientY));
+            return Boolean.TRUE.equals(result);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean dispatchFileDrop(DragEvent event, String filesJson) {
+        JSObject handle = editorCompatHandle_;
+        if ((handle == null) || (webView_ == null) || (event == null)) {
+            return false;
+        }
+        double zoom = webView_.getZoom();
+        double clientX = WebEditorCompat.toClientCoord(event.getX(), zoom);
+        double clientY = WebEditorCompat.toClientCoord(event.getY(), zoom);
+        try {
+            Object result = handle.call(
+                    "dispatchFileDrop", Double.valueOf(clientX), Double.valueOf(clientY), filesJson);
+            return Boolean.TRUE.equals(result);
+        } catch (RuntimeException ex) {
+            writeStackTrace(WebViewer.class.getName(), ex);
+            return false;
+        }
+    }
+
     static String buildLoadErrorHtml(String failedUrl, String detail, Path webPath,
             String homeLocation, LadderTheme theme) {
         return buildLoadErrorHtml(failedUrl, detail, webPath, homeLocation, theme, Set.of());
@@ -1951,6 +2129,15 @@ public final class WebViewer implements WebViewerPlugin {
         statusTextListener_ = null;
         pdfHost_ = null;
         downloadHost_ = null;
+        editorCompatHandle_ = null;
+        fileDragActive_ = false;
+        clipboardCoordinator_.clear();
+        if (webView_ != null) {
+            webView_.removeEventFilter(DragEvent.DRAG_ENTERED, fileDragEnteredFilter_);
+            webView_.removeEventFilter(DragEvent.DRAG_OVER, fileDragOverFilter_);
+            webView_.removeEventFilter(DragEvent.DRAG_EXITED, fileDragExitedFilter_);
+            webView_.removeEventFilter(DragEvent.DRAG_DROPPED, fileDragDroppedFilter_);
+        }
         if (webEngine_ != null) {
             if (loadWorkerListener_ != null) {
                 webEngine_.getLoadWorker().stateProperty().removeListener(loadWorkerListener_);
@@ -2015,6 +2202,9 @@ public final class WebViewer implements WebViewerPlugin {
         statusTextListener_ = null;
         pdfHost_ = null;
         downloadHost_ = null;
+        editorCompatHandle_ = null;
+        fileDragActive_ = false;
+        clipboardCoordinator_.clear();
         cleanUpPluginsAndLoaders();
     }
 
@@ -2032,6 +2222,7 @@ public final class WebViewer implements WebViewerPlugin {
     }
 
     WebViewer() {
+        webView_ = null;
         webEngine_ = null;
         workerState_ = Worker.State.READY;
     }
@@ -2042,8 +2233,13 @@ public final class WebViewer implements WebViewerPlugin {
      */
     public WebViewer(WebView webView) {
         Objects.requireNonNull(webView, "webView");
+        webView_ = webView;
         webEngine_ = webView.getEngine();
         webEngine_.setJavaScriptEnabled(true);
+        webView_.addEventFilter(DragEvent.DRAG_ENTERED, fileDragEnteredFilter_);
+        webView_.addEventFilter(DragEvent.DRAG_OVER, fileDragOverFilter_);
+        webView_.addEventFilter(DragEvent.DRAG_EXITED, fileDragExitedFilter_);
+        webView_.addEventFilter(DragEvent.DRAG_DROPPED, fileDragDroppedFilter_);
 
         webEngine_.setCreatePopupHandler((PopupFeatures param) -> {
             if (activePopupCount_.get() >= MAX_POPUP_STAGES) {

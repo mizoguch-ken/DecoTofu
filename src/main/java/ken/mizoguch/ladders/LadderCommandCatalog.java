@@ -82,11 +82,14 @@ final class LadderCommandCatalog {
             spec(LadderBlock.OUT_FALLING_NOT, Category.OUTPUT, Placement.OUTPUT_SIDE, "/%OUT", "/%OUT ", false),
             spec(LadderBlock.SET, Category.OUTPUT, Placement.OUTPUT_SIDE, "SET", "SET ", true),
             spec(LadderBlock.RESET, Category.OUTPUT, Placement.OUTPUT_SIDE, "RES", "RES ", false),
+            spec(LadderBlock.ALTERNATE, Category.OUTPUT, Placement.OUTPUT_SIDE, "ALT", "ALT ", false),
 
             // Timer / Counter (OUTPUT_SIDE)
             spec(LadderBlock.TIMER, Category.TIMER_COUNTER, Placement.OUTPUT_SIDE, "TIM", "TIM ", false),
             spec(LadderBlock.TIMER_NOT, Category.TIMER_COUNTER, Placement.OUTPUT_SIDE, "/TIM", "/TIM ", false),
-            spec(LadderBlock.COUNTER, Category.TIMER_COUNTER, Placement.OUTPUT_SIDE, "CNT", "CNT ", false),
+            spec(LadderBlock.TIMER_OFF, Category.TIMER_COUNTER, Placement.OUTPUT_SIDE, "TOF", "TOF ", false),
+            spec(LadderBlock.TIMER_RETENTIVE, Category.TIMER_COUNTER, Placement.OUTPUT_SIDE, "RTO", "RTO ", false),
+            spec(LadderBlock.COUNTER, Category.TIMER_COUNTER, Placement.OUTPUT_SIDE, "CNT", "CNT ", true),
             spec(LadderBlock.COUNTER_NOT, Category.TIMER_COUNTER, Placement.OUTPUT_SIDE, "/CNT", "/CNT ", false),
 
             // Arithmetic / Data (OUTPUT_SIDE)
@@ -95,6 +98,12 @@ final class LadderCommandCatalog {
             spec(LadderBlock.SUBTRACTION, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "SUB", "SUB ", false),
             spec(LadderBlock.MULTIPLICATION, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "MUL", "MUL ", false),
             spec(LadderBlock.DIVISION, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "DIV", "DIV ", false),
+            spec(LadderBlock.MODULO, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "MOD", "MOD ", false),
+            spec(LadderBlock.INCREMENT, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "INC", "INC ", true),
+            spec(LadderBlock.DECREMENT, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "DEC", "DEC ", false),
+            spec(LadderBlock.MINIMUM, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "MIN", "MIN ", true),
+            spec(LadderBlock.MAXIMUM, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "MAX", "MAX ", false),
+            spec(LadderBlock.ABSOLUTE, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "ABS", "ABS ", false),
             spec(LadderBlock.AVERAGE, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "AVE", "AVE ", false),
             spec(LadderBlock.SIGMOID, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "SIG", "SIG ", false),
             spec(LadderBlock.RANDOM, Category.ARITHMETIC, Placement.OUTPUT_SIDE, "RND", "RND ", false),

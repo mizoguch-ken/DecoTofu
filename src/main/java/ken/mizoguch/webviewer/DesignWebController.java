@@ -478,6 +478,19 @@ public class DesignWebController implements Initializable {
         }
     }
 
+    static boolean shouldDeferShortcutToEditor(
+            KeyCode code,
+            boolean shortcutDown,
+            boolean shiftDown,
+            boolean altDown,
+            boolean editorFocused) {
+        return editorFocused
+                && shortcutDown
+                && !shiftDown
+                && !altDown
+                && ((code == KeyCode.F) || (code == KeyCode.R));
+    }
+
     private void handleSceneKeyPressed(KeyEvent event) {
         KeyCode code = event.getCode();
         if (code == KeyCode.F5) {
@@ -532,6 +545,12 @@ public class DesignWebController implements Initializable {
                     event.consume();
                 }
             } else {
+                if (((code == KeyCode.F) || (code == KeyCode.R))
+                        && (webView != null) && webView.isFocused()
+                        && (webViewer_ != null)
+                        && shouldDeferShortcutToEditor(code, true, false, false, webViewer_.isEditorFocused())) {
+                    return;
+                }
                 if (code == KeyCode.R) {
                     if (webViewer_ != null) {
                         webViewer_.reload();

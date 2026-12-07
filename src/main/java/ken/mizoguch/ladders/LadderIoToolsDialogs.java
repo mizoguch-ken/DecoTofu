@@ -29,13 +29,44 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.scene.input.KeyCode;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
 import ken.mizoguch.decotofu.I18n;
 
 /**
- * Dialogs and headless helpers for batch address replacement and unused I/O cleanup.
+ * Dialogs and headless helpers for batch address replacement, unused I/O cleanup,
+ * and static ladder diagnostics.
  */
 final class LadderIoToolsDialogs {
+
+    @FunctionalInterface
+    interface CellJumpCallback {
+        void jumpToCell(int tabIndex, int col, int row);
+    }
+
+    private static final class DiagnosticRow {
+
+        private final LadderDiagnostics.DiagnosticIssue issue_;
+        private final StringProperty severity_;
+        private final StringProperty tab_;
+        private final StringProperty position_;
+        private final StringProperty address_;
+        private final StringProperty block_;
+        private final StringProperty message_;
+
+        DiagnosticRow(LadderDiagnostics.DiagnosticIssue issue) {
+            issue_ = issue;
+            severity_ = new SimpleStringProperty(I18n.get("ladder.diag.severity." + issue.severity().name()));
+            tab_ = new SimpleStringProperty(issue.tabName());
+            position_ = new SimpleStringProperty("(" + issue.col() + ", " + issue.row() + ")");
+            address_ = new SimpleStringProperty(issue.address());
+            block_ = new SimpleStringProperty(issue.blockLabel());
+            message_ = new SimpleStringProperty(issue.message());
+        }
+    }
+
+    private static Dialog<Void> diagnosticsDialog_;
 
     record UnusedIoEntry(int ladderIdx, String scope, String address, String comment, double value) {
     }
@@ -423,5 +454,130 @@ final class LadderIoToolsDialogs {
         }
         ladders.setChanged(true);
         ladders.setTitle();
+    }
+
+    static void closeDiagnosticsIfShowing() {
+        if (diagnosticsDialog_ != null) {
+            diagnosticsDialog_.close();
+            diagnosticsDialog_ = null;
+        }
+    }
+
+    static void showDiagnosticsDialog(
+            Stage owner,
+            List<Image> icons,
+            LadderTheme theme,
+            Ladders ladders,
+            CellJumpCallback onJump) {
+        if (ladders == null) {
+            return;
+        }
+        closeDiagnosticsIfShowing();
+
+        Dialog<Void> dialog = new Dialog<>();
+        diagnosticsDialog_ = dialog;
+        if (owner != null) {
+            dialog.initOwner(owner);
+        }
+        dialog.initModality(Modality.NONE);
+        if ((icons != null) && !icons.isEmpty() && (dialog.getDialogPane().getScene() != null)
+                && (dialog.getDialogPane().getScene().getWindow() instanceof Stage dlgStage)) {
+            dlgStage.getIcons().addAll(icons);
+        }
+        LadderTheme.applyToScene(dialog.getDialogPane().getScene(), theme);
+        dialog.setResizable(true);
+        dialog.setTitle(I18n.get("ladder.dialog.diagnostics.title"));
+        dialog.getDialogPane().getButtonTypes().setAll(ButtonType.CLOSE);
+        dialog.setOnHidden(e -> {
+            if (diagnosticsDialog_ == dialog) {
+                diagnosticsDialog_ = null;
+            }
+        });
+
+        Label lblSummary = new Label();
+        Label lblHint = new Label(I18n.get("ladder.dialog.diagnostics.jumpHint"));
+        Button btnRecheck = new Button(I18n.get("ladder.dialog.diagnostics.recheck"));
+
+        TableView<DiagnosticRow> table = new TableView<>();
+        table.setPrefSize(720, 340);
+        table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        table.setPlaceholder(new Label(I18n.get("ladder.dialog.diagnostics.empty")));
+
+        TableColumn<DiagnosticRow, String> colSeverity = new TableColumn<>(
+                I18n.get("ladder.dialog.diagnostics.col.severity"));
+        colSeverity.setCellValueFactory(p -> p.getValue().severity_);
+        colSeverity.setMaxWidth(90.0);
+        TableColumn<DiagnosticRow, String> colTab = new TableColumn<>(
+                I18n.get("ladder.dialog.diagnostics.col.tab"));
+        colTab.setCellValueFactory(p -> p.getValue().tab_);
+        colTab.setMaxWidth(130.0);
+        TableColumn<DiagnosticRow, String> colPos = new TableColumn<>(
+                I18n.get("ladder.dialog.diagnostics.col.position"));
+        colPos.setCellValueFactory(p -> p.getValue().position_);
+        colPos.setMaxWidth(85.0);
+        TableColumn<DiagnosticRow, String> colAddr = new TableColumn<>(
+                I18n.get("ladder.dialog.diagnostics.col.address"));
+        colAddr.setCellValueFactory(p -> p.getValue().address_);
+        colAddr.setMaxWidth(95.0);
+        TableColumn<DiagnosticRow, String> colBlock = new TableColumn<>(
+                I18n.get("ladder.dialog.diagnostics.col.block"));
+        colBlock.setCellValueFactory(p -> p.getValue().block_);
+        colBlock.setMaxWidth(75.0);
+        TableColumn<DiagnosticRow, String> colMessage = new TableColumn<>(
+                I18n.get("ladder.dialog.diagnostics.col.message"));
+        colMessage.setCellValueFactory(p -> p.getValue().message_);
+        table.getColumns().setAll(List.of(colSeverity, colTab, colPos, colAddr, colBlock, colMessage));
+
+        Runnable reload = () -> {
+            table.getItems().clear();
+            List<Ladder> editorLadders = new ArrayList<>();
+            for (Tab tab : ladders.getTabLadder().getTabs()) {
+                if ((tab.getContent() instanceof ScrollPane sp) && (sp.getContent() instanceof LadderPane pane)) {
+                    editorLadders.add(pane.getLadder());
+                }
+            }
+            List<LadderDiagnostics.DiagnosticIssue> issues = LadderDiagnostics.analyze(editorLadders);
+            int errors = 0;
+            int warnings = 0;
+            int infos = 0;
+            for (LadderDiagnostics.DiagnosticIssue issue : issues) {
+                table.getItems().add(new DiagnosticRow(issue));
+                switch (issue.severity()) {
+                    case ERROR -> errors++;
+                    case WARNING -> warnings++;
+                    case INFO -> infos++;
+                }
+            }
+            lblSummary.setText(I18n.get("ladder.dialog.diagnostics.summary", errors, warnings, infos));
+        };
+        reload.run();
+
+        Runnable jumpSelected = () -> {
+            DiagnosticRow row = table.getSelectionModel().getSelectedItem();
+            if ((row != null) && (onJump != null)) {
+                LadderDiagnostics.DiagnosticIssue issue = row.issue_;
+                onJump.jumpToCell(issue.tabIndex(), issue.col(), issue.row());
+            }
+        };
+        table.setOnMouseClicked(ev -> {
+            if (ev.getClickCount() >= 1) {
+                jumpSelected.run();
+            }
+        });
+        table.setOnKeyPressed(ev -> {
+            if (ev.getCode() == KeyCode.ENTER) {
+                jumpSelected.run();
+            }
+        });
+        btnRecheck.setOnAction(ev -> reload.run());
+
+        HBox topBar = new HBox(12, lblSummary, btnRecheck);
+        HBox.setHgrow(lblSummary, Priority.ALWAYS);
+        lblSummary.setMaxWidth(Double.MAX_VALUE);
+        VBox content = new VBox(8, topBar, lblHint, table);
+        content.setPadding(new Insets(10));
+        VBox.setVgrow(table, Priority.ALWAYS);
+        dialog.getDialogPane().setContent(content);
+        dialog.show();
     }
 }
