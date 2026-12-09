@@ -58,6 +58,7 @@ public class Soem {
     private static final int MAX_ESC_REG_BYTES = 64;
     private static final int MAX_PDO_SNAPSHOT_BYTES = 4096;
     private static final int STATE_REQUEST_TIMEOUT_US = 500_000;
+    private static final int ECT_REG_SM1STAT = 0x080D;
 
     /**
      * time to wait the end of the java tasks of the ecat thread at the close
@@ -867,12 +868,69 @@ public class Soem {
         try {
             SoemEtherCATMain.ecx_contextt context = context_;
             if (context != null) {
-                return (context.grouplist[0].outputsWKC.get() * 2) + context.grouplist[0].inputsWKC.get();
+                return computeExpectedWkc(context, 0);
             }
             return null;
         } finally {
             ioLock_.readLock().unlock();
         }
+    }
+
+    /**
+     * Compute expected working counter for an EtherCAT group while compensating
+     * for upstream SOEM {@code ecx_config_create_mbxstatus_mappings()} checking
+     * {@code !Ibytes} instead of {@code !Ibits}. Slaves with 1..7 input bits have
+     * {@code Ibytes == 0} in SOEM, causing {@code inputsWKC} to be incremented twice
+     * for one LRW datagram whose hardware read WKC is at most 1 per slave.
+     */
+    static int computeExpectedWkc(SoemEtherCATMain.ecx_contextt context, int group) {
+        if ((context == null) || (context.grouplist == null)
+                || (group < 0) || (group >= context.grouplist.length)) {
+            return 0;
+        }
+        SoemEtherCATMain.ec_groupt grp = context.grouplist[group];
+        if (grp == null) {
+            return 0;
+        }
+        int outputsWkc = grp.outputsWKC.get();
+        int inputsWkc = grp.inputsWKC.get();
+        int slaveCount = (context.slavecount != null) ? context.slavecount.get() : 0;
+        if ((slaveCount > 0) && (grp.blockLRW.get() == 0) && (grp.nsegments.get() <= 1)
+                && (context.slavelist != null)) {
+            int maxSingleSegmentReadWkc = 0;
+            int bitOnlyMbxSlaves = 0;
+            for (int i = 1; (i < context.slavelist.length) && (i <= slaveCount); i++) {
+                SoemEtherCATMain.ec_slavet sl = context.slavelist[i];
+                if ((sl == null) || ((group != 0) && (sl.group.get() != group))) {
+                    continue;
+                }
+                boolean hasInput = (sl.Ibits.get() > 0) || (sl.Ibytes.get() > 0);
+                boolean hasMbxStatus = (sl.mbx_l.get() > 0)
+                        && ((sl.mbxstatus.get() != null) || hasMbxStatusFmmu(sl));
+                if (hasInput || hasMbxStatus) {
+                    maxSingleSegmentReadWkc++;
+                }
+                if ((sl.Ibits.get() > 0) && (sl.Ibytes.get() == 0) && hasMbxStatus) {
+                    bitOnlyMbxSlaves++;
+                }
+            }
+            if ((bitOnlyMbxSlaves > 0) && (inputsWkc > maxSingleSegmentReadWkc)) {
+                inputsWkc = maxSingleSegmentReadWkc;
+            }
+        }
+        return (outputsWkc * 2) + inputsWkc;
+    }
+
+    private static boolean hasMbxStatusFmmu(SoemEtherCATMain.ec_slavet slave) {
+        if ((slave == null) || (slave.FMMU == null)) {
+            return false;
+        }
+        for (SoemEtherCATMain.ec_fmmut fmmu : slave.FMMU) {
+            if ((fmmu != null) && (fmmu.FMMUactive.get() != 0) && (fmmu.PhysStart.get() == ECT_REG_SM1STAT)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public Long dcTime() {
@@ -1190,7 +1248,7 @@ public class Soem {
             int masterState = context.slavelist[0].state.get();
             int count = context.slavecount.get();
             int wkc = (parcel != null) ? parcel.wkc.get() : 0;
-            int expectedWkc = (context.grouplist[0].outputsWKC.get() * 2) + context.grouplist[0].inputsWKC.get();
+            int expectedWkc = computeExpectedWkc(context, 0);
             long cycleTimeNs = (parcel != null) ? parcel.cycletime.get() : 0L;
             long dcTimeNs = context.DCtime.get();
             long rxFrames = context.port.stack.rxcnt.get();

@@ -231,8 +231,7 @@ public class SoemEcatThread extends Service<Void> {
                     }
                     ecatCheck_ = new SoemEcatCheck(eventListenerList_, soem_, parcel_, context_, ecatLock_);
                     ecatCheck_.setNotifyCheck(notifyCheck_);
-                    ecatCheck_.setExpectedWKC(
-                            (context_.grouplist[0].outputsWKC.get() * 2) + context_.grouplist[0].inputsWKC.get());
+                    ecatCheck_.setExpectedWKC(Soem.computeExpectedWkc(context_, 0));
                     int operationalState = SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue();
                     context_.slavelist[0].state.set(operationalState);
                     soem_.ecx_send_processdata(context_);
@@ -447,7 +446,9 @@ public class SoemEcatThread extends Service<Void> {
             init_ = false;
             // the sdo calls of the java side use the context until it is freed
             Soem.SoemContextLock.runWithLock(ecatLock_, () -> {
-                context_.slavelist[0].state.set(SoemEtherCATType.ec_state.EC_STATE_INIT.intValue());
+                context_.slavelist[0].state.set(
+                        SoemEtherCATType.ec_state.EC_STATE_INIT.intValue()
+                                + SoemEtherCATType.ec_state.EC_STATE_ACK.intValue());
                 soem_.ecx_writestate(context_, 0);
                 soem_.ecx_statecheck(context_, 0, SoemEtherCATType.ec_state.EC_STATE_INIT.intValue(),
                         SoemEtherCATType.EC_TIMEOUTSTATE);

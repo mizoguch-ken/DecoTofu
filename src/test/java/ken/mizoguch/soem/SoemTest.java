@@ -3,6 +3,9 @@ package ken.mizoguch.soem;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import javax.swing.event.EventListenerList;
 import jnr.ffi.Memory;
 import jnr.ffi.Pointer;
 import jnr.ffi.Struct;
@@ -821,5 +824,205 @@ class SoemTest {
 
         assertTrue(soem.readSlaveObjectDictionary(2).isEmpty());
         assertTrue(soem.readSlaveObjectDictionary(0).isEmpty());
+    }
+
+    @Test
+    void computeExpectedWkcCompensatesForBitOnlyInputWithMailbox() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        context.slavecount.set(1);
+        context.grouplist[0].nsegments.set(1);
+        context.grouplist[0].blockLRW.set(0);
+        context.grouplist[0].outputsWKC.set(1);
+        context.grouplist[0].inputsWKC.set(2); // SOEM double-count when Ibits < 8 & mbx_l > 0
+
+        SoemEtherCATMain.ec_slavet sl = context.slavelist[1];
+        sl.Obits.set(8);
+        sl.Obytes.set(1);
+        sl.Ibits.set(2);
+        sl.Ibytes.set(0);
+        sl.mbx_l.set(128);
+        sl.FMMU[2].FMMUactive.set(1);
+        sl.FMMU[2].PhysStart.set(0x080D);
+
+        assertEquals(3, Soem.computeExpectedWkc(context, 0));
+
+        // Already-fixed SOEM inputsWKC == 1 still yields 3
+        context.grouplist[0].inputsWKC.set(1);
+        assertEquals(3, Soem.computeExpectedWkc(context, 0));
+
+        // blockLRW separates reads and writes -> raw sum preserved
+        context.grouplist[0].inputsWKC.set(2);
+        context.grouplist[0].blockLRW.set(1);
+        assertEquals(4, Soem.computeExpectedWkc(context, 0));
+
+        // Normal byte-aligned slave (Ibits=16, Ibytes=2) left untouched
+        context.grouplist[0].blockLRW.set(0);
+        sl.Ibits.set(16);
+        sl.Ibytes.set(2);
+        context.grouplist[0].inputsWKC.set(1);
+        assertEquals(3, Soem.computeExpectedWkc(context, 0));
+    }
+
+    @Test
+    void ecatCheckCapturesAlStatusBeforeAckAndThrottlesSafeOpRetries() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        context.slavecount.set(1);
+        context.slavelist[1].group.set(0);
+
+        AtomicInteger writeCount = new AtomicInteger();
+        AtomicInteger warnCount = new AtomicInteger();
+        AtomicInteger capturedAlCode = new AtomicInteger();
+        String[] capturedAlText = new String[1];
+        List<Integer> statesWritten = new ArrayList<>();
+
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ec_ALstatuscode2string" -> (((Number) args[0]).intValue() == 0x001B)
+                            ? "Sync manager watchdog"
+                            : "No error";
+                    case "ecx_writestate" -> {
+                        writeCount.incrementAndGet();
+                        statesWritten.add(context.slavelist[1].state.get());
+                        yield 1;
+                    }
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        EventListenerList listeners = new EventListenerList();
+        listeners.add(SoemPluginListener.class, new SoemPluginListener() {
+            @Override
+            public void errorSafeOpErrorSoemEcatCheck(int slave) {
+                fail("3-arg errorSafeOpErrorSoemEcatCheck should be invoked");
+            }
+
+            @Override
+            public void errorSafeOpErrorSoemEcatCheck(int slave, int alStatusCode, String alStatusText) {
+                capturedAlCode.set(alStatusCode);
+                capturedAlText[0] = alStatusText;
+            }
+
+            @Override
+            public void errorLostSoemEcatCheck(int slave) {
+            }
+
+            @Override
+            public void warningSafeOpSoemEcatCheck(int slave) {
+                warnCount.incrementAndGet();
+            }
+
+            @Override
+            public void messageReconfiguredSoemEcatCheck(int slave) {
+            }
+
+            @Override
+            public void messageRecoveredSoemEcatCheck(int slave) {
+            }
+
+            @Override
+            public void messageFoundSoemEcatCheck(int slave) {
+            }
+
+            @Override
+            public void messageAllSlavesResumedOperationalSoemEcatCheck() {
+            }
+        });
+
+        AtomicLong clockNs = new AtomicLong(1_000_000_000L);
+        SoemEcatCheck check = new SoemEcatCheck(listeners, lib, parcel, context, new Object());
+        check.setNanoClockForTest(clockNs::get);
+        check.setNotifyCheck(true);
+        check.setExpectedWKC(3);
+        check.init();
+
+        int safeOp = SoemEtherCATType.ec_state.EC_STATE_SAFE_OP.intValue();
+        int safeOpError = safeOp + SoemEtherCATType.ec_state.EC_STATE_ERROR.intValue();
+        int safeOpAck = safeOp + SoemEtherCATType.ec_state.EC_STATE_ACK.intValue();
+        int operational = SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue();
+
+        // 1. SAFE-OP + ERROR captures ALstatuscode before ACK is written
+        parcel.wkc.set(1);
+        context.slavelist[1].state.set(safeOpError);
+        context.slavelist[1].ALstatuscode.set(0x001B);
+        check.checkSlaves();
+        assertEquals(0x001B, capturedAlCode.get());
+        assertEquals("Sync manager watchdog", capturedAlText[0]);
+        assertEquals(1, writeCount.get());
+        assertEquals(safeOpAck, statesWritten.get(0));
+
+        // 2. First SAFE-OP emits warning + write immediately
+        context.slavelist[1].state.set(safeOp);
+        check.checkSlaves();
+        assertEquals(1, warnCount.get());
+        assertEquals(2, writeCount.get());
+
+        // 3. After 20 ms: both warning and write are throttled
+        clockNs.addAndGet(20_000_000L);
+        context.slavelist[1].state.set(safeOp);
+        check.checkSlaves();
+        assertEquals(1, warnCount.get());
+        assertEquals(2, writeCount.get());
+
+        // 4. After 120 ms total (>= 100 ms): write retries, warning stays throttled (< 1000 ms)
+        clockNs.addAndGet(100_000_000L);
+        context.slavelist[1].state.set(safeOp);
+        check.checkSlaves();
+        assertEquals(1, warnCount.get());
+        assertEquals(3, writeCount.get());
+
+        // 5. After 1050 ms total (>= 1000 ms): both warning and write fire again
+        clockNs.addAndGet(930_000_000L);
+        context.slavelist[1].state.set(safeOp);
+        check.checkSlaves();
+        assertEquals(2, warnCount.get());
+        assertEquals(4, writeCount.get());
+
+        // 6. Returning to OPERATIONAL resets SAFE-OP throttle immediately
+        context.slavelist[1].state.set(operational);
+        parcel.wkc.set(3);
+        check.checkSlaves();
+
+        clockNs.addAndGet(5_000_000L);
+        parcel.wkc.set(1);
+        context.slavelist[1].state.set(safeOp);
+        check.checkSlaves();
+        assertEquals(3, warnCount.get());
+        assertEquals(5, writeCount.get());
+    }
+
+    @Test
+    void shutdownRequestsInitWithErrorAckBit() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        Pointer ioMap = Memory.allocateDirect(runtime, 64, true);
+
+        List<Integer> statesWritten = new ArrayList<>();
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ecx_init", "ecx_config_init" -> 1;
+                    case "ecx_config_map_group" -> 4;
+                    case "ecx_writestate" -> {
+                        statesWritten.add(context.slavelist[0].state.get());
+                        yield 1;
+                    }
+                    case "ecx_statecheck" -> ((Number) args[2]).intValue();
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        SoemEcatThread thread = new SoemEcatThread(lib, parcel, context, new Object());
+        assertTrue(thread.init("eth0", null, ioMap, 64L));
+        statesWritten.clear();
+
+        thread.shutdown();
+        int expectedInitAck = SoemEtherCATType.ec_state.EC_STATE_INIT.intValue()
+                + SoemEtherCATType.ec_state.EC_STATE_ACK.intValue();
+        assertEquals(List.of(expectedInitAck), statesWritten);
     }
 }

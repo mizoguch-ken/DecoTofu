@@ -274,7 +274,7 @@ public class SoemSlaveInfo {
 
                 info.EcatError = drainEcatErrors(context_);
                 info.SlaveCount = context_.slavecount.get();
-                info.ExpectedWKC = (context_.grouplist[0].outputsWKC.get() * 2) + context_.grouplist[0].inputsWKC.get();
+                info.ExpectedWKC = Soem.computeExpectedWkc(context_, 0);
 
                 soem_.ecx_readstate(context_);
                 for (cnt = 1; (cnt < context_.slavelist.length) && (cnt <= context_.slavecount.get()); cnt++) {

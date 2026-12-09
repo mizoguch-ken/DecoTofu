@@ -5,9 +5,12 @@
  */
 package ken.mizoguch.soem;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import javafx.concurrent.Service;
 import javafx.concurrent.Task;
 import javax.swing.event.EventListenerList;
@@ -27,6 +30,9 @@ public class SoemEcatCheck extends Service<Void> {
     private final Object ecatLock_;
     private final SoemEtherCAT.ecx_parcelt parcel_;
     private final SoemEtherCATMain.ecx_contextt context_;
+    private final Map<Integer, Long> lastSafeOpWriteNanos_ = new ConcurrentHashMap<>();
+    private final Map<Integer, Long> lastSafeOpWarnNanos_ = new ConcurrentHashMap<>();
+    private volatile LongSupplier nanoClock_ = System::nanoTime;
     private volatile int expectedWKC_;
     private volatile boolean isNotifyCheck_;
     private volatile boolean exit_;
@@ -36,6 +42,9 @@ public class SoemEcatCheck extends Service<Void> {
      * the period of the monitor of the state of the slaves
      */
     private static final long MONITOR_PERIOD_MILLIS = 10;
+
+    static final long SAFE_OP_RETRY_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(100);
+    static final long SAFE_OP_WARN_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(1000);
 
     /**
      * the states of a slave of the SOEM enums : the structs of the context hold
@@ -88,6 +97,12 @@ public class SoemEcatCheck extends Service<Void> {
      */
     public void init() {
         exit_ = false;
+        lastSafeOpWriteNanos_.clear();
+        lastSafeOpWarnNanos_.clear();
+    }
+
+    void setNanoClockForTest(LongSupplier nanoClock) {
+        nanoClock_ = (nanoClock != null) ? nanoClock : System::nanoTime;
     }
 
     /**
@@ -179,6 +194,8 @@ public class SoemEcatCheck extends Service<Void> {
                     if (sl.state.get() != STATE_OPERATIONAL) {
                         context_.grouplist[0].docheckstate.set(SoemOsal.TRUE);
                         checkSlaveState(slave, sl);
+                    } else {
+                        clearSafeOpThrottle(slave);
                     }
                     checkLostSlave(slave, sl);
                 }
@@ -199,15 +216,29 @@ public class SoemEcatCheck extends Service<Void> {
      * @param sl that slave of the context of SOEM
      */
     private void checkSlaveState(int slave, SoemEtherCATMain.ec_slavet sl) {
-        if (sl.state.get() == STATE_SAFE_OP_ERROR) {
-            notifyListeners(listener -> listener.errorSafeOpErrorSoemEcatCheck(slave));
+        int currentState = sl.state.get();
+        if (currentState == STATE_SAFE_OP_ERROR) {
+            clearSafeOpThrottle(slave);
+            int alCode = (sl.ALstatuscode != null) ? sl.ALstatuscode.get() : 0;
+            String alText = (soem_ != null) ? soem_.ec_ALstatuscode2string(alCode) : null;
+            notifyListeners(listener -> listener.errorSafeOpErrorSoemEcatCheck(slave, alCode, alText));
             sl.state.set(STATE_SAFE_OP_ACK);
             Soem.SoemContextLock.runWithLock(ecatLock_, () -> soem_.ecx_writestate(context_, slave));
-        } else if (sl.state.get() == STATE_SAFE_OP) {
-            notifyListeners(listener -> listener.warningSafeOpSoemEcatCheck(slave));
-            handleSlaveSafeOpRecovery(sl);
-            Soem.SoemContextLock.runWithLock(ecatLock_, () -> soem_.ecx_writestate(context_, slave));
-        } else if (sl.state.get() > STATE_NONE) {
+        } else if (currentState == STATE_SAFE_OP) {
+            long now = nanoClock_.getAsLong();
+            Long prevWarn = lastSafeOpWarnNanos_.get(slave);
+            if ((prevWarn == null) || ((now - prevWarn) >= SAFE_OP_WARN_INTERVAL_NS)) {
+                lastSafeOpWarnNanos_.put(slave, now);
+                notifyListeners(listener -> listener.warningSafeOpSoemEcatCheck(slave));
+            }
+            Long prevWrite = lastSafeOpWriteNanos_.get(slave);
+            if ((prevWrite == null) || ((now - prevWrite) >= SAFE_OP_RETRY_INTERVAL_NS)) {
+                lastSafeOpWriteNanos_.put(slave, now);
+                handleSlaveSafeOpRecovery(sl);
+                Soem.SoemContextLock.runWithLock(ecatLock_, () -> soem_.ecx_writestate(context_, slave));
+            }
+        } else if (currentState > STATE_NONE) {
+            clearSafeOpThrottle(slave);
             boolean reconfigured = Soem.SoemContextLock.callWithLock(ecatLock_,
                     () -> soem_.ecx_reconfig_slave(context_, slave, SoemEtherCAT.EC_TIMEOUTMON)) >= STATE_PRE_OP;
             if (reconfigured) {
@@ -215,6 +246,7 @@ public class SoemEcatCheck extends Service<Void> {
                 notifyListeners(listener -> listener.messageReconfiguredSoemEcatCheck(slave));
             }
         } else if (sl.islost.get() == SoemOsal.FALSE) {
+            clearSafeOpThrottle(slave);
             Soem.SoemContextLock.runWithLock(ecatLock_,
                     () -> soem_.ecx_statecheck(context_, slave, STATE_OPERATIONAL, SoemEtherCATType.EC_TIMEOUTRET));
             if (sl.state.get() == STATE_NONE) {
@@ -222,6 +254,11 @@ public class SoemEcatCheck extends Service<Void> {
                 notifyListeners(listener -> listener.errorLostSoemEcatCheck(slave));
             }
         }
+    }
+
+    private void clearSafeOpThrottle(int slave) {
+        lastSafeOpWriteNanos_.remove(slave);
+        lastSafeOpWarnNanos_.remove(slave);
     }
 
     /**

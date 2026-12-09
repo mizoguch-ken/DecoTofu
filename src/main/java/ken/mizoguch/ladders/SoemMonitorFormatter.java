@@ -1171,6 +1171,17 @@ final class SoemMonitorFormatter {
             List<SoemDiagnostics.SoemEscErrorCounters> escCounters,
             String slaveInfoJson,
             List<DiagnosticEvent> events) {
+        return buildDiagnosticReport(bus, null, null, adapters, escCounters, slaveInfoJson, events);
+    }
+
+    static String buildDiagnosticReport(
+            SoemDiagnostics.SoemBusSnapshot bus,
+            SoemDiagnostics.SoemBusSnapshot lastRunningBus,
+            String lastRunningTime,
+            List<AdapterEntry> adapters,
+            List<SoemDiagnostics.SoemEscErrorCounters> escCounters,
+            String slaveInfoJson,
+            List<DiagnosticEvent> events) {
         StringBuilder sb = new StringBuilder(2048);
         sb.append("=== SOEM EtherCAT Diagnostic Report ===\n");
         sb.append("Generated: ").append(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(LocalDateTime.now()))
@@ -1180,26 +1191,15 @@ final class SoemMonitorFormatter {
         if (bus == null) {
             sb.append("Unavailable\n");
         } else {
-            sb.append("Library Loaded: ").append(bus.loaded()).append('\n');
-            sb.append("Version: ").append((bus.version() != null) ? bus.version() : "-").append('\n');
-            sb.append("Running: ").append(bus.running()).append('\n');
-            sb.append("Master State: ").append(formatEcState(bus.masterState())).append('\n');
-            sb.append("Primary NIC: ").append((bus.primaryInterface() != null) ? bus.primaryInterface() : "-")
-                    .append('\n');
-            if ((bus.secondaryInterface() != null) && !bus.secondaryInterface().isBlank()) {
-                sb.append("Secondary NIC: ").append(bus.secondaryInterface()).append('\n');
+            appendMasterSummary(sb, bus);
+        }
+
+        if ((bus != null) && !bus.running() && (lastRunningBus != null)) {
+            sb.append("\n[Last Running Master Summary]\n");
+            if ((lastRunningTime != null) && !lastRunningTime.isBlank()) {
+                sb.append("Captured: ").append(lastRunningTime).append('\n');
             }
-            sb.append("WKC / Expected: ").append(bus.wkc()).append(" / ").append(bus.expectedWkc()).append('\n');
-            sb.append("Cycle Time: ").append(formatCycleTime(bus.cycleTimeNs())).append('\n');
-            sb.append("DC Time: ").append(bus.dcTimeNs()).append(" ns (busHasDC=").append(bus.busHasDc()).append(")\n");
-            sb.append("RX Frames: ").append(bus.rxFrameCount()).append('\n');
-            sb.append("Total IO (Out/In): ").append(bus.totalOutputBytes()).append(" B / ")
-                    .append(bus.totalInputBytes()).append(" B\n");
-            sb.append("Total E-Bus Current: ").append(bus.totalEbusCurrent()).append(" mA\n");
-            sb.append("Modes: overlapped=").append(bus.overlappedMode())
-                    .append(", packed=").append(bus.packedMode())
-                    .append(", doCheckState=").append(bus.doCheckState())
-                    .append(", ecaterror=").append(bus.hasError()).append('\n');
+            appendMasterSummary(sb, lastRunningBus);
         }
 
         sb.append("\n[Network Adapters]\n");
@@ -1207,15 +1207,10 @@ final class SoemMonitorFormatter {
 
         if ((bus != null) && !bus.slaves().isEmpty()) {
             sb.append("\n[Active Slaves]\n");
-            for (SoemDiagnostics.SoemSlaveSnapshot sl : bus.slaves()) {
-                sb.append(String.format(
-                        Locale.ROOT,
-                        "#%d %s | State=%s | AL=0x%04X (%s) | Lost=%s | Addr=0x%04X (Alias=%d) | Out=%d b / In=%d b | DC=%s (%d ns) | Ports=%s | Parent=#%d:%d | EBus=%d mA%n",
-                        sl.index(), sl.name(), formatEcState(sl.state()), sl.alStatusCode(), sl.alStatusText(),
-                        sl.lost(), sl.configAddress(), sl.aliasAddress(), sl.outputBits(), sl.inputBits(),
-                        sl.hasDc(), sl.propagationDelay(), formatPortsVisual(sl.activePorts()),
-                        sl.parent(), sl.parentPort(), sl.ebusCurrent()));
-            }
+            appendActiveSlaves(sb, bus);
+        } else if ((bus != null) && !bus.running() && (lastRunningBus != null) && !lastRunningBus.slaves().isEmpty()) {
+            sb.append("\n[Last Active Slaves]\n");
+            appendActiveSlaves(sb, lastRunningBus);
         }
 
         if ((escCounters != null) && !escCounters.isEmpty()) {
@@ -1253,6 +1248,41 @@ final class SoemMonitorFormatter {
         }
 
         return sb.toString();
+    }
+
+    private static void appendMasterSummary(StringBuilder sb, SoemDiagnostics.SoemBusSnapshot bus) {
+        sb.append("Library Loaded: ").append(bus.loaded()).append('\n');
+        sb.append("Version: ").append((bus.version() != null) ? bus.version() : "-").append('\n');
+        sb.append("Running: ").append(bus.running()).append('\n');
+        sb.append("Master State: ").append(formatEcState(bus.masterState())).append('\n');
+        sb.append("Primary NIC: ").append((bus.primaryInterface() != null) ? bus.primaryInterface() : "-")
+                .append('\n');
+        if ((bus.secondaryInterface() != null) && !bus.secondaryInterface().isBlank()) {
+            sb.append("Secondary NIC: ").append(bus.secondaryInterface()).append('\n');
+        }
+        sb.append("WKC / Expected: ").append(bus.wkc()).append(" / ").append(bus.expectedWkc()).append('\n');
+        sb.append("Cycle Time: ").append(formatCycleTime(bus.cycleTimeNs())).append('\n');
+        sb.append("DC Time: ").append(bus.dcTimeNs()).append(" ns (busHasDC=").append(bus.busHasDc()).append(")\n");
+        sb.append("RX Frames: ").append(bus.rxFrameCount()).append('\n');
+        sb.append("Total IO (Out/In): ").append(bus.totalOutputBytes()).append(" B / ")
+                .append(bus.totalInputBytes()).append(" B\n");
+        sb.append("Total E-Bus Current: ").append(bus.totalEbusCurrent()).append(" mA\n");
+        sb.append("Modes: overlapped=").append(bus.overlappedMode())
+                .append(", packed=").append(bus.packedMode())
+                .append(", doCheckState=").append(bus.doCheckState())
+                .append(", ecaterror=").append(bus.hasError()).append('\n');
+    }
+
+    private static void appendActiveSlaves(StringBuilder sb, SoemDiagnostics.SoemBusSnapshot bus) {
+        for (SoemDiagnostics.SoemSlaveSnapshot sl : bus.slaves()) {
+            sb.append(String.format(
+                    Locale.ROOT,
+                    "#%d %s | State=%s | AL=0x%04X (%s) | Lost=%s | Addr=0x%04X (Alias=%d) | Out=%d b / In=%d b | DC=%s (%d ns) | Ports=%s | Parent=#%d:%d | EBus=%d mA%n",
+                    sl.index(), sl.name(), formatEcState(sl.state()), sl.alStatusCode(), sl.alStatusText(),
+                    sl.lost(), sl.configAddress(), sl.aliasAddress(), sl.outputBits(), sl.inputBits(),
+                    sl.hasDc(), sl.propagationDelay(), formatPortsVisual(sl.activePorts()),
+                    sl.parent(), sl.parentPort(), sl.ebusCurrent()));
+        }
     }
 
     static List<PdoSignalEntry> parsePdoSignals(String slaveInfoJson) {
@@ -1732,35 +1762,31 @@ final class SoemMonitorFormatter {
             List<DiagnosticEvent> events,
             long wkcDrops,
             double rxFps) {
+        return buildDiagnosticReportJson(
+                bus, null, null, adapters, escCounters, slaveInfoJson, events, wkcDrops, rxFps);
+    }
+
+    static String buildDiagnosticReportJson(
+            SoemDiagnostics.SoemBusSnapshot bus,
+            SoemDiagnostics.SoemBusSnapshot lastRunningBus,
+            String lastRunningTime,
+            List<AdapterEntry> adapters,
+            List<SoemDiagnostics.SoemEscErrorCounters> escCounters,
+            String slaveInfoJson,
+            List<DiagnosticEvent> events,
+            long wkcDrops,
+            double rxFps) {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("generated", DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss").format(LocalDateTime.now()));
-
-        Map<String, Object> summary = new LinkedHashMap<>();
-        if (bus != null) {
-            summary.put("loaded", bus.loaded());
-            summary.put("running", bus.running());
-            summary.put("version", bus.version());
-            summary.put("masterState", formatEcState(bus.masterState()));
-            summary.put("primaryInterface", bus.primaryInterface());
-            summary.put("secondaryInterface", bus.secondaryInterface());
-            summary.put("slaveCount", bus.slaveCount());
-            summary.put("wkc", bus.wkc());
-            summary.put("expectedWkc", bus.expectedWkc());
-            summary.put("wkcDrops", wkcDrops);
-            summary.put("cycleTimeNs", bus.cycleTimeNs());
-            summary.put("dcTimeNs", bus.dcTimeNs());
-            summary.put("rxFrameCount", bus.rxFrameCount());
-            summary.put("rxFps", Math.round(rxFps * 10.0) / 10.0);
-            summary.put("hasError", bus.hasError());
-            summary.put("doCheckState", bus.doCheckState());
-            summary.put("overlappedMode", bus.overlappedMode());
-            summary.put("packedMode", bus.packedMode());
-            summary.put("busHasDc", bus.busHasDc());
-            summary.put("totalOutputBytes", bus.totalOutputBytes());
-            summary.put("totalInputBytes", bus.totalInputBytes());
-            summary.put("totalEbusCurrent", bus.totalEbusCurrent());
+        root.put("summary", buildSummaryMap(bus, wkcDrops, rxFps, true));
+        if ((bus != null) && !bus.running() && (lastRunningBus != null)) {
+            Map<String, Object> lastSummary = buildSummaryMap(lastRunningBus, wkcDrops, rxFps, false);
+            if ((lastRunningTime != null) && !lastRunningTime.isBlank()) {
+                lastSummary.put("captured", lastRunningTime);
+            }
+            root.put("lastRunningSummary", lastSummary);
+            root.put("lastRunningSlaves", lastRunningBus.slaves());
         }
-        root.put("summary", summary);
         root.put("adapters", (adapters != null) ? adapters : List.of());
         root.put("slaves", (bus != null) ? bus.slaves() : List.of());
         root.put("escErrorCounters", (escCounters != null) ? escCounters : List.of());
@@ -1772,6 +1798,43 @@ final class SoemMonitorFormatter {
 
         Gson prettyGson = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
         return prettyGson.toJson(root);
+    }
+
+    private static Map<String, Object> buildSummaryMap(
+            SoemDiagnostics.SoemBusSnapshot bus,
+            long wkcDrops,
+            double rxFps,
+            boolean includeLiveCounters) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        if (bus != null) {
+            summary.put("loaded", bus.loaded());
+            summary.put("running", bus.running());
+            summary.put("version", bus.version());
+            summary.put("masterState", formatEcState(bus.masterState()));
+            summary.put("primaryInterface", bus.primaryInterface());
+            summary.put("secondaryInterface", bus.secondaryInterface());
+            summary.put("slaveCount", bus.slaveCount());
+            summary.put("wkc", bus.wkc());
+            summary.put("expectedWkc", bus.expectedWkc());
+            if (includeLiveCounters) {
+                summary.put("wkcDrops", wkcDrops);
+            }
+            summary.put("cycleTimeNs", bus.cycleTimeNs());
+            summary.put("dcTimeNs", bus.dcTimeNs());
+            summary.put("rxFrameCount", bus.rxFrameCount());
+            if (includeLiveCounters) {
+                summary.put("rxFps", Math.round(rxFps * 10.0) / 10.0);
+            }
+            summary.put("hasError", bus.hasError());
+            summary.put("doCheckState", bus.doCheckState());
+            summary.put("overlappedMode", bus.overlappedMode());
+            summary.put("packedMode", bus.packedMode());
+            summary.put("busHasDc", bus.busHasDc());
+            summary.put("totalOutputBytes", bus.totalOutputBytes());
+            summary.put("totalInputBytes", bus.totalInputBytes());
+            summary.put("totalEbusCurrent", bus.totalEbusCurrent());
+        }
+        return summary;
     }
 
     private static int bitsToBytes(int bits) {

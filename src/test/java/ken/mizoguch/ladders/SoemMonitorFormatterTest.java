@@ -511,4 +511,37 @@ class SoemMonitorFormatterTest {
         assertTrue(detailed.contains("EC_NOFRAME"));
         assertTrue(detailed.contains("Port 0"));
     }
+
+    @Test
+    void stoppedDiagnosticReportIncludesLastRunningSummaryAndSlaves() {
+        SoemDiagnostics.SoemSlaveSnapshot slave = new SoemDiagnostics.SoemSlaveSnapshot(
+                1, "SSC_Device", 8, 0, "No error", false, 0x1001, 0,
+                0x0000034EL, 0L, 0L, 8, 2, true, 0, 0, 0, 0x01, 0, 0);
+        SoemDiagnostics.SoemBusSnapshot lastRunning = new SoemDiagnostics.SoemBusSnapshot(
+                true, true, "2.0.0", "eth0", null, 8, 1, 3, 3, 1_000_000L, 12345L, 4321L,
+                false, false, false, false, true, 1, 1, 0, List.of(slave));
+        SoemDiagnostics.SoemBusSnapshot stopped = new SoemDiagnostics.SoemBusSnapshot(
+                true, false, "2.0.0", null, null, 0, 0, 0, 0, 0L, 0L, 0L,
+                false, false, false, false, false, 0, 0, 0, List.of());
+        List<SoemMonitorFormatter.DiagnosticEvent> events = List.of(
+                new SoemMonitorFormatter.DiagnosticEvent("20:26:57.290", "INFO", "Master", "Stopped"));
+
+        String report = SoemMonitorFormatter.buildDiagnosticReport(
+                stopped, lastRunning, "2026-12-09 20:26:56", List.of(), List.of(), null, events);
+        assertTrue(report.contains("[Master Summary]"));
+        assertTrue(report.contains("Running: false"));
+        assertTrue(report.contains("[Last Running Master Summary]"));
+        assertTrue(report.contains("Captured: 2026-12-09 20:26:56"));
+        assertTrue(report.contains("WKC / Expected: 3 / 3"));
+        assertTrue(report.contains("Cycle Time: 1.00 ms"));
+        assertTrue(report.contains("[Last Active Slaves]"));
+        assertTrue(report.contains("#1 SSC_Device"));
+
+        String jsonReport = SoemMonitorFormatter.buildDiagnosticReportJson(
+                stopped, lastRunning, "2026-12-09 20:26:56", List.of(), List.of(), null, events, 4L, 999.0);
+        assertTrue(jsonReport.contains("\"lastRunningSummary\""));
+        assertTrue(jsonReport.contains("\"captured\": \"2026-12-09 20:26:56\""));
+        assertTrue(jsonReport.contains("\"lastRunningSlaves\""));
+        assertTrue(jsonReport.contains("\"SSC_Device\""));
+    }
 }

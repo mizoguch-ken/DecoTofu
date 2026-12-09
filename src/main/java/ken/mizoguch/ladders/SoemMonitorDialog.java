@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -98,6 +99,7 @@ final class SoemMonitorDialog {
     private static final long AUTO_ERROR_DRAIN_INTERVAL_NS = 1_000_000_000L;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
     private static final DateTimeFormatter FILE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
+    private static final DateTimeFormatter REPORT_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Pattern SLAVE_HEADER_PATTERN = Pattern.compile("#(\\d+)");
     private static final Pattern COE_OBJ_PATTERN = Pattern.compile("0x([0-9A-Fa-f]{4})(?::([0-9A-Fa-f]{2}))?");
 
@@ -594,7 +596,9 @@ final class SoemMonitorDialog {
 
     static final class EventLogRow {
 
-        private final SoemMonitorFormatter.DiagnosticEvent event_;
+        private SoemMonitorFormatter.DiagnosticEvent event_;
+        private final String baseMessage_;
+        private int repeatCount_ = 1;
         private final StringProperty time_;
         private final StringProperty level_;
         private final StringProperty slave_;
@@ -602,6 +606,7 @@ final class SoemMonitorDialog {
 
         EventLogRow(SoemMonitorFormatter.DiagnosticEvent event) {
             event_ = event;
+            baseMessage_ = event.message();
             time_ = new SimpleStringProperty(event.timestamp());
             level_ = new SimpleStringProperty(event.level());
             slave_ = new SimpleStringProperty(event.slave());
@@ -610,6 +615,21 @@ final class SoemMonitorDialog {
 
         SoemMonitorFormatter.DiagnosticEvent event() {
             return event_;
+        }
+
+        boolean matchesBase(SoemMonitorFormatter.DiagnosticEvent ev) {
+            return (ev != null)
+                    && Objects.equals(level_.get(), ev.level())
+                    && Objects.equals(slave_.get(), ev.slave())
+                    && Objects.equals(baseMessage_, ev.message());
+        }
+
+        void incrementRepeat(String newTimestamp) {
+            repeatCount_++;
+            String msg = baseMessage_ + " (x" + repeatCount_ + ")";
+            time_.set(newTimestamp);
+            message_.set(msg);
+            event_ = new SoemMonitorFormatter.DiagnosticEvent(newTimestamp, event_.level(), event_.slave(), msg);
         }
 
         String level() {
@@ -693,6 +713,7 @@ final class SoemMonitorDialog {
     private final ComboBox<SecondaryNicOption> cmbSecondaryNic_ = new ComboBox<>();
     private final Label lblCycleUs_ = new Label();
     private final TextField txtCycleUs_ = new TextField("1000");
+    private final Label lblCycleHint_ = new Label();
     private final Label lblIoSize_ = new Label();
     private final TextField txtIoSize_ = new TextField("4096");
     private final CheckBox chkOverlapped_ = new CheckBox();
@@ -951,6 +972,8 @@ final class SoemMonitorDialog {
 
     // Cached runtime/diagnostic state
     private SoemDiagnostics.SoemBusSnapshot lastBusSnapshot_;
+    private SoemDiagnostics.SoemBusSnapshot lastRunningBusSnapshot_;
+    private String lastRunningSnapshotTime_;
     private List<SoemMonitorFormatter.AdapterEntry> currentAdapters_ = List.of();
     private boolean adaptersAutoLoaded_;
     private String lastSlaveInfoJson_;
@@ -982,6 +1005,18 @@ final class SoemMonitorDialog {
         @Override
         public void errorSafeOpErrorSoemEcatCheck(int slave) {
             recordAutoEvent("ERROR", "#" + slave, "soem.monitor.event.safeOpErr");
+        }
+
+        @Override
+        public void errorSafeOpErrorSoemEcatCheck(int slave, int alStatusCode, String alStatusText) {
+            if (alStatusCode != 0) {
+                String codeHex = String.format(Locale.ROOT, "%04X", alStatusCode);
+                String desc = ((alStatusText != null) && !alStatusText.isBlank()) ? alStatusText : "Unknown";
+                recordAutoEventMessage("ERROR", "#" + slave,
+                        I18n.get("soem.monitor.event.safeOpErrDetail", codeHex, desc));
+            } else {
+                errorSafeOpErrorSoemEcatCheck(slave);
+            }
         }
 
         @Override
@@ -1144,6 +1179,8 @@ final class SoemMonitorDialog {
         libBar.setPadding(new Insets(8.0, 8.0, 4.0, 8.0));
 
         txtCycleUs_.setPrefWidth(68.0);
+        txtCycleUs_.textProperty().addListener((obs, o, n) -> updateCycleHint());
+        lblCycleHint_.getStyleClass().add("soem-mono");
         txtIoSize_.setPrefWidth(68.0);
         cmbSecondaryNic_.setPrefWidth(210.0);
         cmbSecondaryNic_.getItems().setAll(new SecondaryNicOption(null, "", -1, true));
@@ -1154,7 +1191,7 @@ final class SoemMonitorDialog {
         FlowPane masterBar = new FlowPane(6.0, 4.0);
         masterBar.getChildren().addAll(
                 lblSecondaryNic_, cmbSecondaryNic_,
-                lblCycleUs_, txtCycleUs_,
+                lblCycleUs_, txtCycleUs_, lblCycleHint_,
                 lblIoSize_, txtIoSize_,
                 chkOverlapped_, chkPacked_,
                 btnProbeAdapter_, btnScanAllAdapters_, btnStartMaster_, btnStopMaster_);
@@ -2507,6 +2544,7 @@ final class SoemMonitorDialog {
         lblSecondaryNic_.setText(I18n.get("soem.monitor.conn.secondaryNic"));
         refreshSecondaryNicCombo();
         lblCycleUs_.setText(I18n.get("soem.monitor.conn.cycleUs"));
+        updateCycleHint();
         lblIoSize_.setText(I18n.get("soem.monitor.conn.ioSize"));
         chkOverlapped_.setText(I18n.get("soem.monitor.conn.overlapped"));
         chkPacked_.setText(I18n.get("soem.monitor.conn.packed"));
@@ -2795,6 +2833,23 @@ final class SoemMonitorDialog {
         }
     }
 
+    private void updateCycleHint() {
+        Integer cycleUs = SoemMonitorFormatter.parseHexOrDecInt(txtCycleUs_.getText());
+        lblCycleHint_.getStyleClass().remove("soem-state-err");
+        if ((cycleUs == null) || (cycleUs <= 0)) {
+            lblCycleHint_.setText("(!)");
+            lblCycleHint_.getStyleClass().add("soem-state-err");
+            return;
+        }
+        String formatted = SoemMonitorFormatter.formatCycleTime(cycleUs * 1000L);
+        if (cycleUs >= 50_000) {
+            lblCycleHint_.setText(I18n.get("soem.monitor.conn.cycleWarn", formatted));
+            lblCycleHint_.getStyleClass().add("soem-state-err");
+        } else {
+            lblCycleHint_.setText(I18n.get("soem.monitor.conn.cycleHint", formatted));
+        }
+    }
+
     private void refreshData() {
         Soem soem = currentSoem();
         if (boundSoem_ != soem) {
@@ -2802,6 +2857,13 @@ final class SoemMonitorDialog {
         }
         SoemDiagnostics.SoemBusSnapshot bus = (soem != null) ? soem.busSnapshot() : unloadedSnapshot();
         lastBusSnapshot_ = bus;
+        if (bus.running()) {
+            lastRunningBusSnapshot_ = bus;
+            lastRunningSnapshotTime_ = REPORT_TIME_FORMAT.format(LocalDateTime.now());
+        } else if (!bus.loaded()) {
+            lastRunningBusSnapshot_ = null;
+            lastRunningSnapshotTime_ = null;
+        }
 
         if (bus.loaded() && !adaptersAutoLoaded_ && !diagBusy_.get()) {
             adaptersAutoLoaded_ = true;
@@ -3862,6 +3924,8 @@ final class SoemMonitorDialog {
             setProbeBanner("soem.monitor.conn.busy", "soem-banner-warn", null);
             return;
         }
+        lastRunningBusSnapshot_ = null;
+        lastRunningSnapshotTime_ = null;
         updateControlButtons();
         String ifname = selected.rawName();
         SecondaryNicOption secOpt = cmbSecondaryNic_.getSelectionModel().getSelectedItem();
@@ -4613,11 +4677,15 @@ final class SoemMonitorDialog {
     }
 
     private void recordAutoEvent(String level, String slave, String messageKey) {
+        recordAutoEventMessage(level, slave, I18n.get(messageKey));
+    }
+
+    private void recordAutoEventMessage(String level, String slave, String message) {
+        final String ts = nowTimeText();
         try {
             Platform.runLater(() -> {
                 if (chkAutoLogEvents_.isSelected()) {
-                    appendLogEvent(new SoemMonitorFormatter.DiagnosticEvent(
-                            nowTimeText(), level, slave, I18n.get(messageKey)));
+                    appendLogEvent(new SoemMonitorFormatter.DiagnosticEvent(ts, level, slave, message));
                 }
             });
         } catch (IllegalStateException ignored) {
@@ -4625,6 +4693,10 @@ final class SoemMonitorDialog {
     }
 
     private void appendLogEvent(SoemMonitorFormatter.DiagnosticEvent ev) {
+        if (!eventLogRows_.isEmpty() && eventLogRows_.get(0).matchesBase(ev)) {
+            eventLogRows_.get(0).incrementRepeat(ev.timestamp());
+            return;
+        }
         eventLogRows_.add(0, new EventLogRow(ev));
         while (eventLogRows_.size() > MAX_LOG_ENTRIES) {
             eventLogRows_.remove(eventLogRows_.size() - 1);
@@ -4694,9 +4766,11 @@ final class SoemMonitorDialog {
                         && !target.getName().toLowerCase(Locale.ROOT).endsWith(".txt"));
         String report = writeJson
                 ? SoemMonitorFormatter.buildDiagnosticReportJson(
-                        bus, currentAdapters_, lastEscCounters_, lastSlaveInfoJson_, events, wkcDrops_, lastRxFps_)
+                        bus, lastRunningBusSnapshot_, lastRunningSnapshotTime_,
+                        currentAdapters_, lastEscCounters_, lastSlaveInfoJson_, events, wkcDrops_, lastRxFps_)
                 : SoemMonitorFormatter.buildDiagnosticReport(
-                        bus, currentAdapters_, lastEscCounters_, lastSlaveInfoJson_, events);
+                        bus, lastRunningBusSnapshot_, lastRunningSnapshotTime_,
+                        currentAdapters_, lastEscCounters_, lastSlaveInfoJson_, events);
         try {
             Files.writeString(target.toPath(), report, StandardCharsets.UTF_8);
             appendLogEvent(new SoemMonitorFormatter.DiagnosticEvent(
