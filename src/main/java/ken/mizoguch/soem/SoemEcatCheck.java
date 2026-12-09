@@ -191,7 +191,14 @@ public class SoemEcatCheck extends Service<Void> {
                 SoemEtherCATMain.ec_slavet sl = context_.slavelist[slave];
 
                 if (sl.group.get() == 0) {
-                    if (sl.state.get() != STATE_OPERATIONAL) {
+                    int st = sl.state.get();
+                    if ((sl.islost.get() == SoemOsal.TRUE)
+                            && ((st == STATE_SAFE_OP_ERROR) || (st == STATE_SAFE_OP) || (st == STATE_OPERATIONAL))) {
+                        final int foundSlave = slave;
+                        sl.islost.set(SoemOsal.FALSE);
+                        notifyListeners(listener -> listener.messageFoundSoemEcatCheck(foundSlave));
+                    }
+                    if (st != STATE_OPERATIONAL) {
                         context_.grouplist[0].docheckstate.set(SoemOsal.TRUE);
                         checkSlaveState(slave, sl);
                     } else {
@@ -274,7 +281,8 @@ public class SoemEcatCheck extends Service<Void> {
 
     /**
      * Mark a non-responsive slave lost, park its cyclic mailbox state, and
-     * zero byte-aligned process input data so PLC logic does not read stale inputs.
+     * zero byte-aligned or sub-byte ({@code Istartbit == 0}) process input data
+     * so PLC logic does not read stale inputs.
      */
     static void handleSlaveLost(SoemEtherCATMain.ec_slavet sl) {
         sl.islost.set(SoemOsal.TRUE);
@@ -282,9 +290,15 @@ public class SoemEcatCheck extends Service<Void> {
             sl.mbxhandlerstate.set(SoemEtherCATMain.ECT_MBXH_LOST);
         }
         long ibytes = sl.Ibytes.get();
+        int ibits = sl.Ibits.get();
         Pointer inputs = sl.inputs.get();
-        if ((ibytes > 0) && (sl.Istartbit.get() == 0) && (inputs != null)) {
-            inputs.setMemory(0, ibytes, (byte) 0);
+        if ((sl.Istartbit.get() == 0) && (inputs != null)) {
+            if (ibytes > 0) {
+                inputs.setMemory(0, ibytes, (byte) 0);
+            } else if ((ibits > 0) && (ibits < 8)) {
+                int mask = (1 << ibits) - 1;
+                inputs.putByte(0, (byte) (inputs.getByte(0) & ~mask));
+            }
         }
     }
 

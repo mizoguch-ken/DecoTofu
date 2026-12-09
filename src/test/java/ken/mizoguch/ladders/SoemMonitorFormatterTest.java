@@ -474,17 +474,20 @@ class SoemMonitorFormatterTest {
         assertTrue(dlSummary.contains("Port 0: Link=UP"));
         assertTrue(dlSummary.contains("Loop=CLOSED"));
         assertTrue(dlSummary.contains("Comm=ESTAB"));
+        assertFalse(dlSummary.contains("\r"));
 
         byte[] wd = new byte[] { 0x01, 0x00, 0x02, 0x03 };
         String wdSummary = SoemMonitorFormatter.decodeEscRegisterSummary(0x0440, wd);
         assertTrue(wdSummary.contains("ProcessDataWD=ACTIVE"));
         assertTrue(wdSummary.contains("PD Watchdog Counter (0x0442)=2"));
+        assertFalse(wdSummary.contains("\r"));
 
         byte[] dcTiming = new byte[34];
         dcTiming[28] = 0x10; // -16 -> 0x80000010 LE
         dcTiming[31] = (byte) 0x80;
         String dcSummary = SoemMonitorFormatter.decodeEscRegisterSummary(0x0910, dcTiming);
         assertTrue(dcSummary.contains("System Time Diff (0x092C): -16 ns"));
+        assertFalse(dcSummary.contains("\r"));
 
         byte[] dcSync = new byte[40];
         dcSync[1] = 0x03; // Cyclic + Sync0 ON
@@ -494,6 +497,7 @@ class SoemMonitorFormatterTest {
         String syncSummary = SoemMonitorFormatter.decodeEscRegisterSummary(0x0980, dcSync);
         assertTrue(syncSummary.contains("Cyclic=ON, Sync0=ON, Sync1=OFF"));
         assertTrue(syncSummary.contains("1.00 ms"));
+        assertFalse(syncSummary.contains("\r"));
 
         // Delta counter, CoE type map, detailed probe hints
         assertEquals("0", SoemMonitorFormatter.formatCounterWithDelta(0, 0));
@@ -536,6 +540,24 @@ class SoemMonitorFormatterTest {
         assertTrue(report.contains("Cycle Time: 1.00 ms"));
         assertTrue(report.contains("[Last Active Slaves]"));
         assertTrue(report.contains("#1 SSC_Device"));
+        assertFalse(report.contains("\r"));
+
+        assertEquals("-1 (EC_NOFRAME)", SoemMonitorFormatter.formatWkc(SoemEtherCATType.EC_NOFRAME));
+        assertEquals("-2 (EC_OTHERFRAME)", SoemMonitorFormatter.formatWkc(SoemEtherCATType.EC_OTHERFRAME));
+        assertEquals("-3 (EC_ERROR)", SoemMonitorFormatter.formatWkc(SoemEtherCATType.EC_ERROR));
+        assertEquals("-5 (EC_TIMEOUT)", SoemMonitorFormatter.formatWkc(SoemEtherCATType.EC_TIMEOUT));
+        assertEquals("3", SoemMonitorFormatter.formatWkc(3));
+
+        SoemDiagnostics.SoemBusSnapshot noFrameBus = new SoemDiagnostics.SoemBusSnapshot(
+                true, true, "2.0.0", "eth0", null, 8, 1, SoemEtherCATType.EC_NOFRAME, 3, 1_000_000L, 12345L, 4321L,
+                false, true, false, false, true, 1, 1, 0, List.of(slave));
+        List<SoemDiagnostics.SoemEscErrorCounters> esc = List.of(
+                new SoemDiagnostics.SoemEscErrorCounters(
+                        1, "SSC_Device", 0x1001, true, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+        String noFrameReport = SoemMonitorFormatter.buildDiagnosticReport(
+                noFrameBus, List.of(), esc, null, events);
+        assertTrue(noFrameReport.contains("WKC / Expected: -1 (EC_NOFRAME) / 3"));
+        assertFalse(noFrameReport.contains("\r"));
 
         String jsonReport = SoemMonitorFormatter.buildDiagnosticReportJson(
                 stopped, lastRunning, "2026-12-09 20:26:56", List.of(), List.of(), null, events, 4L, 999.0);

@@ -2856,6 +2856,10 @@ final class SoemMonitorDialog {
             attachMonitorListener();
         }
         SoemDiagnostics.SoemBusSnapshot bus = (soem != null) ? soem.busSnapshot() : unloadedSnapshot();
+        boolean wasRunning = (lastBusSnapshot_ != null) && lastBusSnapshot_.running();
+        if (bus.running() && !wasRunning && (lastRunningBusSnapshot_ != null)) {
+            clearSessionDiagnostics();
+        }
         lastBusSnapshot_ = bus;
         if (bus.running()) {
             lastRunningBusSnapshot_ = bus;
@@ -2981,7 +2985,8 @@ final class SoemMonitorDialog {
             if (!prevWkcDropped_ && chkAutoLogEvents_.isSelected()) {
                 appendLogEvent(new SoemMonitorFormatter.DiagnosticEvent(
                         nowTimeText(), "WARN", "Master",
-                        I18n.get("soem.monitor.event.wkcDrop", bus.wkc(), bus.expectedWkc())));
+                        I18n.get("soem.monitor.event.wkcDrop",
+                                SoemMonitorFormatter.formatWkc(bus.wkc()), bus.expectedWkc())));
             }
         }
         prevWkcDropped_ = wkcDropped;
@@ -3000,7 +3005,7 @@ final class SoemMonitorDialog {
         lblHealthBadge_.getStyleClass().add(anyAlert ? "status-error" : "status-running");
         lblHealthBadge_.setText(I18n.get(anyAlert ? "soem.monitor.badge.degraded" : "soem.monitor.badge.op"));
 
-        lblKpiWkcVal_.setText(bus.wkc() + " / " + bus.expectedWkc());
+        lblKpiWkcVal_.setText(SoemMonitorFormatter.formatWkc(bus.wkc()) + " / " + bus.expectedWkc());
         lblKpiDropsVal_.setText(I18n.get("soem.monitor.kpi.wkcDrops") + " " + wkcDrops_);
         lblKpiSlavesVal_.setText(opCount + " / " + bus.slaveCount());
         lblKpiMasterStateVal_.setText(SoemMonitorFormatter.formatEcState(bus.masterState()));
@@ -3924,8 +3929,6 @@ final class SoemMonitorDialog {
             setProbeBanner("soem.monitor.conn.busy", "soem-banner-warn", null);
             return;
         }
-        lastRunningBusSnapshot_ = null;
-        lastRunningSnapshotTime_ = null;
         updateControlButtons();
         String ifname = selected.rawName();
         SecondaryNicOption secOpt = cmbSecondaryNic_.getSelectionModel().getSelectedItem();
@@ -3953,6 +3956,7 @@ final class SoemMonitorDialog {
             final List<String> startErrs = errs;
             Platform.runLater(() -> {
                 if (started) {
+                    clearSessionDiagnostics();
                     setProbeBanner("soem.monitor.conn.startSuccess", "soem-banner-ok", null, ifname, cycleUs);
                     appendLogEvent(new SoemMonitorFormatter.DiagnosticEvent(
                             nowTimeText(), "OK", "Master",
@@ -4793,6 +4797,36 @@ final class SoemMonitorDialog {
         prevEscCountersBySlave_.clear();
         trendChart_.clear();
         refreshData();
+    }
+
+    private void clearSessionDiagnostics() {
+        lastRunningBusSnapshot_ = null;
+        lastRunningSnapshotTime_ = null;
+        lastSlaveInfoJson_ = null;
+        currentSlaveInfo_ = null;
+        treeSlaveInfo_.setRoot(null);
+        setDetailsStatus(null);
+        namedPdoRows_.clear();
+        odRows_.clear();
+        lblOdStatus_.setText("");
+        lastEscCounters_ = List.of();
+        prevEscCountersBySlave_.clear();
+        escErrorsBySlave_.clear();
+        tableEscErrors_.getItems().clear();
+        refreshEscSummary();
+        prevPdoBytes_ = null;
+        prevPdoSlave_ = -1;
+        prevPdoDir_ = null;
+        lastTopologySignature_ = "";
+        wkcDrops_ = 0L;
+        prevWkcDropped_ = false;
+        lastRxFrames_ = -1L;
+        lastRxSampleNanos_ = 0L;
+        lastRxFps_ = 0.0;
+        lastEscPollNanos_ = 0L;
+        lastErrorDrainNanos_ = 0L;
+        setSlaveActionStatus(null);
+        trendChart_.clear();
     }
 
     private static TreeItem<DetailRow> buildTreeItem(SoemMonitorFormatter.DetailNode node) {

@@ -67,6 +67,30 @@ class SoemEcatCheckTest {
     }
 
     @Test
+    void handleSlaveLostZerosSubByteInputsWithoutDisturbingUpperBits() {
+        jnr.ffi.Runtime runtime = jnr.ffi.Runtime.getSystemRuntime();
+        SoemEtherCATMain.ec_slavet slave = new SoemEtherCATMain.ec_slavet(runtime);
+        slave.useMemory(Memory.allocateDirect(runtime, jnr.ffi.Struct.size(slave), true));
+
+        Pointer io = Memory.allocateDirect(runtime, 4, true);
+        io.putByte(0, (byte) 0xFF);
+        io.putByte(1, (byte) 0xAA);
+        slave.inputs.set(io);
+        slave.Ibytes.set(0L);
+        slave.Ibits.set(2);
+        slave.Istartbit.set((short) 0);
+        slave.mbxhandlerstate.set(SoemEtherCATMain.ECT_MBXH_CYCLIC);
+        slave.islost.set((short) SoemOsal.FALSE);
+
+        SoemEcatCheck.handleSlaveLost(slave);
+
+        assertEquals(SoemOsal.TRUE, slave.islost.get());
+        assertEquals(SoemEtherCATMain.ECT_MBXH_LOST, slave.mbxhandlerstate.get());
+        assertEquals((byte) 0xFC, io.getByte(0));
+        assertEquals((byte) 0xAA, io.getByte(1));
+    }
+
+    @Test
     void handleSlaveSafeOpRecoveryRestoresOperationalAndCyclicMailbox() {
         jnr.ffi.Runtime runtime = jnr.ffi.Runtime.getSystemRuntime();
         SoemEtherCATMain.ec_slavet slave = new SoemEtherCATMain.ec_slavet(runtime);
@@ -120,7 +144,8 @@ class SoemEcatCheckTest {
                         yield reconfigResult[0];
                     }
                     case "ecx_recover_slave" -> 0;
-                    default -> 0;
+                    case "ec_ALstatuscode2string" -> "Sync manager watchdog";
+                    default -> (method.getReturnType() == String.class) ? "" : 0;
                 });
 
         List<String> events = new ArrayList<>();
@@ -192,5 +217,17 @@ class SoemEcatCheckTest {
         check.checkSlaves();
         assertEquals(SoemOsal.FALSE, context.slavelist[1].islost.get());
         assertTrue(events.contains("found:1"));
+
+        // 4. Lost slave returning in SAFE-OP + ERROR logs found before safeOpError
+        events.clear();
+        int safeOpError = SoemEtherCATType.ec_state.EC_STATE_SAFE_OP.intValue()
+                + SoemEtherCATType.ec_state.EC_STATE_ERROR.intValue();
+        context.slavelist[1].state.set(safeOpError);
+        context.slavelist[1].islost.set((short) SoemOsal.TRUE);
+        parcel.wkc.set(0);
+        check.checkSlaves();
+        assertEquals(SoemOsal.FALSE, context.slavelist[1].islost.get());
+        assertTrue(events.indexOf("found:1") >= 0);
+        assertTrue(events.indexOf("safeOpError:1") > events.indexOf("found:1"));
     }
 }

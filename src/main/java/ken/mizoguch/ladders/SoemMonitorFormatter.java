@@ -831,6 +831,16 @@ final class SoemMonitorFormatter {
         return String.format(Locale.ROOT, "%.2f ms", cycleTimeNs / 1_000_000.0);
     }
 
+    static String formatWkc(int wkc) {
+        return switch (wkc) {
+            case SoemEtherCATType.EC_NOFRAME -> "-1 (EC_NOFRAME)";
+            case SoemEtherCATType.EC_OTHERFRAME -> "-2 (EC_OTHERFRAME)";
+            case SoemEtherCATType.EC_ERROR -> "-3 (EC_ERROR)";
+            case SoemEtherCATType.EC_TIMEOUT -> "-5 (EC_TIMEOUT)";
+            default -> Integer.toString(wkc);
+        };
+    }
+
     static String formatGroupedNumber(long value) {
         return String.format(Locale.US, "%,d", value);
     }
@@ -1217,12 +1227,12 @@ final class SoemMonitorFormatter {
             sb.append("\n[ESC Error Counters (0x0300-0x0313)]\n");
             for (SoemDiagnostics.SoemEscErrorCounters c : escCounters) {
                 if (!c.readOk()) {
-                    sb.append(String.format(Locale.ROOT, "#%d %s (0x%04X): READ FAILED%n",
+                    sb.append(String.format(Locale.ROOT, "#%d %s (0x%04X): READ FAILED\n",
                             c.slave(), c.name(), c.configAddress()));
                 } else {
                     sb.append(String.format(
                             Locale.ROOT,
-                            "#%d %s (0x%04X): Total=%d | P0=%d/%d P1=%d/%d P2=%d/%d P3=%d/%d | Fwd=%d | EPU=%d PDI=%d | LostLink=%d%n",
+                            "#%d %s (0x%04X): Total=%d | P0=%d/%d P1=%d/%d P2=%d/%d P3=%d/%d | Fwd=%d | EPU=%d PDI=%d | LostLink=%d\n",
                             c.slave(), c.name(), c.configAddress(), c.totalErrors(),
                             c.invalidP0(), c.rxErrP0(), c.invalidP1(), c.rxErrP1(),
                             c.invalidP2(), c.rxErrP2(), c.invalidP3(), c.rxErrP3(),
@@ -1260,7 +1270,7 @@ final class SoemMonitorFormatter {
         if ((bus.secondaryInterface() != null) && !bus.secondaryInterface().isBlank()) {
             sb.append("Secondary NIC: ").append(bus.secondaryInterface()).append('\n');
         }
-        sb.append("WKC / Expected: ").append(bus.wkc()).append(" / ").append(bus.expectedWkc()).append('\n');
+        sb.append("WKC / Expected: ").append(formatWkc(bus.wkc())).append(" / ").append(bus.expectedWkc()).append('\n');
         sb.append("Cycle Time: ").append(formatCycleTime(bus.cycleTimeNs())).append('\n');
         sb.append("DC Time: ").append(bus.dcTimeNs()).append(" ns (busHasDC=").append(bus.busHasDc()).append(")\n");
         sb.append("RX Frames: ").append(bus.rxFrameCount()).append('\n');
@@ -1277,7 +1287,7 @@ final class SoemMonitorFormatter {
         for (SoemDiagnostics.SoemSlaveSnapshot sl : bus.slaves()) {
             sb.append(String.format(
                     Locale.ROOT,
-                    "#%d %s | State=%s | AL=0x%04X (%s) | Lost=%s | Addr=0x%04X (Alias=%d) | Out=%d b / In=%d b | DC=%s (%d ns) | Ports=%s | Parent=#%d:%d | EBus=%d mA%n",
+                    "#%d %s | State=%s | AL=0x%04X (%s) | Lost=%s | Addr=0x%04X (Alias=%d) | Out=%d b / In=%d b | DC=%s (%d ns) | Ports=%s | Parent=#%d:%d | EBus=%d mA\n",
                     sl.index(), sl.name(), formatEcState(sl.state()), sl.alStatusCode(), sl.alStatusText(),
                     sl.lost(), sl.configAddress(), sl.aliasAddress(), sl.outputBits(), sl.inputBits(),
                     sl.hasDc(), sl.propagationDelay(), formatPortsVisual(sl.activePorts()),
@@ -1467,12 +1477,12 @@ final class SoemMonitorFormatter {
                 if (data.length >= 4) {
                     int raw = i32Le(data, 0);
                     sb.append(String.format(Locale.ROOT,
-                            "DC System Time Diff (0x092C): %+d ns (raw 0x%08X)%n",
+                            "DC System Time Diff (0x092C): %+d ns (raw 0x%08X)\n",
                             decodeDcSystemTimeDiffNs(raw), raw));
                 }
             }
             case SoemEtherCATType.ECT_REG_DCCUC -> decodeDcSyncSummary(data, sb);
-            default -> sb.append(String.format(Locale.ROOT, "ESC Register 0x%04X (%d B)%n", addr, data.length));
+            default -> sb.append(String.format(Locale.ROOT, "ESC Register 0x%04X (%d B)\n", addr, data.length));
         }
         if (sb.length() > 0) {
             sb.append('\n');
@@ -1491,12 +1501,12 @@ final class SoemMonitorFormatter {
         int portDesc = (data.length >= 8) ? u8(data, 7) : 0;
         int features = (data.length >= 10) ? u16Le(data, 8) : 0;
         sb.append(String.format(Locale.ROOT,
-                "ESC Info (0x0000): Type=0x%02X Rev=0x%02X Build=0x%04X (%d)%n", type, rev, build, build));
+                "ESC Info (0x0000): Type=0x%02X Rev=0x%02X Build=0x%04X (%d)\n", type, rev, build, build));
         sb.append(String.format(Locale.ROOT,
-                "Resources: FMMUs=%d  SMs=%d  RAM=%d KB  PortDesc=0x%02X [%s]%n",
+                "Resources: FMMUs=%d  SMs=%d  RAM=%d KB  PortDesc=0x%02X [%s]\n",
                 fmmus, sms, ramKb, portDesc, formatPortDescriptors(portDesc)));
         sb.append(String.format(Locale.ROOT,
-                "Features (0x0008): 0x%04X [FMMU-Bit=%s, DC=%s, DC64=%s, EnhLink=%s]%n",
+                "Features (0x0008): 0x%04X [FMMU-Bit=%s, DC=%s, DC64=%s, EnhLink=%s]\n",
                 features,
                 ((features & 0x0001) == 0) ? "Yes" : "No",
                 ((features & 0x0004) != 0) ? "Yes" : "No",
@@ -1530,7 +1540,7 @@ final class SoemMonitorFormatter {
         }
         int dl = u16Le(data, 0);
         sb.append(String.format(Locale.ROOT,
-                "ESC DL Status (0x0110): 0x%04X  PDI_Op=%s  PDI_WD=%s  EnhLink=%s%n",
+                "ESC DL Status (0x0110): 0x%04X  PDI_Op=%s  PDI_WD=%s  EnhLink=%s\n",
                 dl,
                 ((dl & 0x0001) != 0) ? "YES" : "NO",
                 ((dl & 0x0002) != 0) ? "OK" : "EXPIRED",
@@ -1540,7 +1550,7 @@ final class SoemMonitorFormatter {
             boolean loopClosed = (dl & (1 << (8 + (p * 2)))) != 0;
             boolean comm = (dl & (1 << (9 + (p * 2)))) != 0;
             sb.append(String.format(Locale.ROOT,
-                    "  Port %d: Link=%-4s  Loop=%-6s  Comm=%s%n",
+                    "  Port %d: Link=%-4s  Loop=%-6s  Comm=%s\n",
                     p, link ? "UP" : "DOWN", loopClosed ? "CLOSED" : "OPEN", comm ? "ESTAB" : "NONE"));
         }
     }
@@ -1548,29 +1558,29 @@ final class SoemMonitorFormatter {
     private static void decodeAlControlStatusSummary(byte[] data, StringBuilder sb) {
         if (data.length >= 2) {
             int alCtl = u16Le(data, 0);
-            sb.append(String.format(Locale.ROOT, "AL Control (0x0120): 0x%04X (%s)%n",
+            sb.append(String.format(Locale.ROOT, "AL Control (0x0120): 0x%04X (%s)\n",
                     alCtl, formatEcState(alCtl)));
         }
         if (data.length >= 18) {
             int alStat = u16Le(data, 16);
-            sb.append(String.format(Locale.ROOT, "AL Status (0x0130): 0x%04X (%s)%n",
+            sb.append(String.format(Locale.ROOT, "AL Status (0x0130): 0x%04X (%s)\n",
                     alStat, formatEcState(alStat)));
         }
         if (data.length >= 22) {
             int alCode = u16Le(data, 20);
-            sb.append(String.format(Locale.ROOT, "AL Status Code (0x0134): 0x%04X%n", alCode));
+            sb.append(String.format(Locale.ROOT, "AL Status Code (0x0134): 0x%04X\n", alCode));
         }
     }
 
     private static void decodeAlStatusOnlySummary(byte[] data, StringBuilder sb) {
         if (data.length >= 2) {
             int alStat = u16Le(data, 0);
-            sb.append(String.format(Locale.ROOT, "AL Status (0x0130): 0x%04X (%s)%n",
+            sb.append(String.format(Locale.ROOT, "AL Status (0x0130): 0x%04X (%s)\n",
                     alStat, formatEcState(alStat)));
         }
         if (data.length >= 6) {
             int alCode = u16Le(data, 4);
-            sb.append(String.format(Locale.ROOT, "AL Status Code (0x0134): 0x%04X%n", alCode));
+            sb.append(String.format(Locale.ROOT, "AL Status Code (0x0134): 0x%04X\n", alCode));
         }
     }
 
@@ -1582,11 +1592,11 @@ final class SoemMonitorFormatter {
             int fwd = ((8 + p) < data.length) ? u8(data, 8 + p) : 0;
             int lost = ((16 + p) < data.length) ? u8(data, 16 + p) : 0;
             sb.append(String.format(Locale.ROOT,
-                    "  P%d: Invalid=%3d  RX=%3d  Fwd=%3d  LostLink=%3d%n",
+                    "  P%d: Invalid=%3d  RX=%3d  Fwd=%3d  LostLink=%3d\n",
                     p, inv, rx, fwd, lost));
         }
         if (data.length >= 14) {
-            sb.append(String.format(Locale.ROOT, "  EPU Error (0x030C)=%d   PDI Error (0x030D)=%d%n",
+            sb.append(String.format(Locale.ROOT, "  EPU Error (0x030C)=%d   PDI Error (0x030D)=%d\n",
                     u8(data, 12), u8(data, 13)));
         }
     }
@@ -1598,11 +1608,11 @@ final class SoemMonitorFormatter {
         }
         int wdStat = u16Le(data, 0);
         boolean pdActive = (wdStat & 0x0001) != 0;
-        sb.append(String.format(Locale.ROOT, "Watchdog Status (0x0440): 0x%04X  ProcessDataWD=%s%n",
+        sb.append(String.format(Locale.ROOT, "Watchdog Status (0x0440): 0x%04X  ProcessDataWD=%s\n",
                 wdStat, pdActive ? "ACTIVE" : "EXPIRED/DISABLED"));
         if (data.length >= 4) {
             sb.append(String.format(Locale.ROOT,
-                    "  PD Watchdog Counter (0x0442)=%d   PDI Watchdog Counter (0x0443)=%d%n",
+                    "  PD Watchdog Counter (0x0442)=%d   PDI Watchdog Counter (0x0443)=%d\n",
                     u8(data, 2), u8(data, 3)));
         }
     }
@@ -1611,24 +1621,24 @@ final class SoemMonitorFormatter {
         sb.append("DC Timing Registers (0x0910-0x0933):\n");
         if (data.length >= 8) {
             long sysTime = u64Le(data, 0);
-            sb.append(String.format(Locale.ROOT, "  System Time (0x0910): %s ns%n", Long.toUnsignedString(sysTime)));
+            sb.append(String.format(Locale.ROOT, "  System Time (0x0910): %s ns\n", Long.toUnsignedString(sysTime)));
         }
         if (data.length >= 24) {
             long offset = u64Le(data, 16);
-            sb.append(String.format(Locale.ROOT, "  Time Offset (0x0920): %s ns%n", Long.toUnsignedString(offset)));
+            sb.append(String.format(Locale.ROOT, "  Time Offset (0x0920): %s ns\n", Long.toUnsignedString(offset)));
         }
         if (data.length >= 28) {
             long delay = Integer.toUnsignedLong(i32Le(data, 24));
-            sb.append(String.format(Locale.ROOT, "  System Delay (0x0928): %d ns%n", delay));
+            sb.append(String.format(Locale.ROOT, "  System Delay (0x0928): %d ns\n", delay));
         }
         if (data.length >= 32) {
             int rawDiff = i32Le(data, 28);
-            sb.append(String.format(Locale.ROOT, "  System Time Diff (0x092C): %+d ns (raw 0x%08X)%n",
+            sb.append(String.format(Locale.ROOT, "  System Time Diff (0x092C): %+d ns (raw 0x%08X)\n",
                     decodeDcSystemTimeDiffNs(rawDiff), rawDiff));
         }
         if (data.length >= 34) {
             short speed = (short) u16Le(data, 32);
-            sb.append(String.format(Locale.ROOT, "  Speed Counter Diff (0x0930): %d%n", speed));
+            sb.append(String.format(Locale.ROOT, "  Speed Counter Diff (0x0930): %d\n", speed));
         }
     }
 
@@ -1638,7 +1648,7 @@ final class SoemMonitorFormatter {
             int cuc = u8(data, 0);
             int act = u8(data, 1);
             sb.append(String.format(Locale.ROOT,
-                    "  Ctrl(0x0980)=0x%02X  Activation(0x0981)=0x%02X [Cyclic=%s, Sync0=%s, Sync1=%s]%n",
+                    "  Ctrl(0x0980)=0x%02X  Activation(0x0981)=0x%02X [Cyclic=%s, Sync0=%s, Sync1=%s]\n",
                     cuc, act,
                     ((act & 0x01) != 0) ? "ON" : "OFF",
                     ((act & 0x02) != 0) ? "ON" : "OFF",
@@ -1646,16 +1656,16 @@ final class SoemMonitorFormatter {
         }
         if (data.length >= 24) {
             long start0 = u64Le(data, 16);
-            sb.append(String.format(Locale.ROOT, "  Start Time0 (0x0990): %s ns%n", Long.toUnsignedString(start0)));
+            sb.append(String.format(Locale.ROOT, "  Start Time0 (0x0990): %s ns\n", Long.toUnsignedString(start0)));
         }
         if (data.length >= 36) {
             long cyc0 = Integer.toUnsignedLong(i32Le(data, 32));
-            sb.append(String.format(Locale.ROOT, "  Sync0 Cycle (0x09A0): %s (%d ns)%n",
+            sb.append(String.format(Locale.ROOT, "  Sync0 Cycle (0x09A0): %s (%d ns)\n",
                     formatCycleTime(cyc0), cyc0));
         }
         if (data.length >= 40) {
             long cyc1 = Integer.toUnsignedLong(i32Le(data, 36));
-            sb.append(String.format(Locale.ROOT, "  Sync1 Cycle (0x09A4): %s (%d ns)%n",
+            sb.append(String.format(Locale.ROOT, "  Sync1 Cycle (0x09A4): %s (%d ns)\n",
                     formatCycleTime(cyc1), cyc1));
         }
     }
