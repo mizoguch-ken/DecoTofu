@@ -72,7 +72,7 @@ final class LadderBlueprintEditor {
             return false;
         }
         int slot = inPin.operandSlot();
-        return (slot == -1) || (slot == 0) || (slot == 1);
+        return (slot == -1) || ((slot >= 0) && (slot < LadderGrid.LADDER_BLOCK_FUNCTIONS));
     }
 
     /**
@@ -810,7 +810,7 @@ final class LadderBlueprintEditor {
         boolean changed;
         if (targetPinSlot == -1) {
             changed = cmd.blockChangeAddress(targetLadder, targetGrid, targetGp, sourceAddress);
-        } else if ((targetPinSlot == 0) || (targetPinSlot == 1)) {
+        } else if ((targetPinSlot >= 0) && (targetPinSlot < LadderGrid.LADDER_BLOCK_FUNCTIONS)) {
             changed = cmd.blockChangeFunctionValue(targetLadder, targetGrid, targetGp, sourceAddress, targetPinSlot);
         } else {
             return ActionResult.noop();
@@ -974,13 +974,15 @@ final class LadderBlueprintEditor {
             return;
         }
         String defaultAddr = defaultAddressFor(block, custom);
-        if (!defaultAddr.isEmpty()) {
+        if (block.hasAddress() && !defaultAddr.isEmpty()) {
             cmd.blockChangeAddress(ladder, grid, gp, defaultAddr);
-            int idx = LadderBlueprintModel.isLocalAddress(defaultAddr)
-                    ? ladder.getIdx()
-                    : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-            if ((ladders != null) && ladders.isComment(idx, defaultAddr)) {
-                cmd.blockChangeComment(ladder, grid, gp, ladders.getComment(idx, defaultAddr));
+            if (block.usesIoAddress()) {
+                int idx = LadderBlueprintModel.isLocalAddress(defaultAddr)
+                        ? ladder.getIdx()
+                        : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+                if ((ladders != null) && ladders.isComment(idx, defaultAddr)) {
+                    cmd.blockChangeComment(ladder, grid, gp, ladders.getComment(idx, defaultAddr));
+                }
             }
         }
         if (block == LadderBlock.SCRIPT) {
@@ -988,26 +990,121 @@ final class LadderBlueprintEditor {
             return;
         }
         if (block.isComparison()) {
-            cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 0);
+            if ((block == LadderBlock.COMPARISON_IN_RANGE) || (block == LadderBlock.COMPARISON_OUT_RANGE)) {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "100", 1);
+            } else {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 0);
+            }
             return;
         }
         switch (block) {
-            case TIMER, TIMER_NOT, TIMER_OFF, TIMER_RETENTIVE ->
+            case TIMER, TIMER_NOT, TIMER_OFF, TIMER_RETENTIVE, TIMER_PULSE ->
                 cmd.blockChangeFunctionValue(ladder, grid, gp, "1000", 0);
+            case TIMER_BLINK -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "500", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "500", 1);
+            }
             case COUNTER, COUNTER_NOT -> cmd.blockChangeFunctionValue(ladder, grid, gp, "10", 0);
-            case MOVE, NOT_BITS, ABSOLUTE -> cmd.blockChangeFunctionValue(ladder, grid, gp, "1", 0);
-            case AND_BITS, OR_BITS, XOR_BITS, ADDITION, SUBTRACTION, MULTIPLICATION,
-                    DIVISION, MODULO, MINIMUM, MAXIMUM, AVERAGE,
-                    SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS, SIGMOID -> {
+            case COUNTER_DOWN, COUNTER_UP_DOWN -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "X1", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "10", 1);
+            }
+            case SR_LATCH, RS_LATCH -> cmd.blockChangeFunctionValue(ladder, grid, gp, "X1", 0);
+            case BIT_SET, BIT_RESET, BIT_INVERT -> cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 0);
+            case MOVE -> cmd.blockChangeFunctionValue(ladder, grid, gp, "1", 0);
+            case EXCHANGE -> cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 0);
+            case SELECT -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "X0", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D2", 2);
+            }
+            case LIMIT -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "100", 2);
+            }
+            case SCALE -> {
                 cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 0);
-                cmd.blockChangeFunctionValue(ladder, grid, gp, "1", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "100", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "100", 2);
+            }
+            case FOR_LOOP -> cmd.blockChangeFunctionValue(ladder, grid, gp, "5", 0);
+            case BLOCK_MOVE, ARRAY_SUM, ARRAY_MEAN, ARRAY_MIN, ARRAY_MAX -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D10", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "4", 1);
+            }
+            case FILL_MOVE, WORD_SHIFT_LEFT, WORD_SHIFT_RIGHT -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "4", 1);
+            }
+            case ZONE_RESET, ZONE_SET -> cmd.blockChangeFunctionValue(ladder, grid, gp, "4", 0);
+            case ARRAY_SORT -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "4", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 1);
+            }
+            case ARRAY_SEARCH -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D10", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "4", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 2);
+            }
+            case MULTIPLEX -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D10", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "4", 2);
+            }
+            case DEMULTIPLEX -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D2", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "4", 2);
+            }
+            case FIFO_WRITE -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "8", 1);
+            }
+            case FIFO_READ, LIFO_READ -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D10", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "8", 1);
+            }
+            case BIT_SHIFT_LEFT, BIT_SHIFT_RIGHT -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "X0", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "8", 1);
+            }
+            case PID_CONTROL -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D2", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "P0", 2);
+            }
+            case RAMP -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "0", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "100", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "1000", 2);
+            }
+            case HYSTERESIS, DEADBAND, ZONE_COMPARE -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "10", 1);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "20", 2);
+            }
+            case LOW_PASS_FILTER -> {
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 0);
+                cmd.blockChangeFunctionValue(ladder, grid, gp, "200", 1);
             }
             default -> {
+                int opCount = block.operandCount();
+                if (opCount == 1) {
+                    cmd.blockChangeFunctionValue(ladder, grid, gp, "1", 0);
+                } else if (opCount >= 2) {
+                    cmd.blockChangeFunctionValue(ladder, grid, gp, "D1", 0);
+                    cmd.blockChangeFunctionValue(ladder, grid, gp, "1", 1);
+                }
             }
         }
     }
 
     private static String defaultAddressFor(LadderBlock block, String overrideAddress) {
+        if ((block == null) || !block.hasAddress()) {
+            return "";
+        }
         if ((overrideAddress != null) && !overrideAddress.isEmpty() && !LadderNumber.isNumber(overrideAddress)) {
             return overrideAddress;
         }
@@ -1018,13 +1115,26 @@ final class LadderBlueprintEditor {
             return "D0";
         }
         return switch (block) {
-            case TIMER, TIMER_NOT, TIMER_OFF, TIMER_RETENTIVE -> "T0";
-            case COUNTER, COUNTER_NOT -> "C0";
-            case ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, MODULO,
-                    INCREMENT, DECREMENT, MINIMUM, MAXIMUM, ABSOLUTE, AVERAGE,
-                    AND_BITS, OR_BITS, XOR_BITS, NOT_BITS,
-                    SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS, SIGMOID,
-                    MOVE, RANDOM -> "D0";
+            case TIMER, TIMER_NOT, TIMER_OFF, TIMER_RETENTIVE, TIMER_PULSE, TIMER_BLINK -> "T0";
+            case COUNTER, COUNTER_NOT, COUNTER_DOWN, COUNTER_UP_DOWN -> "C0";
+            case MASTER_CONTROL, MASTER_CONTROL_RESET -> "MC0";
+            case JUMP, LABEL -> "L0";
+            case CALL, SUBROUTINE -> "SUB0";
+            case HYSTERESIS, BIT_SHIFT_LEFT, BIT_SHIFT_RIGHT, ZONE_SET, ZONE_RESET -> "M0";
+            case MOVE, EXCHANGE, SELECT, LIMIT, SCALE, TO_BCD, FROM_BCD, TO_GRAY, FROM_GRAY,
+                    COMPARE_3WAY, ZONE_COMPARE,
+                    TRUNC, ROUND, FLOOR, CEIL, TO_DEG, TO_RAD,
+                    FOR_LOOP, BLOCK_MOVE, FILL_MOVE, ARRAY_SUM, ARRAY_MEAN, ARRAY_MIN, ARRAY_MAX,
+                    ARRAY_SORT, ARRAY_SEARCH, MULTIPLEX, DEMULTIPLEX,
+                    FIFO_WRITE, FIFO_READ, LIFO_READ, WORD_SHIFT_LEFT, WORD_SHIFT_RIGHT,
+                    PID_CONTROL, RAMP, DEADBAND, LOW_PASS_FILTER, TIME_READ, SCAN_TIME,
+                    ADDITION, SUBTRACTION, MULTIPLICATION, DIVISION, MODULO,
+                    INCREMENT, DECREMENT, MINIMUM, MAXIMUM, AVERAGE, ABSOLUTE, NEGATE, SIGN, SQRT, POWER,
+                    EXP, LN, LOG10, SIN, COS, TAN, ASIN, ACOS, ATAN, ATAN2, HYPOT,
+                    AND_BITS, OR_BITS, XOR_BITS, NOT_BITS, NAND_BITS, NOR_BITS, XNOR_BITS,
+                    SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS, SHIFT_RIGHT_UNSIGNED,
+                    ROTATE_LEFT, ROTATE_RIGHT, SWAP_BYTES, BIT_REVERSE, BIT_COUNT, DECODE, ENCODE,
+                    BIT_SET, BIT_RESET, BIT_INVERT, RANDOM, SIGMOID -> "D0";
             default -> "Y0";
         };
     }

@@ -115,7 +115,8 @@ final class LadderAddressCompleter {
         }
         String mnemonic = head.substring(leadingSpaces, cmdEnd);
         LadderBlock block = LadderBlock.get(mnemonic);
-        if ((block == LadderBlock.EMPTY) || (block == LadderBlock.BLOCK_COMMENT)) {
+        if ((block == LadderBlock.EMPTY) || (block == LadderBlock.BLOCK_COMMENT)
+                || !block.hasAddress() || !block.usesIoAddress()) {
             return null;
         }
         int tokenStart = caret;

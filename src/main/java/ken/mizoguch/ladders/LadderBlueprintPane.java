@@ -2313,6 +2313,7 @@ final class LadderBlueprintPane extends BorderPane {
             case TIMER_COUNTER -> "blueprint-hdr-timer";
             case ARITHMETIC -> "blueprint-hdr-arith";
             case BITWISE -> "blueprint-hdr-bitwise";
+            case CONTROL -> "blueprint-hdr-control";
             case SCRIPT -> "blueprint-hdr-script";
             case COMMENT -> "blueprint-hdr-comment";
         };

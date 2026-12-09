@@ -879,237 +879,6 @@ class LadderPdfExporter {
                                         gridHeight - gridSize2 - gridSize4 + gridSize12);
                                 contentStream.stroke();
                                 break;
-                            case COMPARISON_EQUAL:
-                            case COMPARISON_NOT_EQUAL:
-                            case COMPARISON_LESS:
-                            case COMPARISON_LESS_EQUAL:
-                            case COMPARISON_GREATER:
-                            case COMPARISON_GREATER_EQUAL:
-                            case COMPARISON_AND_BITS:
-                            case COMPARISON_OR_BITS:
-                            case COMPARISON_XOR_BITS:
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize6);
-                                contentStream.showText(address);
-                                contentStream.endText();
-                                // comment
-                                if (comment != null) {
-                                    contentStream.beginText();
-                                    contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize + gridSize6);
-                                    contentStream.showText(comment);
-                                    contentStream.endText();
-                                }
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
-                                        jsonBlock, 0));
-                                contentStream.endText();
-                                // -
-                                contentStream.moveTo(gridWidth, gridHeight - gridSize2);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2);
-                                // -|
-                                contentStream.moveTo(gridWidth + gridSize6, gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
-                                // -| |
-                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 - gridSize4);
-                                // -| |-
-                                contentStream.moveTo(gridWidth + gridSize - gridSize6, gridHeight - gridSize2);
-                                contentStream.lineTo(gridWidth + gridSize, gridHeight - gridSize2);
-                                contentStream.stroke();
-                                // command
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6,
-                                        gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(blockType.toCommand());
-                                contentStream.endText();
-                                break;
-                            case SET:
-                            case RESET:
-                            case ALTERNATE:
-                            case INCREMENT:
-                            case DECREMENT:
-                            case RANDOM:
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize6);
-                                contentStream.showText(address);
-                                contentStream.endText();
-                                // comment
-                                if (comment != null) {
-                                    contentStream.beginText();
-                                    contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize + gridSize6);
-                                    contentStream.showText(comment);
-                                    contentStream.endText();
-                                }
-                                // -
-                                contentStream.moveTo(gridWidth, gridHeight - gridSize2);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2);
-                                // -|
-                                contentStream.moveTo(gridWidth + gridSize6, gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
-                                // -| |
-                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 - gridSize4);
-                                contentStream.stroke();
-                                // command
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6,
-                                        gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(blockType.toCommand());
-                                contentStream.endText();
-                                break;
-                            case NOT_BITS:
-                            case ABSOLUTE:
-                            case TIMER:
-                            case TIMER_OFF:
-                            case TIMER_RETENTIVE:
-                            case COUNTER:
-                            case MOVE:
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize6);
-                                contentStream.showText(address);
-                                contentStream.endText();
-                                // comment
-                                if (comment != null) {
-                                    contentStream.beginText();
-                                    contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize + gridSize6);
-                                    contentStream.showText(comment);
-                                    contentStream.endText();
-                                }
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
-                                        jsonBlock, 0));
-                                contentStream.endText();
-                                // -
-                                contentStream.moveTo(gridWidth, gridHeight - gridSize2);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2);
-                                // -|
-                                contentStream.moveTo(gridWidth + gridSize6, gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
-                                // -| |
-                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 - gridSize4);
-                                contentStream.stroke();
-                                // command
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6,
-                                        gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(LadderBlock.valueOf(jsonBlock.getBlock()).toCommand());
-                                contentStream.endText();
-                                break;
-                            case TIMER_NOT:
-                            case COUNTER_NOT:
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize6);
-                                contentStream.showText(address);
-                                contentStream.endText();
-                                // comment
-                                if (comment != null) {
-                                    contentStream.beginText();
-                                    contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize + gridSize6);
-                                    contentStream.showText(comment);
-                                    contentStream.endText();
-                                }
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
-                                        jsonBlock, 0));
-                                contentStream.endText();
-                                // -
-                                contentStream.moveTo(gridWidth, gridHeight - gridSize2);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2);
-                                // -|
-                                contentStream.moveTo(gridWidth + gridSize6, gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
-                                // /
-                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
-                                // -| |
-                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 - gridSize4);
-                                contentStream.stroke();
-                                // command
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6,
-                                        gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(blockType.toCommand());
-                                contentStream.endText();
-                                break;
-                            case AND_BITS:
-                            case OR_BITS:
-                            case XOR_BITS:
-                            case ADDITION:
-                            case SUBTRACTION:
-                            case MULTIPLICATION:
-                            case DIVISION:
-                            case MODULO:
-                            case MINIMUM:
-                            case MAXIMUM:
-                            case AVERAGE:
-                            case SHIFT_LEFT_BITS:
-                            case SHIFT_RIGHT_BITS:
-                            case SIGMOID:
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize6);
-                                contentStream.showText(address);
-                                contentStream.endText();
-                                // comment
-                                if (comment != null) {
-                                    contentStream.beginText();
-                                    contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize + gridSize6);
-                                    contentStream.showText(comment);
-                                    contentStream.endText();
-                                }
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6, gridHeight - gridSize2);
-                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
-                                        jsonBlock, 0));
-                                contentStream.endText();
-                                // address
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6,
-                                        gridHeight - gridSize2 - gridSize6);
-                                contentStream.showText(formatBlockFunction(font, fontSize, gridSize - gridSize6,
-                                        jsonBlock, 1));
-                                contentStream.endText();
-                                // -
-                                contentStream.moveTo(gridWidth, gridHeight - gridSize2);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2);
-                                // -|
-                                contentStream.moveTo(gridWidth + gridSize6, gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
-                                // -| |
-                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 + gridSize4);
-                                contentStream.lineTo(gridWidth + gridSize - gridSize6,
-                                        gridHeight - gridSize2 - gridSize4);
-                                contentStream.stroke();
-                                // command
-                                contentStream.beginText();
-                                contentStream.newLineAtOffset(gridWidth + gridSize6,
-                                        gridHeight - gridSize2 + gridSize6);
-                                contentStream.showText(blockType.toCommand());
-                                contentStream.endText();
-                                break;
                             case SCRIPT:
                                 // address
                                 contentStream.beginText();
@@ -1153,6 +922,85 @@ class LadderPdfExporter {
                                 contentStream.endText();
                                 break;
                             default:
+                                if (!blockType.isContact() && !blockType.isOutput()) {
+                                    break;
+                                }
+                                // address
+                                if (blockType.hasAddress() && !address.isEmpty()) {
+                                    contentStream.beginText();
+                                    contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize6);
+                                    contentStream.showText(address);
+                                    contentStream.endText();
+                                }
+                                // comment
+                                if (comment != null) {
+                                    contentStream.beginText();
+                                    contentStream.newLineAtOffset(gridWidth, gridHeight - gridSize + gridSize6);
+                                    contentStream.showText(comment);
+                                    contentStream.endText();
+                                }
+                                int operandCount = blockType.operandCount();
+                                String boxCmd = truncateToWidth(font, fontSize,
+                                        sanitizeForFont(font, blockType.toCommand()),
+                                        gridSize - gridSize6);
+                                // operands
+                                if (operandCount >= 3) {
+                                    float gridSize8 = gridSize / 8.0f;
+                                    for (int opIdx = 0; opIdx < operandCount; opIdx++) {
+                                        contentStream.beginText();
+                                        contentStream.newLineAtOffset(gridWidth + gridSize6,
+                                                gridHeight - gridSize2 - (opIdx * gridSize8));
+                                        contentStream.showText(formatBlockFunction(font, fontSize,
+                                                gridSize - gridSize6, jsonBlock, opIdx));
+                                        contentStream.endText();
+                                    }
+                                } else {
+                                    for (int opIdx = 0; opIdx < operandCount; opIdx++) {
+                                        contentStream.beginText();
+                                        contentStream.newLineAtOffset(gridWidth + gridSize6,
+                                                gridHeight - gridSize2 - (opIdx * gridSize6));
+                                        contentStream.showText(formatBlockFunction(font, fontSize,
+                                                gridSize - gridSize6, jsonBlock, opIdx));
+                                        contentStream.endText();
+                                    }
+                                }
+                                // -
+                                contentStream.moveTo(gridWidth, gridHeight - gridSize2);
+                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2);
+                                // -|
+                                contentStream.moveTo(gridWidth + gridSize6, gridHeight - gridSize2 + gridSize4);
+                                contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
+                                // /
+                                if ((blockType == LadderBlock.TIMER_NOT) || (blockType == LadderBlock.COUNTER_NOT)) {
+                                    contentStream.moveTo(gridWidth + gridSize - gridSize6,
+                                            gridHeight - gridSize2 + gridSize4);
+                                    contentStream.lineTo(gridWidth + gridSize6, gridHeight - gridSize2 - gridSize4);
+                                }
+                                // -| |
+                                contentStream.moveTo(gridWidth + gridSize - gridSize6,
+                                        gridHeight - gridSize2 + gridSize4);
+                                contentStream.lineTo(gridWidth + gridSize - gridSize6,
+                                        gridHeight - gridSize2 - gridSize4);
+                                // -| |-
+                                if (blockType.isContact()) {
+                                    contentStream.moveTo(gridWidth + gridSize - gridSize6, gridHeight - gridSize2);
+                                    contentStream.lineTo(gridWidth + gridSize, gridHeight - gridSize2);
+                                }
+                                contentStream.stroke();
+                                // command
+                                contentStream.beginText();
+                                if ((operandCount == 0) && blockType.isContact()) {
+                                    float cmdWidth = measureTextWidth(font, fontSize, boxCmd);
+                                    float boxInnerWidth = gridSize - (2f * gridSize6);
+                                    float cmdX = gridWidth + gridSize6
+                                            + Math.max(0f, (boxInnerWidth - cmdWidth) / 2f);
+                                    contentStream.newLineAtOffset(cmdX, gridHeight - gridSize2 - (fontHeight * 0.25f));
+                                } else {
+                                    contentStream.newLineAtOffset(gridWidth + gridSize6,
+                                            gridHeight - gridSize2 + gridSize6);
+                                }
+                                contentStream.showText(boxCmd);
+                                contentStream.endText();
                                 break;
                         }
                     }

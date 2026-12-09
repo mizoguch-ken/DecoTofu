@@ -121,7 +121,9 @@ final class LadderIoToolsDialogs {
                             || (g.getBlock() == LadderBlock.BLOCK_COMMENT)) {
                         continue;
                     }
-                    collectAddress(g.getAddress(), ladder.getIdx(), usedGlobal, usedLocal);
+                    if ((g.getBlock() != null) && g.getBlock().usesIoAddress()) {
+                        collectAddress(g.getAddress(), ladder.getIdx(), usedGlobal, usedLocal);
+                    }
                     LadderGrid.BlockFunction[] fns = g.getBlockFunctions();
                     if (fns != null) {
                         for (LadderGrid.BlockFunction fn : fns) {
@@ -290,24 +292,29 @@ final class LadderIoToolsDialogs {
                         || (g.getBlock() == LadderBlock.BLOCK_COMMENT)) {
                     continue;
                 }
-                boolean matchMain = oldAddr.equals(g.getAddress());
-                boolean matchFn0 = !g.getBlockFunctions()[0].isNumber()
-                        && oldAddr.equals(g.getBlockFunctions()[0].getAddress());
-                boolean matchFn1 = !g.getBlockFunctions()[1].isNumber()
-                        && oldAddr.equals(g.getBlockFunctions()[1].getAddress());
-                if (matchMain || matchFn0 || matchFn1) {
+                boolean matchMain = (g.getBlock() != null) && g.getBlock().usesIoAddress()
+                        && oldAddr.equals(g.getAddress());
+                int ops = (g.getBlock() != null) ? g.getBlock().operandCount() : 0;
+                boolean[] matchFns = new boolean[LadderGrid.LADDER_BLOCK_FUNCTIONS];
+                boolean anyMatch = matchMain;
+                for (int fnIdx = 0; fnIdx < Math.min(ops, g.getBlockFunctions().length); fnIdx++) {
+                    LadderGrid.BlockFunction fn = g.getBlockFunctions()[fnIdx];
+                    if ((fn != null) && !fn.isNumber() && oldAddr.equals(fn.getAddress())) {
+                        matchFns[fnIdx] = true;
+                        anyMatch = true;
+                    }
+                }
+                if (anyMatch) {
                     cmd.blockChangeOriginal(ladder, g);
                     if (matchMain) {
                         cmd.blockChangeAddress(ladder, g, gp, newAddr);
                         count++;
                     }
-                    if (matchFn0) {
-                        cmd.blockChangeFunctionValue(ladder, g, gp, newAddr, 0);
-                        count++;
-                    }
-                    if (matchFn1) {
-                        cmd.blockChangeFunctionValue(ladder, g, gp, newAddr, 1);
-                        count++;
+                    for (int fnIdx = 0; fnIdx < matchFns.length; fnIdx++) {
+                        if (matchFns[fnIdx]) {
+                            cmd.blockChangeFunctionValue(ladder, g, gp, newAddr, fnIdx);
+                            count++;
+                        }
                     }
                     cmd.blockChangeRevised(ladder, g);
                     tabModified = true;

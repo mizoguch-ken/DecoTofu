@@ -1200,8 +1200,10 @@ public class Ladders extends Service<Void> {
         if (io == null) {
             return 0.0;
         }
-        if ((block == LadderBlock.COUNTER) || (block == LadderBlock.TIMER)
-                || (block == LadderBlock.TIMER_RETENTIVE)) {
+        if ((block != null) && block.isTimerOrCounter()
+                && (block != LadderBlock.TIMER_NOT)
+                && (block != LadderBlock.COUNTER_NOT)
+                && (block != LadderBlock.TIMER_OFF)) {
             if ((io.getValue() != 0.0) || (io.getCumulativeValue() > 0.0)) {
                 return 0.0;
             }

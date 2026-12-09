@@ -245,4 +245,49 @@ class LadderJsonTest {
             assertEquals(block, LadderBlock.get(block.toCommand()));
         }
     }
+
+    @Test
+    void threeOperandAndAddresslessBlocksRoundTripAndLegacyTwoOpJsonRemainsReadable() {
+        Gson gson = new Gson();
+
+        // 3-operand SELECT block
+        LadderGrid.BlockFunction selFn = new LadderGrid.BlockFunction();
+        selFn.setAddress("X0");
+        LadderGrid.BlockFunction in0Fn = new LadderGrid.BlockFunction();
+        in0Fn.setNumber(true);
+        in0Fn.setValue(10.0);
+        in0Fn.setRadix(LadderNumber.RADIX_DECIMAL);
+        LadderGrid.BlockFunction in1Fn = new LadderGrid.BlockFunction();
+        in1Fn.setAddress("D2");
+
+        LadderJsonBlock selBlock = new LadderJsonBlock(Integer.valueOf(2), Integer.valueOf(1),
+                LadderBlock.SELECT.toString(), Boolean.FALSE, Boolean.FALSE,
+                "D0", null, List.of(selFn, in0Fn, in1Fn), null);
+        String selJson = gson.toJson(selBlock);
+        LadderJsonBlock selRestored = gson.fromJson(selJson, LadderJsonBlock.class);
+        assertEquals(LadderBlock.SELECT.toString(), selRestored.getBlock());
+        assertEquals("D0", selRestored.getAddress());
+        assertEquals(3, selRestored.getBlockFunctions().size());
+        assertEquals("X0", selRestored.getBlockFunctions().get(0).address());
+        assertEquals(Double.valueOf(10.0), selRestored.getBlockFunctions().get(1).value());
+        assertEquals("D2", selRestored.getBlockFunctions().get(2).address());
+
+        // Addressless blocks (INV, END, NOP)
+        for (LadderBlock block : new LadderBlock[] { LadderBlock.LOGIC_INVERT, LadderBlock.END, LadderBlock.NOP }) {
+            LadderJsonBlock addrless = new LadderJsonBlock(Integer.valueOf(1), Integer.valueOf(1),
+                    block.toString(), Boolean.FALSE, Boolean.FALSE, null, null, null, null);
+            LadderJsonBlock restored = gson.fromJson(gson.toJson(addrless), LadderJsonBlock.class);
+            assertEquals(block, LadderBlock.valueOf(restored.getBlock()));
+            assertNull(restored.getAddress());
+        }
+
+        // Legacy 2-operand JSON block remains readable
+        String legacyJson = "{\"columnIndex\":2,\"rowIndex\":1,\"block\":\"ADDITION\",\"address\":\"D0\","
+                + "\"blockFunctions\":[{\"address\":\"D1\"},{\"number\":true,\"value\":5.0,\"radix\":10}]}";
+        LadderJsonBlock legacyRestored = gson.fromJson(legacyJson, LadderJsonBlock.class);
+        assertEquals(LadderBlock.ADDITION.toString(), legacyRestored.getBlock());
+        assertEquals(2, legacyRestored.getBlockFunctions().size());
+        assertEquals("D1", legacyRestored.getBlockFunctions().get(0).address());
+        assertEquals(Double.valueOf(5.0), legacyRestored.getBlockFunctions().get(1).value());
+    }
 }

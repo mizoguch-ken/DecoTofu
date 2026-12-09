@@ -118,10 +118,7 @@ final class LadderContextMenuBuilder {
 
         menu.getItems().addAll(miInsRow, miDelRow, miInsCol, miDelCol);
 
-        if (editableCell && !multiSelect && (grid.getBlock() != LadderBlock.EMPTY)
-                && (grid.getBlock() != LadderBlock.CONTENTS)
-                && (grid.getBlock() != LadderBlock.CONNECT_LINE)
-                && (grid.getBlock() != LadderBlock.BLOCK_COMMENT)) {
+        if (editableCell && !multiSelect && (grid.getBlock() != null) && grid.getBlock().hasAddress()) {
             MenuItem miFind = new MenuItem(I18n.get("menu.edit.findUsages"));
             miFind.setOnAction(e -> controller.dispatchPaneKey(KeyCode.F, false, true, false));
             menu.getItems().addAll(new SeparatorMenuItem(), miFind);

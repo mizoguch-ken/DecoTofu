@@ -100,115 +100,48 @@ public class LadderPane extends GridPane {
     }
 
     static String formatGridCommand(LadderGrid grid) {
-        if (grid == null) {
+        if ((grid == null) || (grid.getBlock() == null)) {
             return "";
         }
+        LadderBlock block = grid.getBlock();
         StringBuilder defaultValue = new StringBuilder();
         String address = (grid.getAddress() != null) ? grid.getAddress() : "";
-        switch (grid.getBlock()) {
-            case BLOCK_COMMENT:
+        switch (block) {
+            case BLOCK_COMMENT -> {
                 defaultValue.append(LadderBlock.BLOCK_COMMENT.toCommand());
                 if (grid.getComment() != null) {
                     defaultValue.append(grid.getComment());
                 }
-                break;
-            case LOAD:
-            case LOAD_NOT:
-            case LOAD_RISING:
-            case LOAD_RISING_NOT:
-            case LOAD_FALLING:
-            case LOAD_FALLING_NOT:
-            case OUT:
-            case OUT_NOT:
-            case OUT_RISING:
-            case OUT_RISING_NOT:
-            case OUT_FALLING:
-            case OUT_FALLING_NOT:
-            case SET:
-            case RESET:
-            case ALTERNATE:
-            case INCREMENT:
-            case DECREMENT:
-            case RANDOM:
-                defaultValue.append(grid.getBlock().toCommand());
-                defaultValue.append(" ");
-                defaultValue.append(address);
-                break;
-            case COMPARISON_EQUAL:
-            case COMPARISON_NOT_EQUAL:
-            case COMPARISON_LESS:
-            case COMPARISON_LESS_EQUAL:
-            case COMPARISON_GREATER:
-            case COMPARISON_GREATER_EQUAL:
-            case COMPARISON_AND_BITS:
-            case COMPARISON_OR_BITS:
-            case COMPARISON_XOR_BITS:
-            case NOT_BITS:
-            case ABSOLUTE:
-            case TIMER:
-            case TIMER_NOT:
-            case TIMER_OFF:
-            case TIMER_RETENTIVE:
-            case COUNTER:
-            case COUNTER_NOT:
-            case MOVE:
-                defaultValue.append(grid.getBlock().toCommand());
-                defaultValue.append(" ");
-                defaultValue.append(address);
-                defaultValue.append(" ");
-                if (grid.getBlockFunctions()[0].isNumber()) {
-                    defaultValue.append(LadderNumber.format(
-                            grid.getBlockFunctions()[0].getValue(),
-                            grid.getBlockFunctions()[0].getRadix()));
-                } else if (grid.getBlockFunctions()[0].getAddress() != null) {
-                    defaultValue.append(grid.getBlockFunctions()[0].getAddress());
-                }
-                break;
-            case AND_BITS:
-            case OR_BITS:
-            case XOR_BITS:
-            case ADDITION:
-            case SUBTRACTION:
-            case MULTIPLICATION:
-            case DIVISION:
-            case MODULO:
-            case MINIMUM:
-            case MAXIMUM:
-            case AVERAGE:
-            case SHIFT_LEFT_BITS:
-            case SHIFT_RIGHT_BITS:
-            case SIGMOID:
-                defaultValue.append(grid.getBlock().toCommand());
-                defaultValue.append(" ");
-                defaultValue.append(address);
-                defaultValue.append(" ");
-                if (grid.getBlockFunctions()[0].isNumber()) {
-                    defaultValue.append(LadderNumber.format(
-                            grid.getBlockFunctions()[0].getValue(),
-                            grid.getBlockFunctions()[0].getRadix()));
-                } else if (grid.getBlockFunctions()[0].getAddress() != null) {
-                    defaultValue.append(grid.getBlockFunctions()[0].getAddress());
-                }
-                defaultValue.append(" ");
-                if (grid.getBlockFunctions()[1].isNumber()) {
-                    defaultValue.append(LadderNumber.format(
-                            grid.getBlockFunctions()[1].getValue(),
-                            grid.getBlockFunctions()[1].getRadix()));
-                } else if (grid.getBlockFunctions()[1].getAddress() != null) {
-                    defaultValue.append(grid.getBlockFunctions()[1].getAddress());
-                }
-                break;
-            case SCRIPT:
+            }
+            case SCRIPT -> {
                 defaultValue.append(LadderBlock.SCRIPT.toCommand());
                 defaultValue.append(" ");
-                defaultValue.append(address).append(";");
-                defaultValue.append(" ");
+                defaultValue.append(address).append("; ");
                 if (grid.getBlockScript() != null) {
                     defaultValue.append(grid.getBlockScript());
                 }
-                break;
-            default:
-                break;
+            }
+            default -> {
+                if ((block == LadderBlock.EMPTY) || (block == LadderBlock.CONTENTS)
+                        || (block == LadderBlock.CONNECT_LINE)) {
+                    break;
+                }
+                defaultValue.append(block.toCommand());
+                if (!block.hasAddress()) {
+                    break;
+                }
+                defaultValue.append(" ").append(address);
+                int ops = Math.min(block.operandCount(), grid.getBlockFunctions().length);
+                for (int i = 0; i < ops; i++) {
+                    LadderGrid.BlockFunction fn = grid.getBlockFunctions()[i];
+                    defaultValue.append(" ");
+                    if (fn.isNumber()) {
+                        defaultValue.append(LadderNumber.format(fn.getValue(), fn.getRadix()));
+                    } else if (fn.getAddress() != null) {
+                        defaultValue.append(fn.getAddress());
+                    }
+                }
+            }
         }
         return defaultValue.toString();
     }
@@ -428,144 +361,123 @@ public class LadderPane extends GridPane {
 
         for (index = 0, size = ladder_.getInGrids().size(); index < size; index++) {
             grid = ladder_.getInGrids().get(index);
-            if (grid != null) {
-                gridPane = findGridPane(grid);
-                address = grid.getAddress();
-                idx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-                if ((address != null) && address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                    idx = ladder_.getIdx();
-                }
-                LadderIo io = ((address != null) && (idx >= 0) && (idx < ioMap.size())) ? ioMap.get(idx).get(address)
-                        : null;
-                if ((gridPane != null) && (io != null)) {
-                    gridMinX = gridPane.getBoundsInParent().getMinX() + gridPane.getWidth();
-                    gridMinY = gridPane.getBoundsInParent().getMinY() + gridPane.getHeight();
-                    gridMaxX = gridPane.getBoundsInParent().getMaxX() - gridPane.getWidth();
-                    gridMaxY = gridPane.getBoundsInParent().getMaxY() - gridPane.getHeight();
+            if (grid == null) {
+                continue;
+            }
+            gridPane = findGridPane(grid);
+            if (gridPane == null) {
+                continue;
+            }
+            gridMinX = gridPane.getBoundsInParent().getMinX() + gridPane.getWidth();
+            gridMinY = gridPane.getBoundsInParent().getMinY() + gridPane.getHeight();
+            gridMaxX = gridPane.getBoundsInParent().getMaxX() - gridPane.getWidth();
+            gridMaxY = gridPane.getBoundsInParent().getMaxY() - gridPane.getHeight();
+            if (!((gridMinX > viewMinX) && (gridMinY > viewMinY) && (gridMaxX < viewMaxX)
+                    && (gridMaxY < viewMaxY))) {
+                continue;
+            }
 
-                    if ((gridMinX > viewMinX) && (gridMinY > viewMinY) && (gridMaxX < viewMaxX)
-                            && (gridMaxY < viewMaxY)) {
-                        switch (grid.getBlock()) {
-                            case LOAD:
-                            case LOAD_NOT:
-                            case LOAD_RISING:
-                            case LOAD_RISING_NOT:
-                            case LOAD_FALLING:
-                            case LOAD_FALLING_NOT:
-                                grid.setBlockValue(io.getValue());
-                                grid.setBlockLd(io.isLd());
-                                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
-                                gridPane.changeBlockIO();
-                                break;
-                            case COMPARISON_EQUAL:
-                            case COMPARISON_NOT_EQUAL:
-                            case COMPARISON_LESS:
-                            case COMPARISON_LESS_EQUAL:
-                            case COMPARISON_GREATER:
-                            case COMPARISON_GREATER_EQUAL:
-                            case COMPARISON_AND_BITS:
-                            case COMPARISON_OR_BITS:
-                            case COMPARISON_XOR_BITS:
-                                String compAddress = address;
-                                grid.setBlockValue(io.getValue());
-                                if (!grid.getBlockFunctions()[0].isNumber()) {
-                                    address = grid.getBlockFunctions()[0].getAddress();
-                                    idx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-                                    if ((address != null)
-                                            && address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                        idx = ladder_.getIdx();
-                                    }
-                                    if ((address != null) && (idx >= 0) && (idx < ioMap.size())
-                                            && ioMap.get(idx).containsKey(address)) {
-                                        grid.getBlockFunctions()[0].setValue(ioMap.get(idx).get(address).getValue());
-                                    }
-                                }
-                                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), compAddress));
-                                gridPane.changeBlockIO();
-                                gridPane.changeBlockFunction();
-                                break;
-                            default:
-                                break;
-                        }
-                    }
+            LadderBlock block = grid.getBlock();
+            if (!block.usesIoAddress()) {
+                if (block == LadderBlock.ALWAYS_ON) {
+                    grid.setBlockLd(true);
+                    gridPane.changeBlockIO();
+                } else if (block == LadderBlock.ALWAYS_OFF) {
+                    grid.setBlockLd(false);
+                    gridPane.changeBlockIO();
                 }
+                continue;
+            }
+
+            address = grid.getAddress();
+            idx = resolveIoScopeIdx(address);
+            LadderIo io = ((address != null) && (idx >= 0) && (idx < ioMap.size())) ? ioMap.get(idx).get(address)
+                    : null;
+            if (io == null) {
+                continue;
+            }
+
+            if (block.isLoad()) {
+                grid.setBlockValue(io.getValue());
+                grid.setBlockLd(io.isLd());
+                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
+                gridPane.changeBlockIO();
+            } else if (block.isComparison()) {
+                grid.setBlockValue(io.getValue());
+                syncOperandValuesFromIo(grid, ioMap);
+                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
+                gridPane.changeBlockIO();
+                gridPane.changeBlockFunction();
             }
         }
 
         for (index = 0, size = ladder_.getOutGrids().size(); index < size; index++) {
             grid = ladder_.getOutGrids().get(index);
-            if (grid != null) {
-                gridPane = findGridPane(grid);
-                address = grid.getAddress();
-                idx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
-                if ((address != null) && address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                    idx = ladder_.getIdx();
-                }
-                LadderIo io = ((address != null) && (idx >= 0) && (idx < ioMap.size())) ? ioMap.get(idx).get(address)
-                        : null;
-                if ((gridPane != null) && (io != null)) {
-                    gridMinX = gridPane.getBoundsInParent().getMinX() + gridPane.getWidth();
-                    gridMinY = gridPane.getBoundsInParent().getMinY() + gridPane.getHeight();
-                    gridMaxX = gridPane.getBoundsInParent().getMaxX() - gridPane.getWidth();
-                    gridMaxY = gridPane.getBoundsInParent().getMaxY() - gridPane.getHeight();
+            if (grid == null) {
+                continue;
+            }
+            LadderBlock block = grid.getBlock();
+            if (!block.usesIoAddress()) {
+                continue;
+            }
+            gridPane = findGridPane(grid);
+            address = grid.getAddress();
+            idx = resolveIoScopeIdx(address);
+            LadderIo io = ((address != null) && (idx >= 0) && (idx < ioMap.size())) ? ioMap.get(idx).get(address)
+                    : null;
+            if ((gridPane != null) && (io != null)) {
+                gridMinX = gridPane.getBoundsInParent().getMinX() + gridPane.getWidth();
+                gridMinY = gridPane.getBoundsInParent().getMinY() + gridPane.getHeight();
+                gridMaxX = gridPane.getBoundsInParent().getMaxX() - gridPane.getWidth();
+                gridMaxY = gridPane.getBoundsInParent().getMaxY() - gridPane.getHeight();
 
-                    if ((gridMinX > viewMinX) && (gridMinY > viewMinY) && (gridMaxX < viewMaxX)
-                            && (gridMaxY < viewMaxY)) {
-                        switch (grid.getBlock()) {
-                            case OUT:
-                            case OUT_NOT:
-                            case OUT_RISING:
-                            case OUT_RISING_NOT:
-                            case OUT_FALLING:
-                            case OUT_FALLING_NOT:
-                            case SET:
-                            case RESET:
-                            case ALTERNATE:
-                            case INCREMENT:
-                            case DECREMENT:
-                            case AND_BITS:
-                            case OR_BITS:
-                            case XOR_BITS:
-                            case NOT_BITS:
-                            case ABSOLUTE:
-                            case ADDITION:
-                            case SUBTRACTION:
-                            case MULTIPLICATION:
-                            case DIVISION:
-                            case MODULO:
-                            case MINIMUM:
-                            case MAXIMUM:
-                            case AVERAGE:
-                            case SHIFT_LEFT_BITS:
-                            case SHIFT_RIGHT_BITS:
-                            case SIGMOID:
-                            case RANDOM:
-                            case MOVE:
-                            case SCRIPT:
-                                grid.setBlockValue(io.getValue());
-                                grid.setBlockLd(io.isLd());
-                                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
-                                gridPane.changeBlockIO();
-                                break;
-                            case TIMER:
-                            case TIMER_NOT:
-                            case TIMER_OFF:
-                            case TIMER_RETENTIVE:
-                            case COUNTER:
-                            case COUNTER_NOT:
-                                grid.setBlockValue(io.getValue());
-                                grid.setBlockLd(io.isLd());
-                                if (grid.getBlockFunctions()[0].isNumber()) {
-                                    grid.setCumulativeValue(io.getCumulativeValue());
-                                }
-                                gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
-                                gridPane.changeBlockIO();
-                                gridPane.changeBlockFunction();
-                                break;
-                            default:
-                                break;
+                if ((gridMinX > viewMinX) && (gridMinY > viewMinY) && (gridMaxX < viewMaxX)
+                        && (gridMaxY < viewMaxY)) {
+                    grid.setBlockValue(io.getValue());
+                    grid.setBlockLd(io.isLd());
+                    if (block.isTimerOrCounter()) {
+                        if (hasAnyNumericOperand(grid, block)) {
+                            grid.setCumulativeValue(io.getCumulativeValue());
                         }
+                        syncOperandValuesFromIo(grid, ioMap);
+                        gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
+                        gridPane.changeBlockIO();
+                        gridPane.changeBlockFunction();
+                    } else if (block.isOutput()) {
+                        gridPane.setDisplayRadix(ladders_.getDisplayRadix(ladder_.getIdx(), address));
+                        gridPane.changeBlockIO();
                     }
+                }
+            }
+        }
+    }
+
+    private int resolveIoScopeIdx(String address) {
+        if ((address != null) && address.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
+            return ladder_.getIdx();
+        }
+        return LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
+    }
+
+    private static boolean hasAnyNumericOperand(LadderGrid grid, LadderBlock block) {
+        int ops = Math.min(block.operandCount(), grid.getBlockFunctions().length);
+        for (int i = 0; i < ops; i++) {
+            if (grid.getBlockFunctions()[i].isNumber()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void syncOperandValuesFromIo(LadderGrid grid, CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap) {
+        int ops = Math.min(grid.getBlock().operandCount(), grid.getBlockFunctions().length);
+        for (int i = 0; i < ops; i++) {
+            LadderGrid.BlockFunction fn = grid.getBlockFunctions()[i];
+            if (!fn.isNumber()) {
+                String opAddr = fn.getAddress();
+                int opIdx = resolveIoScopeIdx(opAddr);
+                if ((opAddr != null) && (opIdx >= 0) && (opIdx < ioMap.size()) && ioMap.get(opIdx).containsKey(opAddr)) {
+                    fn.setValue(ioMap.get(opIdx).get(opAddr).getValue());
                 }
             }
         }
@@ -931,6 +843,12 @@ public class LadderPane extends GridPane {
             case LOAD_RISING_NOT -> LadderBlock.LOAD_RISING;
             case LOAD_FALLING -> LadderBlock.LOAD_FALLING_NOT;
             case LOAD_FALLING_NOT -> LadderBlock.LOAD_FALLING;
+            case PULSE_RISING -> LadderBlock.PULSE_FALLING;
+            case PULSE_FALLING -> LadderBlock.PULSE_RISING;
+            case ALWAYS_ON -> LadderBlock.ALWAYS_OFF;
+            case ALWAYS_OFF -> LadderBlock.ALWAYS_ON;
+            case CLOCK_100MS -> LadderBlock.CLOCK_1S;
+            case CLOCK_1S -> LadderBlock.CLOCK_100MS;
             case OUT -> LadderBlock.OUT_NOT;
             case OUT_NOT -> LadderBlock.OUT;
             case OUT_RISING -> LadderBlock.OUT_RISING_NOT;
@@ -943,16 +861,52 @@ public class LadderPane extends GridPane {
             case COMPARISON_LESS_EQUAL -> LadderBlock.COMPARISON_GREATER;
             case COMPARISON_GREATER -> LadderBlock.COMPARISON_LESS_EQUAL;
             case COMPARISON_GREATER_EQUAL -> LadderBlock.COMPARISON_LESS;
+            case COMPARISON_IN_RANGE -> LadderBlock.COMPARISON_OUT_RANGE;
+            case COMPARISON_OUT_RANGE -> LadderBlock.COMPARISON_IN_RANGE;
+            case COMPARISON_BIT_TEST -> LadderBlock.COMPARISON_BIT_TEST_NOT;
+            case COMPARISON_BIT_TEST_NOT -> LadderBlock.COMPARISON_BIT_TEST;
             case SET -> LadderBlock.RESET;
             case RESET -> LadderBlock.SET;
+            case SR_LATCH -> LadderBlock.RS_LATCH;
+            case RS_LATCH -> LadderBlock.SR_LATCH;
+            case BIT_SET -> LadderBlock.BIT_RESET;
+            case BIT_RESET -> LadderBlock.BIT_SET;
+            case ZONE_SET -> LadderBlock.ZONE_RESET;
+            case ZONE_RESET -> LadderBlock.ZONE_SET;
             case INCREMENT -> LadderBlock.DECREMENT;
             case DECREMENT -> LadderBlock.INCREMENT;
             case MINIMUM -> LadderBlock.MAXIMUM;
             case MAXIMUM -> LadderBlock.MINIMUM;
+            case ARRAY_MIN -> LadderBlock.ARRAY_MAX;
+            case ARRAY_MAX -> LadderBlock.ARRAY_MIN;
+            case TO_BCD -> LadderBlock.FROM_BCD;
+            case FROM_BCD -> LadderBlock.TO_BCD;
+            case TO_GRAY -> LadderBlock.FROM_GRAY;
+            case FROM_GRAY -> LadderBlock.TO_GRAY;
+            case FLOOR -> LadderBlock.CEIL;
+            case CEIL -> LadderBlock.FLOOR;
+            case TO_DEG -> LadderBlock.TO_RAD;
+            case TO_RAD -> LadderBlock.TO_DEG;
+            case NAND_BITS -> LadderBlock.NOR_BITS;
+            case NOR_BITS -> LadderBlock.NAND_BITS;
+            case ROTATE_LEFT -> LadderBlock.ROTATE_RIGHT;
+            case ROTATE_RIGHT -> LadderBlock.ROTATE_LEFT;
+            case BIT_SHIFT_LEFT -> LadderBlock.BIT_SHIFT_RIGHT;
+            case BIT_SHIFT_RIGHT -> LadderBlock.BIT_SHIFT_LEFT;
+            case WORD_SHIFT_LEFT -> LadderBlock.WORD_SHIFT_RIGHT;
+            case WORD_SHIFT_RIGHT -> LadderBlock.WORD_SHIFT_LEFT;
+            case DECODE -> LadderBlock.ENCODE;
+            case ENCODE -> LadderBlock.DECODE;
+            case FIFO_READ -> LadderBlock.LIFO_READ;
+            case LIFO_READ -> LadderBlock.FIFO_READ;
             case TIMER -> LadderBlock.TIMER_NOT;
             case TIMER_NOT -> LadderBlock.TIMER;
             case COUNTER -> LadderBlock.COUNTER_NOT;
             case COUNTER_NOT -> LadderBlock.COUNTER;
+            case MASTER_CONTROL -> LadderBlock.MASTER_CONTROL_RESET;
+            case MASTER_CONTROL_RESET -> LadderBlock.MASTER_CONTROL;
+            case JUMP -> LadderBlock.LABEL;
+            case LABEL -> LadderBlock.JUMP;
             default -> null;
         };
     }
@@ -1024,782 +978,155 @@ public class LadderPane extends GridPane {
         idx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
         for (cInput = 0; cInput < mInput.length; cInput++) {
             switch (cInput) {
-                case 0:
-                        // command address
-                        mBlock = PATTERN_BLOCK.split(mInput[cInput]);
-                        if ((columnIndex > 0) && (mInput.length >= 1) && (mBlock.length >= 2)) {
-                            if (!LadderNumber.isNumber(mBlock[1])) {
-                                switch (LadderBlock.get(mBlock[0])) {
-                                    case LOAD:
-                                        if (columnIndex < (ladder_.getColumn() - 1)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.LOAD;
-                                            }
-                                        }
-                                        break;
-                                    case LOAD_NOT:
-                                        if (columnIndex < (ladder_.getColumn() - 1)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.LOAD_NOT;
-                                            }
-                                        }
-                                        break;
-                                    case LOAD_RISING:
-                                        if (columnIndex < (ladder_.getColumn() - 1)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.LOAD_RISING;
-                                            }
-                                        }
-                                        break;
-                                    case LOAD_RISING_NOT:
-                                        if (columnIndex < (ladder_.getColumn() - 1)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.LOAD_RISING_NOT;
-                                            }
-                                        }
-                                        break;
-                                    case LOAD_FALLING:
-                                        if (columnIndex < (ladder_.getColumn() - 1)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.LOAD_FALLING;
-                                            }
-                                        }
-                                        break;
-                                    case LOAD_FALLING_NOT:
-                                        if (columnIndex < (ladder_.getColumn() - 1)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.LOAD_FALLING_NOT;
-                                            }
-                                        }
-                                        break;
-                                    case OUT:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.OUT;
-                                            }
-                                        }
-                                        break;
-                                    case OUT_NOT:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.OUT_NOT;
-                                            }
-                                        }
-                                        break;
-                                    case OUT_RISING:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.OUT_RISING;
-                                            }
-                                        }
-                                        break;
-                                    case OUT_RISING_NOT:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.OUT_RISING_NOT;
-                                            }
-                                        }
-                                        break;
-                                    case OUT_FALLING:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.OUT_FALLING;
-                                            }
-                                        }
-                                        break;
-                                    case OUT_FALLING_NOT:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.OUT_FALLING_NOT;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_EQUAL:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_EQUAL;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_NOT_EQUAL:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_NOT_EQUAL;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_LESS:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_LESS;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_LESS_EQUAL:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_LESS_EQUAL;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_GREATER:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_GREATER;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_GREATER_EQUAL:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_GREATER_EQUAL;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_AND_BITS:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_AND_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_OR_BITS:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_OR_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case COMPARISON_XOR_BITS:
-                                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COMPARISON_XOR_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case SET:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.SET;
-                                            }
-                                        }
-                                        break;
-                                    case RESET:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.RESET;
-                                            }
-                                        }
-                                        break;
-                                    case ALTERNATE:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.ALTERNATE;
-                                            }
-                                        }
-                                        break;
-                                    case INCREMENT:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.INCREMENT;
-                                            }
-                                        }
-                                        break;
-                                    case DECREMENT:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.DECREMENT;
-                                            }
-                                        }
-                                        break;
-                                    case AND_BITS:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.AND_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case OR_BITS:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.OR_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case XOR_BITS:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.XOR_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case NOT_BITS:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.NOT_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case ABSOLUTE:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.ABSOLUTE;
-                                            }
-                                        }
-                                        break;
-                                    case ADDITION:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.ADDITION;
-                                            }
-                                        }
-                                        break;
-                                    case SUBTRACTION:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.SUBTRACTION;
-                                            }
-                                        }
-                                        break;
-                                    case MULTIPLICATION:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.MULTIPLICATION;
-                                            }
-                                        }
-                                        break;
-                                    case DIVISION:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.DIVISION;
-                                            }
-                                        }
-                                        break;
-                                    case MODULO:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.MODULO;
-                                            }
-                                        }
-                                        break;
-                                    case MINIMUM:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.MINIMUM;
-                                            }
-                                        }
-                                        break;
-                                    case MAXIMUM:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.MAXIMUM;
-                                            }
-                                        }
-                                        break;
-                                    case AVERAGE:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.AVERAGE;
-                                            }
-                                        }
-                                        break;
-                                    case SHIFT_LEFT_BITS:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.SHIFT_LEFT_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case SHIFT_RIGHT_BITS:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.SHIFT_RIGHT_BITS;
-                                            }
-                                        }
-                                        break;
-                                    case SIGMOID:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 4)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()
-                                                    && !mBlock[3].isEmpty()) {
-                                                block = LadderBlock.SIGMOID;
-                                            }
-                                        }
-                                        break;
-                                    case RANDOM:
-                                        if (columnIndex < ladder_.getColumn()) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.RANDOM;
-                                            }
-                                        }
-                                        break;
-                                    case TIMER:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.TIMER;
-                                            }
-                                        }
-                                        break;
-                                    case TIMER_NOT:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.TIMER_NOT;
-                                            }
-                                        }
-                                        break;
-                                    case TIMER_OFF:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.TIMER_OFF;
-                                            }
-                                        }
-                                        break;
-                                    case TIMER_RETENTIVE:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.TIMER_RETENTIVE;
-                                            }
-                                        }
-                                        break;
-                                    case COUNTER:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COUNTER;
-                                            }
-                                        }
-                                        break;
-                                    case COUNTER_NOT:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.COUNTER_NOT;
-                                            }
-                                        }
-                                        break;
-                                    case MOVE:
-                                        if ((columnIndex < ladder_.getColumn()) && (mBlock.length >= 3)) {
-                                            if (!mBlock[0].isEmpty() && !mBlock[1].isEmpty() && !mBlock[2].isEmpty()) {
-                                                block = LadderBlock.MOVE;
-                                            }
-                                        }
-                                        break;
-                                    case SCRIPT:
-                                        if ((columnIndex < ladder_.getColumn()) && (mInput.length >= 2)) {
-                                            if (!mInput[1].isEmpty() && !mBlock[0].isEmpty() && !mBlock[1].isEmpty()) {
-                                                block = LadderBlock.SCRIPT;
-                                            }
-                                        }
-                                        break;
-                                    default:
-                                        break;
+                case 0 -> {
+                    mBlock = PATTERN_BLOCK.split(mInput[cInput]);
+                    if ((columnIndex > 0) && (mBlock.length >= 1) && !mBlock[0].isEmpty()) {
+                        LadderBlock candidate = LadderBlock.get(mBlock[0]);
+                        boolean sideOk = candidate.isContact()
+                                ? (columnIndex < (ladder_.getColumn() - 1))
+                                : (candidate.isOutput() && (columnIndex < ladder_.getColumn()));
+                        if (sideOk) {
+                            if (!candidate.hasAddress()) {
+                                if (mBlock.length == 1) {
+                                    block = candidate;
                                 }
-                            }
-                        }
-
-                        // block check
-                        if (block == LadderBlock.EMPTY) {
-                            if ((columnIndex < (ladder_.getColumn() - 1)) && (mInput.length == 2)) {
-                                if (mInput[0].isEmpty() && !mInput[1].isEmpty()) {
-                                    block = LadderBlock.BLOCK_COMMENT;
-                                } else {
-                                    return InputResult.INVALID_SYNTAX;
+                            } else if (candidate == LadderBlock.SCRIPT) {
+                                if ((mInput.length >= 2) && !mInput[1].isEmpty()
+                                        && (mBlock.length >= 2) && !mBlock[1].isEmpty()
+                                        && !LadderNumber.isNumber(mBlock[1])) {
+                                    block = LadderBlock.SCRIPT;
                                 }
                             } else {
+                                int needed = 2 + candidate.operandCount();
+                                if ((mBlock.length >= needed) && !LadderNumber.isNumber(mBlock[1])) {
+                                    boolean tokensOk = true;
+                                    for (int t = 1; t < needed; t++) {
+                                        if (mBlock[t].isEmpty()) {
+                                            tokensOk = false;
+                                            break;
+                                        }
+                                    }
+                                    if (tokensOk) {
+                                        for (int op = 0; op < candidate.operandCount(); op++) {
+                                            if (candidate.requiresAddressOperand(op)
+                                                    && LadderNumber.isNumber(mBlock[2 + op])) {
+                                                tokensOk = false;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (tokensOk) {
+                                        block = candidate;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (block == LadderBlock.EMPTY) {
+                        if ((columnIndex < (ladder_.getColumn() - 1)) && (mInput.length == 2)
+                                && mInput[0].isEmpty() && !mInput[1].isEmpty()) {
+                            block = LadderBlock.BLOCK_COMMENT;
+                        } else {
+                            return InputResult.INVALID_SYNTAX;
+                        }
+                    }
+
+                    ladderCommand_.blockChangeStart();
+                    if (block != LadderBlock.BLOCK_COMMENT) {
+                        if (block.isOutput()) {
+                            if (!ladder_.checkGridOut(grid)) {
+                                ladderCommand_.blockChangeEnd(ladder_.getColumn(), ladder_.getRow());
                                 return InputResult.INVALID_SYNTAX;
+                            }
+                            for (index = columnIndex; index < (ladder_.getColumn() - 1); index++) {
+                                if (grid.getBlock() != LadderBlock.CONNECT_LINE) {
+                                    ladderCommand_.blockChangeOriginal(ladder_, grid);
+                                    ladderCommand_.blockClear(ladder_, grid, gridPane);
+                                    ladderCommand_.blockChangeBlock(ladder_, grid, gridPane,
+                                            LadderBlock.CONNECT_LINE);
+                                    ladderCommand_.blockChangeRevised(ladder_, grid);
+                                }
+                                grid = grid.getRightLadderGrid();
+                                gridPane = findGridPane(grid);
                             }
                         }
 
-                        ladderCommand_.blockChangeStart();
-                        switch (block) {
-                            case LOAD:
-                            case LOAD_NOT:
-                            case LOAD_RISING:
-                            case LOAD_RISING_NOT:
-                            case LOAD_FALLING:
-                            case LOAD_FALLING_NOT:
-                                if (mBlock[1].startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                    idx = ladder_.getIdx();
-                                }
-
-                                // block old
-                                ladderCommand_.blockChangeOriginal(ladder_, grid);
-
-                                // block
-                                if (grid.getBlock() != block) {
-                                    ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                    ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, block);
-                                }
-
-                                // address
-                                ladderCommand_.blockChangeAddress(ladder_, grid, gridPane, mBlock[1]);
-
-                                // comment
-                                if (ladders_.isComment(idx, mBlock[1])) {
-                                    ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                            ladders_.getComment(idx, mBlock[1]));
-                                } else {
-                                    ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                            LadderGrid.LADDER_GRID_INITIAL_COMMENT);
-                                }
-
-                                // function value
-                                grid.getBlockFunctions()[0].clear();
-                                grid.getBlockFunctions()[1].clear();
-
-                                // script
-                                grid.setBlockScript(LadderGrid.LADDER_GRID_INITIAL_BLOCK_SCRIPT);
-
-                                // select
-                                nextSelectGrid = grid.getRightLadderGrid();
-                                break;
-                            case COMPARISON_EQUAL:
-                            case COMPARISON_NOT_EQUAL:
-                            case COMPARISON_LESS:
-                            case COMPARISON_LESS_EQUAL:
-                            case COMPARISON_GREATER:
-                            case COMPARISON_GREATER_EQUAL:
-                            case COMPARISON_AND_BITS:
-                            case COMPARISON_OR_BITS:
-                            case COMPARISON_XOR_BITS:
-                                if (mBlock[1].startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                    idx = ladder_.getIdx();
-                                }
-
-                                // block old
-                                ladderCommand_.blockChangeOriginal(ladder_, grid);
-
-                                // block
-                                if (grid.getBlock() != block) {
-                                    ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                    ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, block);
-                                }
-
-                                // address
-                                ladderCommand_.blockChangeAddress(ladder_, grid, gridPane, mBlock[1]);
-
-                                // comment
-                                if (ladders_.isComment(idx, mBlock[1])) {
-                                    ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                            ladders_.getComment(idx, mBlock[1]));
-                                } else {
-                                    ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                            LadderGrid.LADDER_GRID_INITIAL_COMMENT);
-                                }
-
-                                // function value
-                                ladderCommand_.blockChangeFunctionValue(ladder_, grid, gridPane, mBlock[2], 0);
-                                grid.getBlockFunctions()[1].clear();
-
-                                // script
-                                grid.setBlockScript(LadderGrid.LADDER_GRID_INITIAL_BLOCK_SCRIPT);
-
-                                // select
-                                nextSelectGrid = grid.getRightLadderGrid();
-                                break;
-                            case OUT:
-                            case OUT_NOT:
-                            case OUT_RISING:
-                            case OUT_RISING_NOT:
-                            case OUT_FALLING:
-                            case OUT_FALLING_NOT:
-                            case SET:
-                            case RESET:
-                            case ALTERNATE:
-                            case INCREMENT:
-                            case DECREMENT:
-                            case RANDOM:
-                            case SCRIPT:
-                                if (mBlock[1].startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                    idx = ladder_.getIdx();
-                                }
-
-                                if (ladder_.checkGridOut(grid)) {
-                                    // connect
-                                    for (index = columnIndex; index < (ladder_.getColumn() - 1); index++) {
-                                        if (grid.getBlock() != LadderBlock.CONNECT_LINE) {
-                                            ladderCommand_.blockChangeOriginal(ladder_, grid);
-                                            ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                            ladderCommand_.blockChangeBlock(ladder_, grid, gridPane,
-                                                    LadderBlock.CONNECT_LINE);
-                                            ladderCommand_.blockChangeRevised(ladder_, grid);
-                                        }
-                                        grid = grid.getRightLadderGrid();
-                                        gridPane = findGridPane(grid);
-                                    }
-
-                                    // block old
-                                    ladderCommand_.blockChangeOriginal(ladder_, grid);
-
-                                    // block
-                                    if (grid.getBlock() != block) {
-                                        ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                        ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, block);
-                                    }
-
-                                    // address
-                                    ladderCommand_.blockChangeAddress(ladder_, grid, gridPane, mBlock[1]);
-
-                                    // comment
-                                    if (ladders_.isComment(idx, mBlock[1])) {
-                                        ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                                ladders_.getComment(idx, mBlock[1]));
-                                    } else {
-                                        ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                                LadderGrid.LADDER_GRID_INITIAL_COMMENT);
-                                    }
-
-                                    // function value
-                                    grid.getBlockFunctions()[0].clear();
-                                    grid.getBlockFunctions()[1].clear();
-
-                                    // script
-                                    grid.setBlockScript(LadderGrid.LADDER_GRID_INITIAL_BLOCK_SCRIPT);
-                                } else {
-                                    ladderCommand_.blockChangeEnd(ladder_.getColumn(), ladder_.getRow());
-                                    return InputResult.INVALID_SYNTAX;
-                                }
-                                break;
-                            case AND_BITS:
-                            case OR_BITS:
-                            case XOR_BITS:
-                            case ADDITION:
-                            case SUBTRACTION:
-                            case MULTIPLICATION:
-                            case DIVISION:
-                            case MODULO:
-                            case MINIMUM:
-                            case MAXIMUM:
-                            case AVERAGE:
-                            case SHIFT_LEFT_BITS:
-                            case SHIFT_RIGHT_BITS:
-                            case SIGMOID:
-                                if (mBlock[1].startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                    idx = ladder_.getIdx();
-                                }
-
-                                if (ladder_.checkGridOut(grid)) {
-                                    // connect
-                                    for (index = columnIndex; index < (ladder_.getColumn() - 1); index++) {
-                                        if (grid.getBlock() != LadderBlock.CONNECT_LINE) {
-                                            ladderCommand_.blockChangeOriginal(ladder_, grid);
-                                            ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                            ladderCommand_.blockChangeBlock(ladder_, grid, gridPane,
-                                                    LadderBlock.CONNECT_LINE);
-                                            ladderCommand_.blockChangeRevised(ladder_, grid);
-                                        }
-                                        grid = grid.getRightLadderGrid();
-                                        gridPane = findGridPane(grid);
-                                    }
-
-                                    // block old
-                                    ladderCommand_.blockChangeOriginal(ladder_, grid);
-
-                                    // block
-                                    if (grid.getBlock() != block) {
-                                        ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                        ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, block);
-                                    }
-
-                                    // address
-                                    ladderCommand_.blockChangeAddress(ladder_, grid, gridPane, mBlock[1]);
-
-                                    // comment
-                                    if (ladders_.isComment(idx, mBlock[1])) {
-                                        ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                                ladders_.getComment(idx, mBlock[1]));
-                                    } else {
-                                        ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                                LadderGrid.LADDER_GRID_INITIAL_COMMENT);
-                                    }
-
-                                    // function value
-                                    ladderCommand_.blockChangeFunctionValue(ladder_, grid, gridPane, mBlock[2], 0);
-                                    ladderCommand_.blockChangeFunctionValue(ladder_, grid, gridPane, mBlock[3], 1);
-
-                                    // script
-                                    grid.setBlockScript(LadderGrid.LADDER_GRID_INITIAL_BLOCK_SCRIPT);
-                                } else {
-                                    ladderCommand_.blockChangeEnd(ladder_.getColumn(), ladder_.getRow());
-                                    return InputResult.INVALID_SYNTAX;
-                                }
-                                break;
-                            case NOT_BITS:
-                            case ABSOLUTE:
-                            case TIMER:
-                            case TIMER_NOT:
-                            case TIMER_OFF:
-                            case TIMER_RETENTIVE:
-                            case COUNTER:
-                            case COUNTER_NOT:
-                            case MOVE:
-                                if (mBlock[1].startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
-                                    idx = ladder_.getIdx();
-                                }
-
-                                if (ladder_.checkGridOut(grid)) {
-                                    // connect
-                                    for (index = columnIndex; index < (ladder_.getColumn() - 1); index++) {
-                                        if (grid.getBlock() != LadderBlock.CONNECT_LINE) {
-                                            ladderCommand_.blockChangeOriginal(ladder_, grid);
-                                            ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                            ladderCommand_.blockChangeBlock(ladder_, grid, gridPane,
-                                                    LadderBlock.CONNECT_LINE);
-                                            ladderCommand_.blockChangeRevised(ladder_, grid);
-                                        }
-                                        grid = grid.getRightLadderGrid();
-                                        gridPane = findGridPane(grid);
-                                    }
-
-                                    // block old
-                                    ladderCommand_.blockChangeOriginal(ladder_, grid);
-
-                                    // block
-                                    if (grid.getBlock() != block) {
-                                        ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                        ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, block);
-                                    }
-
-                                    // address
-                                    ladderCommand_.blockChangeAddress(ladder_, grid, gridPane, mBlock[1]);
-
-                                    // comment
-                                    if (ladders_.isComment(idx, mBlock[1])) {
-                                        ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                                ladders_.getComment(idx, mBlock[1]));
-                                    } else {
-                                        ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
-                                                LadderGrid.LADDER_GRID_INITIAL_COMMENT);
-                                    }
-
-                                    // function value
-                                    ladderCommand_.blockChangeFunctionValue(ladder_, grid, gridPane, mBlock[2], 0);
-                                    grid.getBlockFunctions()[1].clear();
-
-                                    // script
-                                    grid.setBlockScript(LadderGrid.LADDER_GRID_INITIAL_BLOCK_SCRIPT);
-                                } else {
-                                    ladderCommand_.blockChangeEnd(ladder_.getColumn(), ladder_.getRow());
-                                    return InputResult.INVALID_SYNTAX;
-                                }
-                                break;
-                            default:
-                                break;
+                        ladderCommand_.blockChangeOriginal(ladder_, grid);
+                        if (grid.getBlock() != block) {
+                            ladderCommand_.blockClear(ladder_, grid, gridPane);
+                            ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, block);
                         }
-                        break;
-                    case 1:
-                        switch (block) {
-                            case BLOCK_COMMENT:
-                                // block old
-                                ladderCommand_.blockChangeOriginal(ladder_, grid);
 
-                                // block
-                                if (grid.getBlock() != block) {
-                                    ladderCommand_.blockClear(ladder_, grid, gridPane);
-                                    ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, block);
-                                }
-
-                                // comment
-                                ladderCommand_.blockChangeComment(ladder_, grid, gridPane, mInput[cInput]);
-
-                                // function value
-                                grid.getBlockFunctions()[0].clear();
-                                grid.getBlockFunctions()[1].clear();
-
-                                // script
-                                grid.setBlockScript(LadderGrid.LADDER_GRID_INITIAL_BLOCK_SCRIPT);
-
-                                // select
-                                nextSelectGrid = grid.getRightLadderGrid();
-                                break;
-                            case LOAD:
-                            case LOAD_NOT:
-                            case LOAD_RISING:
-                            case LOAD_RISING_NOT:
-                            case LOAD_FALLING:
-                            case LOAD_FALLING_NOT:
-                            case OUT:
-                            case OUT_NOT:
-                            case OUT_RISING:
-                            case OUT_RISING_NOT:
-                            case OUT_FALLING:
-                            case OUT_FALLING_NOT:
-                            case COMPARISON_EQUAL:
-                            case COMPARISON_NOT_EQUAL:
-                            case COMPARISON_LESS:
-                            case COMPARISON_LESS_EQUAL:
-                            case COMPARISON_GREATER:
-                            case COMPARISON_GREATER_EQUAL:
-                            case COMPARISON_AND_BITS:
-                            case COMPARISON_OR_BITS:
-                            case COMPARISON_XOR_BITS:
-                            case SET:
-                            case RESET:
-                            case ALTERNATE:
-                            case INCREMENT:
-                            case DECREMENT:
-                            case AND_BITS:
-                            case OR_BITS:
-                            case XOR_BITS:
-                            case NOT_BITS:
-                            case ABSOLUTE:
-                            case ADDITION:
-                            case SUBTRACTION:
-                            case MULTIPLICATION:
-                            case DIVISION:
-                            case MODULO:
-                            case MINIMUM:
-                            case MAXIMUM:
-                            case AVERAGE:
-                            case SHIFT_LEFT_BITS:
-                            case SHIFT_RIGHT_BITS:
-                            case SIGMOID:
-                            case RANDOM:
-                            case TIMER:
-                            case TIMER_NOT:
-                            case TIMER_OFF:
-                            case TIMER_RETENTIVE:
-                            case COUNTER:
-                            case COUNTER_NOT:
-                            case MOVE:
-                                // comment
-                                if (ladderCommand_.blockChangeComment(ladder_, grid, gridPane, mInput[cInput])) {
-                                    pendingComment = mInput[cInput];
-                                    pendingCommentIdx = idx;
-                                }
-                                break;
-                            case SCRIPT:
-                                // script
-                                ladderCommand_.blockChangeScript(ladder_, grid, gridPane, mInput[cInput]);
-                                break;
-                            default:
-                                break;
+                        if (block.hasAddress()) {
+                            String targetAddress = mBlock[1];
+                            if (block.usesIoAddress()
+                                    && targetAddress.startsWith(LadderDefaults.LADDER_LOCAL_ADDRESS_PREFIX)) {
+                                idx = ladder_.getIdx();
+                            }
+                            ladderCommand_.blockChangeAddress(ladder_, grid, gridPane, targetAddress);
+                            if (block.usesIoAddress() && ladders_.isComment(idx, targetAddress)) {
+                                ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
+                                        ladders_.getComment(idx, targetAddress));
+                            } else {
+                                ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
+                                        LadderGrid.LADDER_GRID_INITIAL_COMMENT);
+                            }
+                        } else {
+                            ladderCommand_.blockChangeAddress(ladder_, grid, gridPane,
+                                    LadderGrid.LADDER_GRID_INITIAL_ADDRESS);
+                            ladderCommand_.blockChangeComment(ladder_, grid, gridPane,
+                                    LadderGrid.LADDER_GRID_INITIAL_COMMENT);
                         }
-                        break;
-                    case 2:
-                        switch (block) {
-                            case SCRIPT:
-                                // comment
-                                if (ladderCommand_.blockChangeComment(ladder_, grid, gridPane, mInput[cInput])) {
-                                    pendingComment = mInput[cInput];
-                                    pendingCommentIdx = idx;
-                                }
-                                break;
-                            default:
-                                break;
+
+                        int ops = block.operandCount();
+                        for (int op = 0; op < ops; op++) {
+                            ladderCommand_.blockChangeFunctionValue(ladder_, grid, gridPane, mBlock[2 + op], op);
                         }
-                        break;
+                        for (int op = ops; op < LadderGrid.LADDER_BLOCK_FUNCTIONS; op++) {
+                            grid.getBlockFunctions()[op].clear();
+                        }
+                        grid.setBlockScript(LadderGrid.LADDER_GRID_INITIAL_BLOCK_SCRIPT);
+
+                        if (block.isContact()) {
+                            nextSelectGrid = grid.getRightLadderGrid();
+                        }
+                    }
                 }
+                case 1 -> {
+                    if (block == LadderBlock.BLOCK_COMMENT) {
+                        ladderCommand_.blockChangeOriginal(ladder_, grid);
+                        if (grid.getBlock() != block) {
+                            ladderCommand_.blockClear(ladder_, grid, gridPane);
+                            ladderCommand_.blockChangeBlock(ladder_, grid, gridPane, block);
+                        }
+                        ladderCommand_.blockChangeComment(ladder_, grid, gridPane, mInput[cInput]);
+                        for (int op = 0; op < LadderGrid.LADDER_BLOCK_FUNCTIONS; op++) {
+                            grid.getBlockFunctions()[op].clear();
+                        }
+                        grid.setBlockScript(LadderGrid.LADDER_GRID_INITIAL_BLOCK_SCRIPT);
+                        nextSelectGrid = grid.getRightLadderGrid();
+                    } else if (block == LadderBlock.SCRIPT) {
+                        ladderCommand_.blockChangeScript(ladder_, grid, gridPane, mInput[cInput]);
+                    } else if (block != LadderBlock.EMPTY) {
+                        if (ladderCommand_.blockChangeComment(ladder_, grid, gridPane, mInput[cInput])
+                                && block.usesIoAddress()) {
+                            pendingComment = mInput[cInput];
+                            pendingCommentIdx = idx;
+                        }
+                    }
+                }
+                case 2 -> {
+                    if (block == LadderBlock.SCRIPT) {
+                        if (ladderCommand_.blockChangeComment(ladder_, grid, gridPane, mInput[cInput])) {
+                            pendingComment = mInput[cInput];
+                            pendingCommentIdx = idx;
+                        }
+                    }
+                }
+                default -> {
+                }
+            }
         }
         ladderCommand_.blockChangeRevised(ladder_, grid);
         boolean blockChanged = ladderCommand_.blockChangeEnd(ladder_.getColumn(), ladder_.getRow());
@@ -1857,8 +1184,9 @@ public class LadderPane extends GridPane {
                         ? ladders_.getComment(idx, trimmedAddr)
                         : LadderGrid.LADDER_GRID_INITIAL_COMMENT);
         ladderCommand_.blockChangeComment(ladder_, grid, gridPane, resolvedComment);
-        grid.getBlockFunctions()[0].clear();
-        grid.getBlockFunctions()[1].clear();
+        for (int op = 0; op < LadderGrid.LADDER_BLOCK_FUNCTIONS; op++) {
+            grid.getBlockFunctions()[op].clear();
+        }
         ladderCommand_.blockChangeScript(ladder_, grid, gridPane, script);
         ladderCommand_.blockChangeRevised(ladder_, grid);
 
@@ -1949,7 +1277,8 @@ public class LadderPane extends GridPane {
                         case 2:
                             if ((grid.getColumnIndex() > 0) && (grid.getRowIndex() > 0)) {
                                 if (event.isShortcutDown() || ladders_.isCycling()) {
-                                    if (!LadderNumber.isNumber(grid.getAddress())) {
+                                    if ((grid.getBlock() != null) && grid.getBlock().usesIoAddress()
+                                            && !LadderNumber.isNumber(grid.getAddress())) {
                                         int idx = LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
                                         String gridAddress = grid.getAddress();
 

@@ -48,6 +48,7 @@ final class LadderBlueprintModel {
         TIMER_COUNTER,
         ARITHMETIC,
         BITWISE,
+        CONTROL,
         SCRIPT,
         COMMENT
     }
@@ -1110,53 +1111,240 @@ final class LadderBlueprintModel {
         LadderGrid.BlockFunction[] fns = grid.getBlockFunctions();
 
         if (block.isLoad()) {
-            inputs.add(new BlueprintPin(dataInPinId(nodeId, -1), PinKind.DATA_IN, "IN", addr, -1, false, localAddr));
+            if (block.hasAddress()) {
+                inputs.add(new BlueprintPin(dataInPinId(nodeId, -1), PinKind.DATA_IN, "IN", addr, -1, false, localAddr));
+            }
             outputs.add(new BlueprintPin(execOutPinId(nodeId), PinKind.EXEC_OUT, "THEN", "", -2, false, false));
             return;
         }
         if (block.isComparison()) {
-            inputs.add(new BlueprintPin(dataInPinId(nodeId, -1), PinKind.DATA_IN, "A", addr, -1, false, localAddr));
-            inputs.add(functionPin(nodeId, fns[0], 0, "B"));
+            if ((block == LadderBlock.COMPARISON_IN_RANGE) || (block == LadderBlock.COMPARISON_OUT_RANGE)) {
+                inputs.add(new BlueprintPin(dataInPinId(nodeId, -1), PinKind.DATA_IN, "IN", addr, -1, false, localAddr));
+                inputs.add(functionPinAt(nodeId, fns, 0, "MIN"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "MAX"));
+            } else if ((block == LadderBlock.COMPARISON_BIT_TEST) || (block == LadderBlock.COMPARISON_BIT_TEST_NOT)) {
+                inputs.add(new BlueprintPin(dataInPinId(nodeId, -1), PinKind.DATA_IN, "IN", addr, -1, false, localAddr));
+                inputs.add(functionPinAt(nodeId, fns, 0, "BIT"));
+            } else {
+                inputs.add(new BlueprintPin(dataInPinId(nodeId, -1), PinKind.DATA_IN, "A", addr, -1, false, localAddr));
+                inputs.add(functionPinAt(nodeId, fns, 0, "B"));
+            }
             outputs.add(new BlueprintPin(execOutPinId(nodeId), PinKind.EXEC_OUT, "TRUE", "", -2, false, false));
             return;
         }
 
         switch (block) {
+            case MASTER_CONTROL_RESET, JUMP, LABEL, CALL, SUBROUTINE, RETURN,
+                    NEXT_LOOP, BREAK_LOOP, END, NOP -> {
+                // Exec-only flow control instructions (no IO data value pin)
+            }
             case OUT, OUT_NOT, OUT_RISING, OUT_RISING_NOT, OUT_FALLING, OUT_FALLING_NOT,
-                    SET, RESET, ALTERNATE, INCREMENT, DECREMENT, RANDOM, SCRIPT ->
+                    SET, RESET, ALTERNATE, INCREMENT, DECREMENT, RANDOM, SCRIPT, MASTER_CONTROL,
+                    TIME_READ, SCAN_TIME ->
                 outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
                         addr, -1, false, localAddr));
-            case NOT_BITS, ABSOLUTE -> {
-                inputs.add(functionPin(nodeId, fns[0], 0, "SRC"));
+            case FOR_LOOP -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "CNT"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "IDX",
+                        addr, -1, false, localAddr));
+            }
+            case SR_LATCH, RS_LATCH -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "R"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case BIT_SET, BIT_RESET, BIT_INVERT -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "BIT"));
                 outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
                         addr, -1, false, localAddr));
             }
             case MOVE -> {
-                inputs.add(functionPin(nodeId, fns[0], 0, "SRC"));
+                inputs.add(functionPinAt(nodeId, fns, 0, "SRC"));
                 outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "DST",
                         addr, -1, false, localAddr));
             }
+            case EXCHANGE -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "B->A"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
             case TIMER, TIMER_NOT, TIMER_OFF, TIMER_RETENTIVE -> {
-                inputs.add(functionPin(nodeId, fns[0], 0, "SV(ms)"));
+                inputs.add(functionPinAt(nodeId, fns, 0, "SV(ms)"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "Q",
+                        addr, -1, false, localAddr));
+            }
+            case TIMER_PULSE -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "PT(ms)"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "Q",
+                        addr, -1, false, localAddr));
+            }
+            case TIMER_BLINK -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "ON(ms)"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "OFF(ms)"));
                 outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "Q",
                         addr, -1, false, localAddr));
             }
             case COUNTER, COUNTER_NOT -> {
-                inputs.add(functionPin(nodeId, fns[0], 0, "PV"));
+                inputs.add(functionPinAt(nodeId, fns, 0, "PV"));
                 outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "Q",
                         addr, -1, false, localAddr));
             }
-            case AND_BITS, OR_BITS, XOR_BITS, ADDITION, SUBTRACTION, MULTIPLICATION,
-                    DIVISION, MODULO, MINIMUM, MAXIMUM, AVERAGE,
-                    SHIFT_LEFT_BITS, SHIFT_RIGHT_BITS, SIGMOID -> {
-                inputs.add(functionPin(nodeId, fns[0], 0, "A"));
-                inputs.add(functionPin(nodeId, fns[1], 1, "B"));
+            case COUNTER_DOWN -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "LD"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "PV"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "Q",
+                        addr, -1, false, localAddr));
+            }
+            case COUNTER_UP_DOWN -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "CD"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "PV"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "Q",
+                        addr, -1, false, localAddr));
+            }
+            case SELECT -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "SEL"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "IN0"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "IN1"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case LIMIT -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "MIN"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "IN"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "MAX"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case SCALE -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "IN"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "IN_MAX"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "OUT_MAX"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case ZONE_COMPARE -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "IN"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "LO"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "HI"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case BLOCK_MOVE, ARRAY_SUM, ARRAY_MEAN, ARRAY_MIN, ARRAY_MAX -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "SRC"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "N"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "DST",
+                        addr, -1, false, localAddr));
+            }
+            case FILL_MOVE, WORD_SHIFT_LEFT, WORD_SHIFT_RIGHT -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "VAL"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "N"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "DST",
+                        addr, -1, false, localAddr));
+            }
+            case BIT_SHIFT_LEFT, BIT_SHIFT_RIGHT -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "BIT"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "N"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "DST",
+                        addr, -1, false, localAddr));
+            }
+            case ZONE_RESET, ZONE_SET -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "N"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "DST",
+                        addr, -1, false, localAddr));
+            }
+            case ARRAY_SORT -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "N"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "DIR"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "DST",
+                        addr, -1, false, localAddr));
+            }
+            case ARRAY_SEARCH -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "SRC"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "N"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "KEY"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "IDX",
+                        addr, -1, false, localAddr));
+            }
+            case MULTIPLEX -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "SRC"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "IDX"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "N"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case DEMULTIPLEX -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "IDX"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "VAL"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "N"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "BASE",
+                        addr, -1, false, localAddr));
+            }
+            case FIFO_WRITE -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "VAL"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "MAX"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "BASE",
+                        addr, -1, false, localAddr));
+            }
+            case FIFO_READ, LIFO_READ -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "BASE"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "MAX"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case PID_CONTROL -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "PV"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "SV"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "PARAM"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "MV",
+                        addr, -1, false, localAddr));
+            }
+            case RAMP -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "START"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "END"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "T(ms)"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case HYSTERESIS, DEADBAND -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "IN"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "LOW"));
+                inputs.add(functionPinAt(nodeId, fns, 2, "HIGH"));
+                outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                        addr, -1, false, localAddr));
+            }
+            case LOW_PASS_FILTER -> {
+                inputs.add(functionPinAt(nodeId, fns, 0, "IN"));
+                inputs.add(functionPinAt(nodeId, fns, 1, "TAU"));
                 outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
                         addr, -1, false, localAddr));
             }
             default -> {
+                int opCount = block.operandCount();
+                if (opCount == 1) {
+                    inputs.add(functionPinAt(nodeId, fns, 0, "SRC"));
+                } else if (opCount == 2) {
+                    inputs.add(functionPinAt(nodeId, fns, 0, "A"));
+                    inputs.add(functionPinAt(nodeId, fns, 1, "B"));
+                } else {
+                    for (int slot = 0; slot < opCount; slot++) {
+                        inputs.add(functionPinAt(nodeId, fns, slot, "P" + (slot + 1)));
+                    }
+                }
+                if (block.isOutput()) {
+                    outputs.add(new BlueprintPin(dataOutPinId(nodeId, -1), PinKind.DATA_OUT, "OUT",
+                            addr, -1, false, localAddr));
+                }
             }
         }
+    }
+
+    private static BlueprintPin functionPinAt(
+            String nodeId,
+            LadderGrid.BlockFunction[] fns,
+            int slot,
+            String label) {
+        LadderGrid.BlockFunction fn = ((fns != null) && (slot >= 0) && (slot < fns.length)) ? fns[slot] : null;
+        return functionPin(nodeId, fn, slot, label);
     }
 
     private static BlueprintPin functionPin(
@@ -1215,17 +1403,17 @@ final class LadderBlueprintModel {
                 outEnergized.put(node.id(), false);
                 continue;
             }
-            LadderIo primaryIo = lookupIo(ioMap, node.ladderIdx(), node.address());
-            int radix = (radixResolver != null)
+            LadderIo primaryIo = ((node.block() != null) && node.block().usesIoAddress())
+                    ? lookupIo(ioMap, node.ladderIdx(), node.address())
+                    : null;
+            int radix = ((radixResolver != null) && (node.block() != null) && node.block().usesIoAddress())
                     ? radixResolver.displayRadix(node.ladderIdx(), node.address())
                     : LadderNumber.RADIX_DECIMAL;
             if (primaryIo != null) {
                 hasValues.put(node.id(), Boolean.TRUE);
                 valueTexts.put(node.id(), LadderNumber.formatDisplay(primaryIo.getValue(), radix));
-                if ((node.block() == LadderBlock.TIMER) || (node.block() == LadderBlock.TIMER_NOT)
-                        || (node.block() == LadderBlock.TIMER_OFF) || (node.block() == LadderBlock.TIMER_RETENTIVE)
-                        || (node.block() == LadderBlock.COUNTER) || (node.block() == LadderBlock.COUNTER_NOT)) {
-                    String cumText = formatCumulativeText(node, primaryIo.getCumulativeValue(), ioMap);
+                if (node.block().isTimerOrCounter()) {
+                    String cumText = formatCumulativeText(node, primaryIo, ioMap);
                     if (!cumText.isEmpty()) {
                         cumulativeTexts.put(node.id(), cumText);
                     }
@@ -1249,26 +1437,23 @@ final class LadderBlueprintModel {
                 queue.add(node.id());
             }
         }
-        while (!queue.isEmpty()) {
-            String srcId = queue.poll();
-            if (!Boolean.TRUE.equals(outEnergized.get(srcId))) {
-                continue;
-            }
-            for (BlueprintEdge edge : outgoingExec.getOrDefault(srcId, List.of())) {
-                BlueprintNode dst = graph.nodesById().get(edge.toNodeId());
-                if (dst == null) {
-                    continue;
+        propagateExecWave(queue, outgoingExec, graph.nodesById(), inEnergized, outEnergized, contactConducts);
+
+        // Propagate LOGIC_INVERT (INV) branches left-to-right when their input rail/branch is OFF
+        if (running) {
+            List<BlueprintNode> invertNodes = new ArrayList<>();
+            for (BlueprintNode node : graph.nodes()) {
+                if ((node.block() == LadderBlock.LOGIC_INVERT) && !node.disconnected()) {
+                    invertNodes.add(node);
                 }
-                boolean wasIn = Boolean.TRUE.equals(inEnergized.get(dst.id()));
-                if (!wasIn) {
-                    inEnergized.put(dst.id(), Boolean.TRUE);
-                    boolean nextOut = ((dst.block() != null) && dst.block().isContact())
-                            ? Boolean.TRUE.equals(contactConducts.get(dst.id()))
-                            : Boolean.TRUE;
-                    outEnergized.put(dst.id(), nextOut);
-                    if (nextOut) {
-                        queue.add(dst.id());
-                    }
+            }
+            invertNodes.sort(Comparator.comparingInt(BlueprintNode::col).thenComparingInt(BlueprintNode::row));
+            for (BlueprintNode invNode : invertNodes) {
+                if (!Boolean.TRUE.equals(inEnergized.get(invNode.id()))
+                        && !Boolean.TRUE.equals(outEnergized.get(invNode.id()))) {
+                    outEnergized.put(invNode.id(), Boolean.TRUE);
+                    queue.add(invNode.id());
+                    propagateExecWave(queue, outgoingExec, graph.nodesById(), inEnergized, outEnergized, contactConducts);
                 }
             }
         }
@@ -1305,14 +1490,58 @@ final class LadderBlueprintModel {
         return new LiveSnapshot(Collections.unmodifiableMap(nodeStates), Collections.unmodifiableSet(energizedEdges));
     }
 
+    private static void propagateExecWave(
+            Deque<String> queue,
+            Map<String, List<BlueprintEdge>> outgoingExec,
+            Map<String, BlueprintNode> nodesById,
+            Map<String, Boolean> inEnergized,
+            Map<String, Boolean> outEnergized,
+            Map<String, Boolean> contactConducts) {
+        while (!queue.isEmpty()) {
+            String srcId = queue.poll();
+            if (!Boolean.TRUE.equals(outEnergized.get(srcId))) {
+                continue;
+            }
+            for (BlueprintEdge edge : outgoingExec.getOrDefault(srcId, List.of())) {
+                BlueprintNode dst = nodesById.get(edge.toNodeId());
+                if (dst == null) {
+                    continue;
+                }
+                boolean wasIn = Boolean.TRUE.equals(inEnergized.get(dst.id()));
+                if (!wasIn) {
+                    inEnergized.put(dst.id(), Boolean.TRUE);
+                    boolean nextOut = ((dst.block() != null) && dst.block().isContact())
+                            ? Boolean.TRUE.equals(contactConducts.get(dst.id()))
+                            : Boolean.TRUE;
+                    outEnergized.put(dst.id(), nextOut);
+                    if (nextOut) {
+                        queue.add(dst.id());
+                    }
+                }
+            }
+        }
+    }
+
     private static boolean evaluateContactConduction(
             BlueprintNode node,
             LadderIo primaryIo,
             CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap) {
-        if ((primaryIo == null) || (node.block() == null)) {
+        LadderBlock block = node.block();
+        if (block == null) {
             return false;
         }
-        LadderBlock block = node.block();
+        if (block == LadderBlock.ALWAYS_ON) {
+            return true;
+        }
+        if ((block == LadderBlock.ALWAYS_OFF) || (block == LadderBlock.LOGIC_INVERT)
+                || (block == LadderBlock.PULSE_RISING) || (block == LadderBlock.PULSE_FALLING)
+                || (block == LadderBlock.FIRST_SCAN) || (block == LadderBlock.CLOCK_100MS)
+                || (block == LadderBlock.CLOCK_1S)) {
+            return false;
+        }
+        if (primaryIo == null) {
+            return false;
+        }
         if (block.isLoad()) {
             return switch (block) {
                 case LOAD -> primaryIo.isLd();
@@ -1330,6 +1559,25 @@ final class LadderBlueprintModel {
                 return false;
             }
             double lhs = primaryIo.getValue();
+            if (!Double.isFinite(lhs)) {
+                return false;
+            }
+            if ((block == LadderBlock.COMPARISON_IN_RANGE) || (block == LadderBlock.COMPARISON_OUT_RANGE)) {
+                double max = resolveOperandValue(node, 1, ioMap);
+                if (!Double.isFinite(max)) {
+                    return false;
+                }
+                double lo = Math.min(rhs, max);
+                double hi = Math.max(rhs, max);
+                boolean inRange = (lhs >= lo) && (lhs <= hi);
+                return (block == LadderBlock.COMPARISON_IN_RANGE) ? inRange : !inRange;
+            }
+            if ((block == LadderBlock.COMPARISON_BIT_TEST) || (block == LadderBlock.COMPARISON_BIT_TEST_NOT)) {
+                long bitIdx = (long) rhs;
+                boolean bitSet = (bitIdx >= 0L) && (bitIdx < 64L)
+                        && ((((long) lhs) & (1L << bitIdx)) != 0L);
+                return (block == LadderBlock.COMPARISON_BIT_TEST) ? bitSet : !bitSet;
+            }
             return switch (block) {
                 case COMPARISON_EQUAL -> lhs == rhs;
                 case COMPARISON_NOT_EQUAL -> lhs != rhs;
@@ -1365,15 +1613,28 @@ final class LadderBlueprintModel {
 
     private static String formatCumulativeText(
             BlueprintNode node,
-            double rawCv,
+            LadderIo primaryIo,
             CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap) {
+        double rawCv = primaryIo.getCumulativeValue();
         if (!Double.isFinite(rawCv)) {
             return "";
         }
         double clamped = Math.max(0.0, rawCv);
-        boolean isTimer = (node.block() == LadderBlock.TIMER) || (node.block() == LadderBlock.TIMER_NOT)
-                || (node.block() == LadderBlock.TIMER_OFF) || (node.block() == LadderBlock.TIMER_RETENTIVE);
-        double preset = resolveOperandValue(node, 0, ioMap);
+        LadderBlock block = node.block();
+        if (block == LadderBlock.COUNTER_DOWN) {
+            return LadderNumber.formatDisplay(clamped, LadderNumber.RADIX_DECIMAL);
+        }
+        boolean isTimer = (block == LadderBlock.TIMER) || (block == LadderBlock.TIMER_NOT)
+                || (block == LadderBlock.TIMER_OFF) || (block == LadderBlock.TIMER_RETENTIVE)
+                || (block == LadderBlock.TIMER_PULSE) || (block == LadderBlock.TIMER_BLINK);
+        int presetSlot = (block == LadderBlock.COUNTER_UP_DOWN) ? 1 : 0;
+        double preset = resolveOperandValue(node, presetSlot, ioMap);
+        if (block == LadderBlock.TIMER_BLINK) {
+            double offMs = resolveOperandValue(node, 1, ioMap);
+            if (Double.isFinite(preset) && Double.isFinite(offMs) && !primaryIo.isLd() && (clamped > 0.0)) {
+                preset = Math.max(0.0, preset) + Math.max(0.0, offMs);
+            }
+        }
         if (Double.isFinite(preset)) {
             double maxPreset = Math.max(0.0, preset);
             double remaining;
@@ -1485,8 +1746,9 @@ final class LadderBlueprintModel {
             case COMPARISON -> NodeKind.COMPARISON;
             case OUTPUT -> NodeKind.OUTPUT;
             case TIMER_COUNTER -> NodeKind.TIMER_COUNTER;
-            case ARITHMETIC -> NodeKind.ARITHMETIC;
+            case DATA, BLOCK, ARITHMETIC, MATH, PROCESS -> NodeKind.ARITHMETIC;
             case BITWISE -> NodeKind.BITWISE;
+            case CONTROL -> NodeKind.CONTROL;
             case OTHER -> (block == LadderBlock.BLOCK_COMMENT) ? NodeKind.COMMENT : NodeKind.SCRIPT;
         };
     }
@@ -1508,7 +1770,8 @@ final class LadderBlueprintModel {
             int ladderIdx,
             String address,
             CopyOnWriteArrayList<ConcurrentHashMap<String, String>> commentMap) {
-        if ((commentMap != null) && !address.isEmpty()) {
+        if ((commentMap != null) && !address.isEmpty()
+                && (grid.getBlock() != null) && grid.getBlock().usesIoAddress()) {
             int idx = isLocalAddress(address) ? ladderIdx : LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX;
             if ((idx >= 0) && (idx < commentMap.size())) {
                 ConcurrentHashMap<String, String> map = commentMap.get(idx);

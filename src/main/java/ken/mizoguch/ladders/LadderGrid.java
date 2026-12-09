@@ -23,7 +23,7 @@ public class LadderGrid {
     public static final String LADDER_GRID_INITIAL_ADDRESS = "";
     public static final String LADDER_GRID_INITIAL_COMMENT = "";
     public static final double LADDER_GRID_INITIAL_CUMULATIVE_VALUE = 0.0;
-    public static final int LADDER_BLOCK_FUNCTIONS = 2;
+    public static final int LADDER_BLOCK_FUNCTIONS = 3;
 
     public static class BlockFunction {
 

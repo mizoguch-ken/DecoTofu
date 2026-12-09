@@ -1221,11 +1221,22 @@ public class DesignLaddersController implements Initializable {
         }
         return switch (block) {
             case LOAD, LOAD_NOT, LOAD_RISING, LOAD_RISING_NOT, LOAD_FALLING, LOAD_FALLING_NOT,
+                    PULSE_RISING, PULSE_FALLING, ALWAYS_ON, ALWAYS_OFF, CLOCK_100MS, CLOCK_1S,
                     OUT, OUT_NOT, OUT_RISING, OUT_RISING_NOT, OUT_FALLING, OUT_FALLING_NOT,
                     COMPARISON_EQUAL, COMPARISON_NOT_EQUAL, COMPARISON_LESS, COMPARISON_LESS_EQUAL,
                     COMPARISON_GREATER, COMPARISON_GREATER_EQUAL,
-                    SET, RESET, INCREMENT, DECREMENT, MINIMUM, MAXIMUM,
-                    TIMER, TIMER_NOT, COUNTER, COUNTER_NOT -> true;
+                    COMPARISON_IN_RANGE, COMPARISON_OUT_RANGE, COMPARISON_BIT_TEST,
+                    COMPARISON_BIT_TEST_NOT,
+                    SET, RESET, SR_LATCH, RS_LATCH, BIT_SET, BIT_RESET,
+                    ZONE_SET, ZONE_RESET,
+                    INCREMENT, DECREMENT, MINIMUM, MAXIMUM, ARRAY_MIN, ARRAY_MAX,
+                    TO_BCD, FROM_BCD, TO_GRAY, FROM_GRAY, FLOOR, CEIL, TO_DEG, TO_RAD,
+                    NAND_BITS, NOR_BITS,
+                    ROTATE_LEFT, ROTATE_RIGHT, BIT_SHIFT_LEFT, BIT_SHIFT_RIGHT,
+                    WORD_SHIFT_LEFT, WORD_SHIFT_RIGHT, DECODE, ENCODE,
+                    FIFO_READ, LIFO_READ,
+                    TIMER, TIMER_NOT, COUNTER, COUNTER_NOT,
+                    MASTER_CONTROL, MASTER_CONTROL_RESET, JUMP, LABEL -> true;
             default -> false;
         };
     }
@@ -1595,8 +1606,13 @@ public class DesignLaddersController implements Initializable {
                 LadderCommandCatalog.Category.COMPARISON,
                 LadderCommandCatalog.Category.OUTPUT,
                 LadderCommandCatalog.Category.TIMER_COUNTER,
+                LadderCommandCatalog.Category.DATA,
+                LadderCommandCatalog.Category.BLOCK,
                 LadderCommandCatalog.Category.ARITHMETIC,
-                LadderCommandCatalog.Category.BITWISE
+                LadderCommandCatalog.Category.MATH,
+                LadderCommandCatalog.Category.BITWISE,
+                LadderCommandCatalog.Category.PROCESS,
+                LadderCommandCatalog.Category.CONTROL
         };
         for (LadderCommandCatalog.Category category : submenuCategories) {
             Menu subMenu = new Menu(category.title());
@@ -1667,8 +1683,13 @@ public class DesignLaddersController implements Initializable {
         setCommandCategoryDisabled(LadderCommandCatalog.Category.COMPARISON, !allowContact);
         setCommandCategoryDisabled(LadderCommandCatalog.Category.OUTPUT, !allowOutput);
         setCommandCategoryDisabled(LadderCommandCatalog.Category.TIMER_COUNTER, !allowOutput);
+        setCommandCategoryDisabled(LadderCommandCatalog.Category.DATA, !allowOutput);
+        setCommandCategoryDisabled(LadderCommandCatalog.Category.BLOCK, !allowOutput);
         setCommandCategoryDisabled(LadderCommandCatalog.Category.ARITHMETIC, !allowOutput);
+        setCommandCategoryDisabled(LadderCommandCatalog.Category.MATH, !allowOutput);
         setCommandCategoryDisabled(LadderCommandCatalog.Category.BITWISE, !allowOutput);
+        setCommandCategoryDisabled(LadderCommandCatalog.Category.PROCESS, !allowOutput);
+        setCommandCategoryDisabled(LadderCommandCatalog.Category.CONTROL, !allowOutput);
     }
 
     private void openCommandFromMenu(LadderCommandCatalog.CommandSpec spec) {
@@ -1927,7 +1948,7 @@ public class DesignLaddersController implements Initializable {
             return false;
         }
         LadderGrid grid = pane.getPreviousGrids().get(0);
-        if (grid == null) {
+        if ((grid == null) || (grid.getBlock() == null) || !grid.getBlock().usesIoAddress()) {
             return false;
         }
         String address = grid.getAddress();
@@ -1946,7 +1967,7 @@ public class DesignLaddersController implements Initializable {
             return;
         }
         LadderGrid grid = pane.getPreviousGrids().get(0);
-        if (grid == null) {
+        if ((grid == null) || (grid.getBlock() == null) || !grid.getBlock().usesIoAddress()) {
             return;
         }
         String address = grid.getAddress();

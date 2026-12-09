@@ -285,7 +285,7 @@ class DesignLaddersMenuTest {
                         "Every edge-cyclable block should also be invertible: " + block);
             }
         }
-        assertEquals(28, invertibleCount);
+        assertEquals(70, invertibleCount);
         assertEquals(12, edgeCyclableCount);
     }
 
@@ -361,6 +361,14 @@ class DesignLaddersMenuTest {
         assertEquals(LadderBlock.BLOCK_COMMENT, LadderCommandCatalog.findByInput(";hello").block());
         assertEquals(LadderBlock.COMPARISON_EQUAL, LadderCommandCatalog.findByInput("= D0 10").block());
         assertEquals(LadderBlock.SCRIPT, LadderCommandCatalog.findByInput("SCR X0; fn()").block());
+        // Vendor aliases also resolve cleanly through findByInput
+        assertEquals(LadderBlock.TIMER, LadderCommandCatalog.findByInput("TON T0 1000").block());
+        assertEquals(LadderBlock.COUNTER, LadderCommandCatalog.findByInput("CTU C0 5").block());
+        assertEquals(LadderBlock.LOAD_NOT, LadderCommandCatalog.findByInput("LDI X0").block());
+        assertEquals(LadderBlock.RESET, LadderCommandCatalog.findByInput("RST Y0").block());
+        assertEquals(LadderBlock.CALL, LadderCommandCatalog.findByInput("JSR SUB0").block());
+        assertEquals(LadderBlock.BLOCK_MOVE, LadderCommandCatalog.findByInput("XFER D10 D0 4").block());
+        assertEquals(LadderBlock.BLOCK_MOVE, LadderCommandCatalog.findByInput("BMOV D10 D0 4").block());
         assertNull(LadderCommandCatalog.findByInput("/"));
         assertNull(LadderCommandCatalog.findByInput("   "));
         assertNull(LadderCommandCatalog.findByInput(null));

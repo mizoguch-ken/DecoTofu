@@ -371,4 +371,455 @@ class SoemTest {
         assertEquals(0, context.slavecount.get());
         assertFalse(ecatThread.isPortOpen());
     }
+
+    @Test
+    void busSnapshotAndReadSlavePdoBytesReturnTelemetrySafely() {
+        SoemDiagnostics.SoemBusSnapshot unloaded = new Soem().busSnapshot();
+        assertFalse(unloaded.loaded());
+        assertFalse(unloaded.running());
+        assertTrue(unloaded.slaves().isEmpty());
+
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        Pointer ioMap = Memory.allocateDirect(runtime, 64, true);
+
+        context.slavecount.set(2);
+        context.slavelist[0].state.set(SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue());
+        context.slavelist[0].Ebuscurrent.set((short) 350);
+        context.grouplist[0].outputsWKC.set(1);
+        context.grouplist[0].inputsWKC.set(1);
+        context.grouplist[0].Obytes.set(2L);
+        context.grouplist[0].Ibytes.set(3L);
+        context.grouplist[0].hasdc.set((short) SoemOsal.TRUE);
+        context.grouplist[0].docheckstate.set((short) SoemOsal.FALSE);
+        context.DCtime.set(123456789L);
+        context.port.stack.rxcnt.set(4242L);
+        context.ecaterror.set((short) SoemOsal.FALSE);
+        parcel.wkc.set(3);
+        parcel.cycletime.set(1_000_000L);
+
+        Pointer outBuf = Memory.allocateDirect(runtime, 4, true);
+        outBuf.putByte(0, (byte) 0xA5);
+        outBuf.putByte(1, (byte) 0x5A);
+        Pointer inBuf = Memory.allocateDirect(runtime, 4, true);
+        inBuf.putByte(0, (byte) 0x12);
+        inBuf.putByte(1, (byte) 0x34);
+        inBuf.putByte(2, (byte) 0x56);
+
+        context.slavelist[1].name.set("EL2008");
+        context.slavelist[1].state.set(SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue());
+        context.slavelist[1].configadr.set(0x1001);
+        context.slavelist[1].aliasadr.set(7);
+        context.slavelist[1].eep_man.set(0x00000002L);
+        context.slavelist[1].eep_id.set(0x07D83052L);
+        context.slavelist[1].eep_rev.set(0x00100000L);
+        context.slavelist[1].Obits.set(16);
+        context.slavelist[1].Ostartbit.set((short) 0);
+        context.slavelist[1].outputs.set(outBuf);
+        context.slavelist[1].Ibits.set(24);
+        context.slavelist[1].Istartbit.set((short) 0);
+        context.slavelist[1].inputs.set(inBuf);
+        context.slavelist[1].hasdc.set((short) 1);
+        context.slavelist[1].pdelay.set(250);
+        context.slavelist[1].parent.set(0);
+        context.slavelist[1].parentport.set((short) 0);
+        context.slavelist[1].activeports.set((short) 0x03);
+        context.slavelist[1].Ebuscurrent.set((short) 120);
+        context.slavelist[1].mbx_proto.set(SoemEtherCATMain.ECT_MBXPROT_COE);
+
+        context.slavelist[2].name.set("EL1008");
+        context.slavelist[2].state.set(SoemEtherCATType.ec_state.EC_STATE_SAFE_OP.intValue());
+        context.slavelist[2].ALstatuscode.set(0x001E);
+        context.slavelist[2].configadr.set(0x1002);
+
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ec_version" -> "2.0.0";
+                    case "ec_ALstatuscode2string" -> (((Number) args[0]).intValue() == 0x001E)
+                            ? "Invalid Input Configuration"
+                            : "No error";
+                    case "ecx_init", "ecx_config_init" -> 2;
+                    case "ecx_config_map_group" -> 5;
+                    case "ecx_statecheck" -> ((Number) args[2]).intValue();
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        SoemEcatThread ecatThread = new SoemEcatThread(lib, parcel, context, new Object());
+        assertTrue(ecatThread.init("eth0", null, ioMap, 64L));
+        Soem soem = new Soem(lib, runtime, context, parcel, ecatThread);
+
+        SoemDiagnostics.SoemBusSnapshot snap = soem.busSnapshot();
+        assertTrue(snap.loaded());
+        assertTrue(snap.running());
+        assertEquals("2.0.0", snap.version());
+        assertEquals(2, snap.slaveCount());
+        assertEquals(3, snap.wkc());
+        assertEquals(3, snap.expectedWkc());
+        assertEquals(1_000_000L, snap.cycleTimeNs());
+        assertEquals(123456789L, snap.dcTimeNs());
+        assertEquals(4242L, snap.rxFrameCount());
+        assertEquals(2, snap.totalOutputBytes());
+        assertEquals(3, snap.totalInputBytes());
+        assertEquals(350, snap.totalEbusCurrent());
+        assertTrue(snap.busHasDc());
+        assertEquals(2, snap.slaves().size());
+
+        SoemDiagnostics.SoemSlaveSnapshot s1 = snap.slaves().get(0);
+        assertEquals("EL2008", s1.name());
+        assertEquals(0x1001, s1.configAddress());
+        assertEquals(7, s1.aliasAddress());
+        assertEquals(250, s1.propagationDelay());
+        assertEquals("No error", s1.alStatusText());
+
+        SoemDiagnostics.SoemSlaveSnapshot s2 = snap.slaves().get(1);
+        assertEquals(0x001E, s2.alStatusCode());
+        assertEquals("Invalid Input Configuration", s2.alStatusText());
+
+        assertArrayEquals(new byte[] { (byte) 0xA5, (byte) 0x5A }, soem.readSlaveOutputsBytes(1));
+        assertArrayEquals(new byte[] { 0x12, 0x34, 0x56 }, soem.readSlaveInputsBytes(1));
+        assertArrayEquals(new byte[0], soem.readSlaveInputsBytes(2));
+        assertNull(soem.readSlaveInputsBytes(0));
+        assertNull(soem.readSlaveInputsBytes(3));
+    }
+
+    @Test
+    void escErrorCountersReadResetAndStateRecoveryOperateSafely() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        context.slavecount.set(2);
+        context.slavelist[1].name.set("Slave1");
+        context.slavelist[1].configadr.set(0x1001);
+        context.slavelist[1].state.set(SoemEtherCATType.ec_state.EC_STATE_SAFE_OP.intValue());
+        context.slavelist[2].name.set("Slave2");
+        context.slavelist[2].configadr.set(0x1002);
+
+        List<String> calls = new ArrayList<>();
+        int[] lastBwrLen = { -1 };
+        int[] lastFpwrAdp = { -1 };
+
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> {
+                    calls.add(method.getName());
+                    return switch (method.getName()) {
+                        case "ecx_FPRD" -> {
+                            int adp = ((Number) args[1]).intValue();
+                            int ado = ((Number) args[2]).intValue();
+                            Pointer buf = (Pointer) args[4];
+                            assertEquals(SoemEtherCATType.ECT_REG_RXERR, ado);
+                            if (adp == 0x1001) {
+                                buf.putByte(0, (byte) 2);  // invalid P0
+                                buf.putByte(1, (byte) 3);  // rxErr P0
+                                buf.putByte(2, (byte) 1);  // invalid P1
+                                buf.putByte(8, (byte) 4);  // fwdErr P0
+                                buf.putByte(12, (byte) 5); // EPU
+                                buf.putByte(13, (byte) 6); // PDI
+                                buf.putByte(16, (byte) 7); // lostLink P0
+                                yield 1;
+                            }
+                            yield 0; // simulate slave 2 no answer
+                        }
+                        case "ecx_BWR" -> {
+                            lastBwrLen[0] = ((Number) args[3]).intValue();
+                            yield 2;
+                        }
+                        case "ecx_FPWR" -> {
+                            lastFpwrAdp[0] = ((Number) args[1]).intValue();
+                            yield 1;
+                        }
+                        case "ecx_readstate" -> {
+                            yield 1;
+                        }
+                        case "ecx_statecheck" -> {
+                            int slave = ((Number) args[1]).intValue();
+                            int req = ((Number) args[2]).intValue();
+                            context.slavelist[slave].state.set(req);
+                            yield req;
+                        }
+                        case "ecx_reconfig_slave" -> SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue();
+                        case "ecx_recover_slave" -> 1;
+                        default -> defaultPrimitiveReturn(method.getReturnType());
+                    };
+                });
+
+        SoemEcatThread ecatThread = new SoemEcatThread(lib, parcel, context, new Object());
+        ecatThread.setPortOpenForTest(true);
+        Soem soem = new Soem(lib, runtime, context, parcel, ecatThread);
+
+        List<SoemDiagnostics.SoemEscErrorCounters> counters = soem.readAllEscErrorCounters();
+        assertEquals(2, counters.size());
+        SoemDiagnostics.SoemEscErrorCounters c1 = counters.get(0);
+        assertTrue(c1.readOk());
+        assertEquals(5, c1.portErrors(0));
+        assertEquals(1, c1.portErrors(1));
+        assertEquals(3, c1.totalInvalidFrames());
+        assertEquals(3, c1.totalRxErrors());
+        assertEquals(4, c1.totalForwardedErrors());
+        assertEquals(5, c1.pueErr());
+        assertEquals(6, c1.pdiErr());
+        assertEquals(7, c1.totalLostLinks());
+        assertEquals(28, c1.totalErrors());
+
+        SoemDiagnostics.SoemEscErrorCounters c2 = counters.get(1);
+        assertFalse(c2.readOk());
+        assertEquals(0, c2.totalErrors());
+
+        assertTrue(soem.resetEscErrorCounters(0));
+        assertEquals(20, lastBwrLen[0]);
+        assertTrue(soem.resetEscErrorCounters(1));
+        assertEquals(0x1001, lastFpwrAdp[0]);
+        assertFalse(soem.resetEscErrorCounters(99));
+
+        assertTrue(soem.refreshSlaveStates());
+        assertEquals(8, soem.requestSlaveState(1, 8));
+        assertTrue(soem.reconfigSlave(1));
+        assertTrue(soem.recoverSlave(1));
+        assertFalse(soem.reconfigSlave(0));
+        assertFalse(soem.recoverSlave(0));
+        assertTrue(calls.contains("ecx_writestate"));
+    }
+
+    @Test
+    void probeAdapterLifecycleAndMonitorListenersWork() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt tempCtx = allocateContext(runtime);
+        SoemEtherCATMain.ecx_contextt mainCtx = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, mainCtx);
+
+        int[] closeCalls = { 0 };
+        int[] freeCalls = { 0 };
+        int[] initResult = { 1 };
+        int[] cfgResult = { 1 };
+
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ec_malloc_context" -> tempCtx;
+                    case "ecx_init" -> initResult[0];
+                    case "ecx_config_init" -> {
+                        SoemEtherCATMain.ecx_contextt ctx = (SoemEtherCATMain.ecx_contextt) args[0];
+                        if (cfgResult[0] > 0) {
+                            ctx.slavecount.set(1);
+                            ctx.slavelist[1].name.set("FoundSlave");
+                            ctx.slavelist[1].configadr.set(0x1001);
+                            ctx.slavelist[1].state.set(2);
+                        } else {
+                            ctx.slavecount.set(0);
+                        }
+                        yield cfgResult[0];
+                    }
+                    case "ecx_config_map_group" -> 4;
+                    case "ecx_statecheck" -> ((Number) args[2]).intValue();
+                    case "ecx_close" -> {
+                        closeCalls[0]++;
+                        yield null;
+                    }
+                    case "ec_free_context" -> {
+                        freeCalls[0]++;
+                        yield null;
+                    }
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        SoemEcatThread ecatThread = new SoemEcatThread(lib, parcel, mainCtx, new Object());
+        Soem soem = new Soem(lib, runtime, mainCtx, parcel, ecatThread);
+
+        SoemDiagnostics.SoemAdapterProbeResult okProbe = soem.probeAdapter("\\Device\\NPF_TEST");
+        assertNotNull(okProbe);
+        assertTrue(okProbe.initOk());
+        assertEquals(1, okProbe.configInitResult());
+        assertEquals(1, okProbe.discoveredSlaves().size());
+        assertEquals("FoundSlave", okProbe.discoveredSlaves().get(0).name());
+        assertEquals(1, closeCalls[0]);
+        assertEquals(1, freeCalls[0]);
+
+        initResult[0] = 0;
+        SoemDiagnostics.SoemAdapterProbeResult failedInit = soem.probeAdapter("\\Device\\NPF_BAD");
+        assertNotNull(failedInit);
+        assertFalse(failedInit.initOk());
+        assertEquals(1, closeCalls[0]); // not closed if ecx_init failed
+        assertEquals(2, freeCalls[0]);
+
+        SoemPluginListener listener = (SoemPluginListener) Proxy.newProxyInstance(
+                SoemPluginListener.class.getClassLoader(),
+                new Class<?>[] { SoemPluginListener.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "MockSoemPluginListener";
+                    default -> null;
+                });
+        soem.addMonitorListener(listener);
+        initResult[0] = 1;
+        assertTrue(ecatThread.init("\\Device\\NPF_TEST", null, Memory.allocateDirect(runtime, 64, true), 64L));
+        assertTrue(soem.setNotifyCheck(false));
+        soem.removeMonitorListener(listener);
+        assertFalse(soem.setNotifyCheck(false));
+
+        assertNull(soem.probeAdapter("\\Device\\NPF_TEST"));
+    }
+
+    @Test
+    void escRegisterReadWriteAndPopAllErrorsOperateSafely() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        context.slavecount.set(1);
+        context.slavelist[1].configadr.set(0x1001);
+
+        byte[][] written = { null };
+        int[] errCount = { 2 };
+
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ecx_FPRD" -> {
+                        int adp = ((Number) args[1]).intValue();
+                        int ado = ((Number) args[2]).intValue();
+                        Pointer buf = (Pointer) args[4];
+                        if ((adp == 0x1001) && (ado == 0x0110)) {
+                            buf.putByte(0, (byte) 0x15);
+                            buf.putByte(1, (byte) 0x33);
+                            yield 1;
+                        }
+                        yield 0;
+                    }
+                    case "ecx_FPWR" -> {
+                        int len = ((Number) args[3]).intValue();
+                        Pointer buf = (Pointer) args[4];
+                        byte[] copy = new byte[len];
+                        buf.get(0, copy, 0, len);
+                        written[0] = copy;
+                        yield 1;
+                    }
+                    case "ecx_iserror" -> (errCount[0] > 0) ? SoemOsal.TRUE : SoemOsal.FALSE;
+                    case "ecx_elist2string" -> {
+                        errCount[0]--;
+                        yield "  SOEM Err " + (2 - errCount[0]) + "  ";
+                    }
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        SoemEcatThread ecatThread = new SoemEcatThread(lib, parcel, context, new Object());
+        ecatThread.setPortOpenForTest(true);
+        Soem soem = new Soem(lib, runtime, context, parcel, ecatThread);
+
+        SoemDiagnostics.SoemEscRegisterSnapshot snap = soem.readEscRegister(1, 0x0110, 2);
+        assertNotNull(snap);
+        assertTrue(snap.readOk());
+        assertEquals(1, snap.wkc());
+        assertEquals(0x1001, snap.configAddress());
+        assertArrayEquals(new byte[] { 0x15, 0x33 }, snap.data());
+        byte[] mutated = snap.data();
+        mutated[0] = 0;
+        assertEquals((byte) 0x15, snap.data()[0]);
+
+        SoemDiagnostics.SoemEscRegisterSnapshot miss = soem.readEscRegister(1, 0x0999, 2);
+        assertNotNull(miss);
+        assertFalse(miss.readOk());
+        assertEquals(0, miss.data().length);
+
+        assertNull(soem.readEscRegister(0, 0x0110, 2));
+        assertNull(soem.readEscRegister(1, -1, 2));
+        assertNull(soem.readEscRegister(1, 0x10000, 2));
+        assertNull(soem.readEscRegister(1, 0x0110, 0));
+        assertNull(soem.readEscRegister(1, 0x0110, 65));
+
+        assertEquals(1, soem.writeEscRegister(1, 0x0420, new byte[] { 0x10, 0x20 }));
+        assertArrayEquals(new byte[] { 0x10, 0x20 }, written[0]);
+        assertNull(soem.writeEscRegister(1, 0x0420, null));
+        assertNull(soem.writeEscRegister(1, 0x0420, new byte[0]));
+        assertNull(soem.writeEscRegister(1, 0x0420, new byte[65]));
+
+        assertEquals(List.of("SOEM Err 1", "SOEM Err 2"), soem.popAllErrors(10));
+        assertTrue(soem.popAllErrors(10).isEmpty());
+    }
+
+    @Test
+    void readSlaveObjectDictionaryDecodesCoeAndGuardsNonCoe() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        context.slavecount.set(2);
+        context.slavelist[1].mbx_proto.set(SoemEtherCATMain.ECT_MBXPROT_COE);
+        context.slavelist[2].mbx_proto.set(0);
+
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ecx_readODlist" -> {
+                        SoemEtherCATCoE.ec_ODlistt od = (SoemEtherCATCoE.ec_ODlistt) args[2];
+                        od.Entries.set(2);
+                        od.Index[0].set(0x1008);
+                        od.ObjectCode[0].set(0x0007); // VAR
+                        od.MaxSub[0].set(0);
+                        od.Name[0].set("Device Name");
+                        od.Index[1].set(0x1018);
+                        od.ObjectCode[1].set(0x0009); // RECORD
+                        od.MaxSub[1].set(1);
+                        od.Name[1].set("Identity");
+                        yield 1;
+                    }
+                    case "ecx_readODdescription" -> 1;
+                    case "ecx_readOE" -> {
+                        int item = ((Number) args[1]).intValue();
+                        SoemEtherCATCoE.ec_OElistt oe = (SoemEtherCATCoE.ec_OElistt) args[3];
+                        if (item == 0) {
+                            oe.DataType[0].set(SoemEtherCATType.ec_datatype.ECT_VISIBLE_STRING.intValue());
+                            oe.BitLength[0].set(64);
+                            oe.ObjAccess[0].set(0x0007);
+                            oe.Name[0].set("Device Name");
+                        } else if (item == 1) {
+                            oe.DataType[0].set(SoemEtherCATType.ec_datatype.ECT_UNSIGNED8.intValue());
+                            oe.BitLength[0].set(8);
+                            oe.ObjAccess[0].set(0x0007);
+                            oe.Name[0].set("SubIndex 000");
+                            oe.DataType[1].set(SoemEtherCATType.ec_datatype.ECT_UNSIGNED32.intValue());
+                            oe.BitLength[1].set(32);
+                            oe.ObjAccess[1].set(0x0007);
+                            oe.Name[1].set("Vendor ID");
+                        }
+                        yield 1;
+                    }
+                    case "ecx_SDOread" -> {
+                        int index = ((Number) args[2]).intValue();
+                        int sub = ((Number) args[3]).intValue();
+                        Pointer psize = (Pointer) args[5];
+                        Pointer p = (Pointer) args[6];
+                        if ((index == 0x1018) && (sub == 0)) {
+                            psize.putInt(0, 1);
+                            p.putByte(0, (byte) 1);
+                            yield 1;
+                        }
+                        yield 0;
+                    }
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        SoemEcatThread ecatThread = new SoemEcatThread(lib, parcel, context, new Object());
+        ecatThread.setPortOpenForTest(true);
+        Soem soem = new Soem(lib, runtime, context, parcel, ecatThread);
+
+        List<SoemDiagnostics.SoemOdEntry> od = soem.readSlaveObjectDictionary(1);
+        assertEquals(3, od.size());
+        assertEquals(0x1008, od.get(0).index());
+        assertEquals("VISIBLE_STR(64)", od.get(0).dataTypeName());
+        assertEquals("R_R_R_", od.get(0).accessType());
+
+        assertEquals(0x1018, od.get(2).index());
+        assertEquals(1, od.get(2).subIndex());
+        assertEquals("UNSIGNED32", od.get(2).dataTypeName());
+        assertEquals("Vendor ID", od.get(2).entryName());
+
+        assertTrue(soem.readSlaveObjectDictionary(2).isEmpty());
+        assertTrue(soem.readSlaveObjectDictionary(0).isEmpty());
+    }
 }

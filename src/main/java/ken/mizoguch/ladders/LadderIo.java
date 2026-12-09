@@ -31,7 +31,9 @@ public class LadderIo {
      * to the view of the io by the javafx application thread, so it is volatile
      */
     private volatile double cumulativeValue_;
-    private volatile boolean isDefaultLd_, isLd_, isLdRising_, isLdFalling_, isOldLd_, prevEdgeInput_;
+    private volatile double pidIntegral_, pidPrevError_;
+    private volatile boolean isDefaultLd_, isLd_, isLdRising_, isLdFalling_, isOldLd_, prevEdgeInput_,
+            pidInitialized_, lpfInitialized_;
 
     private final StringBuilder script_;
     private final Object lockScript_;
@@ -58,12 +60,16 @@ public class LadderIo {
         errorListener_ = null;
         value_ = 0.0;
         cumulativeValue_ = 0.0;
+        pidIntegral_ = 0.0;
+        pidPrevError_ = 0.0;
         isDefaultLd_ = false;
         isLd_ = false;
         isLdRising_ = false;
         isLdFalling_ = false;
         isOldLd_ = false;
         prevEdgeInput_ = false;
+        pidInitialized_ = false;
+        lpfInitialized_ = false;
         script_ = new StringBuilder();
         lockScript_ = new Object();
         isCycled_ = false;
@@ -150,6 +156,11 @@ public class LadderIo {
         isDefaultLd_ = false;
         value_ = value;
         cumulativeValue_ = 0.0;
+        prevEdgeInput_ = false;
+        pidIntegral_ = 0.0;
+        pidPrevError_ = 0.0;
+        pidInitialized_ = false;
+        lpfInitialized_ = false;
         isLd_ = Double.isFinite(value) && (value != 0.0);
         checkEdge();
         isOldLd_ = isLd_;
@@ -165,6 +176,11 @@ public class LadderIo {
         isDefaultLd_ = true;
         value_ = value;
         cumulativeValue_ = 0.0;
+        prevEdgeInput_ = false;
+        pidIntegral_ = 0.0;
+        pidPrevError_ = 0.0;
+        pidInitialized_ = false;
+        lpfInitialized_ = false;
         isLd_ = Double.isFinite(value) && (value != 0.0);
         checkEdge();
         isOldLd_ = isLd_;
@@ -180,6 +196,10 @@ public class LadderIo {
         value_ = 0.0;
         cumulativeValue_ = 0.0;
         prevEdgeInput_ = false;
+        pidIntegral_ = 0.0;
+        pidPrevError_ = 0.0;
+        pidInitialized_ = false;
+        lpfInitialized_ = false;
         checkEdge();
         isOldLd_ = isLd_;
         return isLd_;
@@ -433,6 +453,289 @@ public class LadderIo {
             value_ = 0.0;
             isLd_ = false;
         }
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * Pulse timer (TP): rising edge of rung starts a fixed-duration pulse of {@code time} ms
+     * that is non-retriggerable while active and continues timing even if rung drops FALSE.
+     *
+     * @param value rung state (non-zero triggers rising edge)
+     * @param time pulse duration in ms
+     * @param cycleTime scan delta in nanoseconds
+     * @return true while pulse is active
+     */
+    public synchronized boolean setValueTimerPulse(double value, double time, long cycleTime) {
+        boolean in = Double.isFinite(value) && (value != 0.0);
+        isDefaultLd_ = false;
+        if (!isLd_) {
+            if (in && !prevEdgeInput_) {
+                cumulativeValue_ = 0.0;
+                isLd_ = true;
+            } else {
+                if (!in) {
+                    cumulativeValue_ = 0.0;
+                }
+                value_ = 0.0;
+            }
+        }
+        if (isLd_) {
+            long dt = Math.max(0L, cycleTime);
+            cumulativeValue_ += (dt / 1000000.0);
+            if (!Double.isFinite(time) || (time <= 0.0) || (time <= cumulativeValue_)) {
+                cumulativeValue_ = (!in || !Double.isFinite(time) || (time <= 0.0))
+                        ? 0.0
+                        : Math.max(0.0, time);
+                value_ = 0.0;
+                isLd_ = false;
+            } else {
+                value_ = 1.0;
+                isLd_ = true;
+            }
+        }
+        prevEdgeInput_ = in;
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * Flicker/blink timer (BLINK): while rung is TRUE, cycles ON for {@code onTime} ms then
+     * OFF for {@code offTime} ms; resets to OFF when rung turns FALSE.
+     *
+     * @param value rung state
+     * @param onTime ON duration in ms
+     * @param offTime OFF duration in ms
+     * @param cycleTime scan delta in nanoseconds
+     * @return true during the ON phase
+     */
+    public synchronized boolean setValueTimerBlink(double value, double onTime, double offTime, long cycleTime) {
+        isDefaultLd_ = false;
+        if (!Double.isFinite(value) || (value == 0.0)) {
+            cumulativeValue_ = 0.0;
+            value_ = 0.0;
+            isLd_ = false;
+            prevEdgeInput_ = false;
+        } else {
+            double onMs = (Double.isFinite(onTime) && (onTime > 0.0)) ? onTime : 0.0;
+            double offMs = (Double.isFinite(offTime) && (offTime > 0.0)) ? offTime : 0.0;
+            if (onMs <= 0.0) {
+                cumulativeValue_ = 0.0;
+                value_ = 0.0;
+                isLd_ = false;
+                prevEdgeInput_ = true;
+            } else if (offMs <= 0.0) {
+                cumulativeValue_ = onMs;
+                value_ = 1.0;
+                isLd_ = true;
+                prevEdgeInput_ = true;
+            } else {
+                double period = onMs + offMs;
+                if (!prevEdgeInput_) {
+                    cumulativeValue_ = 0.0;
+                    prevEdgeInput_ = true;
+                } else {
+                    long dt = Math.max(0L, cycleTime);
+                    cumulativeValue_ += (dt / 1000000.0);
+                    if (cumulativeValue_ >= period) {
+                        cumulativeValue_ %= period;
+                    }
+                }
+                isLd_ = (cumulativeValue_ < onMs);
+                value_ = isLd_ ? 1.0 : 0.0;
+            }
+        }
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * Down counter (CTD): {@code load != 0} presets CV to {@code preset}; otherwise
+     * {@code countDown != 0} decrements CV by 1 (clamped at 0). Q is ON when {@code CV <= 0}.
+     *
+     * @param countDown rung state (decrements when non-zero)
+     * @param load load signal (reloads preset when non-zero)
+     * @param preset preset value loaded into CV
+     * @return true when CV <= 0
+     */
+    public synchronized boolean setValueCounterDown(double countDown, double load, double preset) {
+        isDefaultLd_ = false;
+        boolean ld = Double.isFinite(load) && (load != 0.0);
+        boolean cd = Double.isFinite(countDown) && (countDown != 0.0);
+        if (ld) {
+            cumulativeValue_ = Double.isFinite(preset) ? Math.max(0.0, preset) : 0.0;
+        } else if (cd && (cumulativeValue_ > 0.0)) {
+            cumulativeValue_ = Math.max(0.0, cumulativeValue_ - 1.0);
+        }
+        isLd_ = (cumulativeValue_ <= 0.0);
+        value_ = isLd_ ? 1.0 : 0.0;
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * Up/down counter (CTUD): increments CV when {@code countUp != 0} and decrements when
+     * {@code countDown != 0} (clamped at 0). Q is ON when {@code CV >= preset}.
+     *
+     * @param countUp count-up input
+     * @param countDown count-down input
+     * @param preset threshold preset value
+     * @return true when CV >= preset
+     */
+    public synchronized boolean setValueCounterUpDown(double countUp, double countDown, double preset) {
+        isDefaultLd_ = false;
+        boolean cu = Double.isFinite(countUp) && (countUp != 0.0);
+        boolean cd = Double.isFinite(countDown) && (countDown != 0.0);
+        double delta = (cu ? 1.0 : 0.0) - (cd ? 1.0 : 0.0);
+        cumulativeValue_ = Math.max(0.0, cumulativeValue_ + delta);
+        double pv = Double.isFinite(preset) ? Math.max(0.0, preset) : 0.0;
+        isLd_ = (cumulativeValue_ >= pv);
+        value_ = isLd_ ? 1.0 : 0.0;
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * PID controller loop: computes P+I+D with optional output clamping and anti-windup.
+     *
+     * @param active true while rung is TRUE
+     * @param pv process variable
+     * @param sv setpoint value
+     * @param kp proportional gain
+     * @param ki integral gain (per second)
+     * @param kd derivative gain (seconds)
+     * @param outMin lower clamp bound
+     * @param outMax upper clamp bound
+     * @param clamped true when clamping is enabled
+     * @param cycleTime scan delta in nanoseconds
+     * @return true when resulting MV is non-zero
+     */
+    public synchronized boolean setValuePid(boolean active, double pv, double sv, double kp, double ki, double kd,
+            double outMin, double outMax, boolean clamped, long cycleTime) {
+        isDefaultLd_ = false;
+        if (!active) {
+            pidIntegral_ = 0.0;
+            pidPrevError_ = 0.0;
+            pidInitialized_ = false;
+            checkEdge();
+            isOldLd_ = isLd_;
+            return isLd_;
+        }
+        double safePv = Double.isFinite(pv) ? pv : 0.0;
+        double safeSv = Double.isFinite(sv) ? sv : 0.0;
+        double safeKp = Double.isFinite(kp) ? kp : 0.0;
+        double safeKi = Double.isFinite(ki) ? ki : 0.0;
+        double safeKd = Double.isFinite(kd) ? kd : 0.0;
+        double err = safeSv - safePv;
+        double dtSec = Math.max(0L, cycleTime) / 1_000_000_000.0;
+        double pTerm = safeKp * err;
+        double candidateIntegral = pidIntegral_ + (safeKi * err * dtSec);
+        if (!Double.isFinite(candidateIntegral)) {
+            candidateIntegral = pidIntegral_;
+        }
+        double dTerm = (pidInitialized_ && (dtSec > 0.0))
+                ? (safeKd * ((err - pidPrevError_) / dtSec))
+                : 0.0;
+        if (!Double.isFinite(dTerm)) {
+            dTerm = 0.0;
+        }
+        double out = pTerm + candidateIntegral + dTerm;
+        if (clamped && Double.isFinite(outMin) && Double.isFinite(outMax)) {
+            double lo = Math.min(outMin, outMax);
+            double hi = Math.max(outMin, outMax);
+            if (out > hi) {
+                out = hi;
+                if (err > 0.0) {
+                    candidateIntegral = pidIntegral_;
+                }
+            } else if (out < lo) {
+                out = lo;
+                if (err < 0.0) {
+                    candidateIntegral = pidIntegral_;
+                }
+            }
+        }
+        pidIntegral_ = candidateIntegral;
+        pidPrevError_ = err;
+        pidInitialized_ = true;
+        value_ = Double.isFinite(out) ? out : 0.0;
+        isLd_ = (value_ != 0.0);
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * Linear ramp generator (RAMP): interpolates from {@code start} to {@code end} over {@code timeMs}.
+     *
+     * @param active true while rung is TRUE
+     * @param start initial output value
+     * @param end target output value
+     * @param timeMs ramp duration in ms
+     * @param cycleTime scan delta in nanoseconds
+     * @return true when resulting output is non-zero
+     */
+    public synchronized boolean setValueRamp(boolean active, double start, double end, double timeMs,
+            long cycleTime) {
+        isDefaultLd_ = false;
+        if (!active) {
+            cumulativeValue_ = 0.0;
+            checkEdge();
+            isOldLd_ = isLd_;
+            return isLd_;
+        }
+        double s = Double.isFinite(start) ? start : 0.0;
+        double e = Double.isFinite(end) ? end : 0.0;
+        double dtMs = Math.max(0L, cycleTime) / 1_000_000.0;
+        cumulativeValue_ += dtMs;
+        if (!Double.isFinite(timeMs) || (timeMs <= 0.0)) {
+            value_ = e;
+            cumulativeValue_ = 0.0;
+        } else {
+            double ratio = Math.min(1.0, cumulativeValue_ / timeMs);
+            cumulativeValue_ = Math.min(cumulativeValue_, timeMs);
+            double interpolated = s + ((e - s) * ratio);
+            value_ = Double.isFinite(interpolated) ? interpolated : e;
+        }
+        isLd_ = (value_ != 0.0);
+        checkEdge();
+        isOldLd_ = isLd_;
+        return isLd_;
+    }
+
+    /**
+     * First-order low-pass filter (LPF / EMA): {@code y += (dt / (tau + dt)) * (in - y)}.
+     *
+     * @param active true while rung is TRUE
+     * @param input raw input value
+     * @param tauMs filter time constant in ms
+     * @param cycleTime scan delta in nanoseconds
+     * @return true when resulting output is non-zero
+     */
+    public synchronized boolean setValueLowPassFilter(boolean active, double input, double tauMs, long cycleTime) {
+        isDefaultLd_ = false;
+        if (!active) {
+            lpfInitialized_ = false;
+            checkEdge();
+            isOldLd_ = isLd_;
+            return isLd_;
+        }
+        double safeIn = Double.isFinite(input) ? input : 0.0;
+        if (!lpfInitialized_ || !Double.isFinite(tauMs) || (tauMs <= 0.0)) {
+            value_ = safeIn;
+            lpfInitialized_ = true;
+        } else {
+            double dtMs = Math.max(0L, cycleTime) / 1_000_000.0;
+            double alpha = dtMs / (tauMs + dtMs);
+            double filtered = value_ + (alpha * (safeIn - value_));
+            value_ = Double.isFinite(filtered) ? filtered : safeIn;
+        }
+        isLd_ = (value_ != 0.0);
         checkEdge();
         isOldLd_ = isLd_;
         return isLd_;
