@@ -123,6 +123,18 @@ class LadderIoStore {
         }
     }
 
+    private static <T> ConcurrentHashMap<String, T> rowAt(
+            CopyOnWriteArrayList<ConcurrentHashMap<String, T>> list, int idx) {
+        if ((list == null) || (idx < 0)) {
+            return null;
+        }
+        try {
+            return list.get(idx);
+        } catch (IndexOutOfBoundsException ex) {
+            return null;
+        }
+    }
+
     /**
      * register an address of a ladder when it is not registered yet
      *
@@ -131,10 +143,11 @@ class LadderIoStore {
      * @return true when the address has just been registered
      */
     boolean createIo(int idx, String address) {
-        if ((address == null) || (idx < 0) || (idx >= ioMap_.size())) {
+        if (address == null) {
             return false;
         }
-        return ioMap_.get(idx).putIfAbsent(address, new LadderIo(address)) == null;
+        ConcurrentHashMap<String, LadderIo> row = rowAt(ioMap_, idx);
+        return (row != null) && (row.putIfAbsent(address, new LadderIo(address)) == null);
     }
 
     /**
@@ -144,10 +157,11 @@ class LadderIoStore {
      * @return the io of the address, null when the address is not registered
      */
     LadderIo io(int idx, String address) {
-        if ((address == null) || (idx < 0) || (idx >= ioMap_.size())) {
+        if (address == null) {
             return null;
         }
-        return ioMap_.get(idx).get(address);
+        ConcurrentHashMap<String, LadderIo> row = rowAt(ioMap_, idx);
+        return (row != null) ? row.get(address) : null;
     }
 
     /**
@@ -158,16 +172,11 @@ class LadderIoStore {
      * @return the io of the address, null when the address is not registered
      */
     LadderIo globalIo(String address) {
-        ConcurrentHashMap<String, LadderIo> ioMap;
-
-        if ((address == null) || ioMap_.isEmpty()) {
+        if (address == null) {
             return null;
         }
-        ioMap = ioMap_.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX);
-        if (ioMap == null) {
-            return null;
-        }
-        return ioMap.get(address);
+        ConcurrentHashMap<String, LadderIo> ioMap = rowAt(ioMap_, LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX);
+        return (ioMap != null) ? ioMap.get(address) : null;
     }
 
     /**
@@ -191,10 +200,13 @@ class LadderIoStore {
      * @return the value, null when the address is not registered
      */
     Double value(int idx, String address) {
-        if ((address != null) && (idx >= 0) && (idx < ioMap_.size())) {
-            LadderIo io = ioMap_.get(idx).get(address);
-            if (io != null) {
-                return io.getValue();
+        if (address != null) {
+            ConcurrentHashMap<String, LadderIo> row = rowAt(ioMap_, idx);
+            if (row != null) {
+                LadderIo io = row.get(address);
+                if (io != null) {
+                    return io.getValue();
+                }
             }
         }
         return null;
@@ -207,10 +219,10 @@ class LadderIoStore {
      * @return true when the address has a comment
      */
     boolean hasComment(int idx, String address) {
-        if ((address == null) || (idx < 0) || (idx >= commentMap_.size())) {
+        if (address == null) {
             return false;
         }
-        ConcurrentHashMap<String, String> row = commentMap_.get(idx);
+        ConcurrentHashMap<String, String> row = rowAt(commentMap_, idx);
         return (row != null) && row.containsKey(address);
     }
 
@@ -221,10 +233,10 @@ class LadderIoStore {
      * @return the comment of the address, null when the address has no comment
      */
     String comment(int idx, String address) {
-        if ((address == null) || (idx < 0) || (idx >= commentMap_.size())) {
+        if (address == null) {
             return null;
         }
-        ConcurrentHashMap<String, String> row = commentMap_.get(idx);
+        ConcurrentHashMap<String, String> row = rowAt(commentMap_, idx);
         return (row != null) ? row.get(address) : null;
     }
 
@@ -237,10 +249,13 @@ class LadderIoStore {
      * @param value
      */
     void setDirect(int idx, String address, double value) {
-        if ((address == null) || (idx < 0) || (idx >= ioMap_.size())) {
+        if ((address == null) || (idx < 0)) {
             return;
         }
         synchronized (lock_) {
+            if (idx >= ioMap_.size()) {
+                return;
+            }
             LadderIo io = ioMap_.get(idx).get(address);
             if (io != null) {
                 io.setValue(value);
@@ -258,19 +273,25 @@ class LadderIoStore {
      * @param value
      */
     void setScript(int idx, String address, double value) {
-        if ((address == null) || (idx < 0) || (idx >= scriptIoMap_.size())) {
+        if ((address == null) || (idx < 0)) {
             return;
         }
         synchronized (lock_) {
+            if (idx >= scriptIoMap_.size()) {
+                return;
+            }
             setScriptIo(idx, address, value, false);
         }
     }
 
     void setInitialValue(int idx, String address, double value) {
-        if ((address == null) || (idx < 0) || (idx >= ioMap_.size())) {
+        if ((address == null) || (idx < 0)) {
             return;
         }
         synchronized (lock_) {
+            if (idx >= ioMap_.size()) {
+                return;
+            }
             LadderIo io = ioMap_.get(idx).get(address);
             if (io != null) {
                 io.setValue(value);
@@ -284,11 +305,13 @@ class LadderIoStore {
 
     List<String> setScripts(int idx, Map<String, Double> values, boolean applyInitialValue) {
         List<String> created = new ArrayList<>();
-        if ((values == null) || values.isEmpty() || (idx < 0) || (idx >= ioMap_.size())
-                || (idx >= scriptIoMap_.size())) {
+        if ((values == null) || values.isEmpty() || (idx < 0)) {
             return created;
         }
         synchronized (lock_) {
+            if ((idx >= ioMap_.size()) || (idx >= scriptIoMap_.size())) {
+                return created;
+            }
             for (Map.Entry<String, Double> entry : values.entrySet()) {
                 String address = entry.getKey();
                 Double value = entry.getValue();

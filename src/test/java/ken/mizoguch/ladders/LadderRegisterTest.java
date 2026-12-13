@@ -174,4 +174,15 @@ class LadderRegisterTest {
         assertTrue(register.getRegisterSoemIn().isEmpty());
         assertTrue(register.getRegisterSoemOut().isEmpty());
     }
+
+    @Test
+    void registerInInvokesViewOutsideIoStoreLock() {
+        LadderIoStore store = store();
+        Object lock = store.getLock();
+        boolean[] heldInsideCallback = { true };
+        LadderRegister register = new LadderRegister(store, address -> heldInsideCallback[0] = Thread.holdsLock(lock));
+
+        assertTrue(register.registerIn(new Soem(), "X0", 1, 0L, 1L));
+        assertFalse(heldInsideCallback[0], "View callback must not run while holding ioStore lock");
+    }
 }

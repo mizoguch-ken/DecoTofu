@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RunnableFuture;
@@ -20,7 +21,6 @@ import java.util.concurrent.locks.LockSupport;
 import javafx.application.Platform;
 import javafx.concurrent.Service;
 import javafx.concurrent.Task;
-import javax.swing.event.EventListenerList;
 import jnr.ffi.Pointer;
 import ken.mizoguch.console.Console;
 import ken.mizoguch.decotofu.I18n;
@@ -31,7 +31,7 @@ import ken.mizoguch.decotofu.I18n;
  */
 public class SoemEcatThread extends Service<Void> {
 
-    private final EventListenerList eventListenerList_;
+    private final CopyOnWriteArrayList<SoemPluginListener> listeners_;
 
     /** the callback of the java side asked for one slave with po2so(). */
     private static final class EcatPO2SO {
@@ -68,7 +68,7 @@ public class SoemEcatThread extends Service<Void> {
     private final ConcurrentMap<Long, EcatData> out_;
     private final AtomicInteger runningTasks_;
     private volatile SoemEcatCheck ecatCheck_;
-    private volatile boolean init_, exit_, portOpen_, notifyCheck_;
+    private volatile boolean init_, exit_, portOpen_, notifyCheck_, initializing_;
 
     /**
      * the time to wait the answer of the java fx side at the PO2SO callback
@@ -89,7 +89,7 @@ public class SoemEcatThread extends Service<Void> {
      */
     public SoemEcatThread(SoemLibrary soem, SoemEtherCAT.ecx_parcelt parcel, SoemEtherCATMain.ecx_contextt context,
             Object ecatLock) {
-        eventListenerList_ = new EventListenerList();
+        listeners_ = new CopyOnWriteArrayList<>();
         soem_ = soem;
         parcel_ = parcel;
         context_ = context;
@@ -101,6 +101,7 @@ public class SoemEcatThread extends Service<Void> {
         exit_ = true;
         portOpen_ = false;
         notifyCheck_ = false;
+        initializing_ = false;
         runningTasks_ = new AtomicInteger();
     }
 
@@ -125,20 +126,21 @@ public class SoemEcatThread extends Service<Void> {
         return init_;
     }
 
+    boolean isInitializing() {
+        return initializing_;
+    }
+
+    boolean isExiting() {
+        return exit_;
+    }
+
     /**
      *
      * @param listener
      */
     public void addSoemEcatListener(SoemPluginListener listener) {
-        boolean isListener = false;
-        for (SoemPluginListener sel : eventListenerList_.getListeners(SoemPluginListener.class)) {
-            if (sel == listener) {
-                isListener = true;
-                break;
-            }
-        }
-        if (!isListener) {
-            eventListenerList_.add(SoemPluginListener.class, listener);
+        if (listener != null) {
+            listeners_.addIfAbsent(listener);
         }
     }
 
@@ -147,7 +149,9 @@ public class SoemEcatThread extends Service<Void> {
      * @param listener
      */
     public void removeSoemEcatListener(SoemPluginListener listener) {
-        eventListenerList_.remove(SoemPluginListener.class, listener);
+        if (listener != null) {
+            listeners_.remove(listener);
+        }
     }
 
     /**
@@ -173,7 +177,14 @@ public class SoemEcatThread extends Service<Void> {
     }
 
     public boolean init(String ifname, String ifname2, Pointer pIOmap, long ioSize) {
-        if (ecatCheck_ == null) {
+        if (ecatCheck_ != null) {
+            return false;
+        }
+        return Boolean.TRUE.equals(Soem.SoemContextLock.callWithLock(ecatLock_, () -> {
+            if (ecatCheck_ != null) {
+                return false;
+            }
+            initializing_ = true;
             try {
                 int index, size, state;
 
@@ -229,7 +240,7 @@ public class SoemEcatThread extends Service<Void> {
                     if (state != SoemEtherCATType.ec_state.EC_STATE_SAFE_OP.intValue()) {
                         writeLog(I18n.get("log.soem.notSafeOp", state), true);
                     }
-                    ecatCheck_ = new SoemEcatCheck(eventListenerList_, soem_, parcel_, context_, ecatLock_);
+                    ecatCheck_ = new SoemEcatCheck(listeners_, soem_, parcel_, context_, ecatLock_);
                     ecatCheck_.setNotifyCheck(notifyCheck_);
                     ecatCheck_.setExpectedWKC(Soem.computeExpectedWkc(context_, 0));
                     int operationalState = SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue();
@@ -258,9 +269,11 @@ public class SoemEcatThread extends Service<Void> {
             } catch (Exception ex) {
                 Console.writeStackTrace(SoemEcatThread.class.getName(), ex);
                 initFail();
+            } finally {
+                initializing_ = false;
             }
-        }
-        return false;
+            return false;
+        }));
     }
 
     boolean startMonitor() {
@@ -270,11 +283,11 @@ public class SoemEcatThread extends Service<Void> {
         }
         ecatCheck.init();
         if (Platform.isFxApplicationThread()) {
-            runEcatCheck();
+            runEcatCheck(ecatCheck);
             return true;
         }
         try {
-            Platform.runLater(this::runEcatCheck);
+            Platform.runLater(() -> runEcatCheck(ecatCheck));
             return true;
         } catch (IllegalStateException ex) {
             ecatCheck.exit();
@@ -382,10 +395,12 @@ public class SoemEcatThread extends Service<Void> {
             ecatCheck_ = null;
         }
         init_ = false;
-        if (context_ != null) {
-            context_.slavecount.set(0);
-        }
-        closePort();
+        Soem.SoemContextLock.runWithLock(ecatLock_, () -> {
+            if (context_ != null) {
+                context_.slavecount.set(0);
+            }
+            closePort();
+        });
     }
 
     /**
@@ -398,15 +413,14 @@ public class SoemEcatThread extends Service<Void> {
         }
     }
 
-    private void runEcatCheck() {
-        SoemEcatCheck ecatCheck = ecatCheck_;
-        if (ecatCheck == null) {
+    private void runEcatCheck(SoemEcatCheck expected) {
+        if ((expected == null) || (ecatCheck_ != expected) || exit_ || expected.isExiting()) {
             return;
         }
-        if (ecatCheck.getState() == State.READY) {
-            ecatCheck.start();
+        if (expected.getState() == State.READY) {
+            expected.start();
         } else {
-            ecatCheck.restart();
+            expected.restart();
         }
     }
 
@@ -571,6 +585,7 @@ public class SoemEcatThread extends Service<Void> {
                     if (!exit_ && (soem_.ec_run(parcel_) != SoemOsal.TRUE)) {
                         // the native thread of the process data is not started : the
                         // cyclic process of the ecat can not run
+                        parcel_.dorun.set(SoemOsal.FALSE);
                         init_ = false;
                         SoemEcatCheck ecatCheck = ecatCheck_;
                         if (ecatCheck != null) {

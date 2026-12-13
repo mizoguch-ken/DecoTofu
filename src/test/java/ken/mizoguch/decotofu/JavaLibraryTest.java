@@ -197,4 +197,28 @@ class JavaLibraryTest {
             assertTrue(JavaLibrary.is32Bit());
         }
     }
+
+    @Test
+    void getExtractRootRecreatesMissingDirectoryAndRegistersSingleShutdownHook() throws Exception {
+        Path first = JavaLibrary.getExtractRoot();
+        assertNotNull(first);
+        assertTrue(Files.isDirectory(first));
+        assertTrue(JavaLibrary.isShutdownHookRegisteredForTest());
+        int baseCount = JavaLibrary.trackedExtractRootCountForTest();
+
+        JavaLibrary.resetExtractRootRefForTest();
+        Path second = JavaLibrary.getExtractRoot();
+        assertNotNull(second);
+        assertTrue(Files.isDirectory(second));
+        assertNotEquals(first, second);
+        assertEquals(baseCount + 1, JavaLibrary.trackedExtractRootCountForTest());
+
+        Files.deleteIfExists(second);
+        Path third = JavaLibrary.getExtractRoot();
+        assertNotNull(third);
+        assertTrue(Files.isDirectory(third));
+        assertNotEquals(second, third);
+        assertEquals(baseCount + 2, JavaLibrary.trackedExtractRootCountForTest());
+        assertTrue(JavaLibrary.isShutdownHookRegisteredForTest());
+    }
 }

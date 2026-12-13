@@ -9,6 +9,8 @@
     <packaging>jar</packaging>
 
     <name>DecoTofu</name>
+    <description>Integrated industrial control, PLC ladder logic, EtherCAT master, and JavaFX WebViewer HMI platform.</description>
+    <url>https://github.com/mizoguch-ken/DecoTofu</url>
 
     <organization>
         <name>mizoguch-ken</name>
@@ -78,7 +80,7 @@
                             <rules>
                                 <requireJavaVersion>
                                     <version>[21,)</version>
-                                    <message>DecoTofu takes Java 21 : the JDK has to be 21 or later and to provide the JavaFX modules</message>
+                                    <message>DecoTofu requires JDK 21 or later with JavaFX modules.</message>
                                 </requireJavaVersion>
                                 <requireMavenVersion>
                                     <version>[3.8,)</version>
@@ -104,6 +106,7 @@
                                 <exclude>META-INF/*.SF</exclude>
                                 <exclude>META-INF/*.DSA</exclude>
                                 <exclude>META-INF/*.RSA</exclude>
+                                <!-- Shaded target/DecoTofu.jar runs on the classpath (java -jar), so module descriptors are intentionally excluded -->
                                 <exclude>module-info.class</exclude>
                                 <exclude>META-INF/versions/*/module-info.class</exclude>
                                 <exclude>META-INF/LICENSE</exclude>

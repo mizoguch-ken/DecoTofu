@@ -3,8 +3,12 @@ package ken.mizoguch.soem;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.event.EventListenerList;
 import jnr.ffi.Memory;
 import jnr.ffi.Pointer;
@@ -365,7 +369,7 @@ class SoemTest {
                         context.slavecount.set(2);
                         yield 1;
                     }
-                    case "ecx_config_overlap_map" -> 128; // exceeds 64-byte buffer
+                    case "ecx_config_map_group" -> 128; // exceeds 64-byte buffer
                     default -> defaultPrimitiveReturn(method.getReturnType());
                 });
 
@@ -1024,5 +1028,135 @@ class SoemTest {
         int expectedInitAck = SoemEtherCATType.ec_state.EC_STATE_INIT.intValue()
                 + SoemEtherCATType.ec_state.EC_STATE_ACK.intValue();
         assertEquals(List.of(expectedInitAck), statesWritten);
+    }
+
+    @Test
+    void po2soDelegationBypassesIoReadLockAgainstQueuedWriterAndEcatCheckIsolatesListenerErrors() throws Exception {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt context = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, context);
+        context.slavecount.set(1);
+
+        AtomicInteger dcCalls = new AtomicInteger();
+        AtomicInteger reconfigEntry = new AtomicInteger();
+        CountDownLatch inPo2so = new CountDownLatch(1);
+        CountDownLatch fxDone = new CountDownLatch(1);
+
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ec_stop" -> 1;
+                    case "ecx_dcsync0" -> {
+                        dcCalls.incrementAndGet();
+                        yield null;
+                    }
+                    case "ecx_reconfig_slave" -> {
+                        reconfigEntry.incrementAndGet();
+                        inPo2so.countDown();
+                        assertTrue(fxDone.await(5, TimeUnit.SECONDS));
+                        yield SoemEtherCATType.ec_state.EC_STATE_OPERATIONAL.intValue();
+                    }
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        Soem soem = new Soem(lib, runtime, context, parcel, null);
+        Soem.SoemContextLock lock = soem.ecatLockForTest();
+        SoemEcatThread thread = new SoemEcatThread(lib, parcel, context, lock);
+        thread.setPortOpenForTest(true);
+        Soem wiredSoem = new Soem(lib, runtime, context, parcel, thread);
+        Soem.SoemContextLock wiredLock = wiredSoem.ecatLockForTest();
+
+        final Thread fxSimThread = Thread.currentThread();
+        wiredLock.setFxThreadCheckForTest(() -> Thread.currentThread() == fxSimThread);
+        wiredLock.beginPo2soDelegation();
+
+        CountDownLatch closeStarted = new CountDownLatch(1);
+        CountDownLatch closeFinished = new CountDownLatch(1);
+        AtomicReference<Throwable> workerErr = new AtomicReference<>();
+
+        Thread reconfigThread = new Thread(() -> {
+            try {
+                assertTrue(wiredSoem.reconfigSlave(1));
+            } catch (Throwable t) {
+                workerErr.compareAndSet(null, t);
+            }
+        });
+        reconfigThread.start();
+        assertTrue(inPo2so.await(5, TimeUnit.SECONDS));
+
+        Thread closeThread = new Thread(() -> {
+            closeStarted.countDown();
+            try {
+                assertTrue(wiredSoem.close(null));
+            } catch (Throwable t) {
+                workerErr.compareAndSet(null, t);
+            } finally {
+                closeFinished.countDown();
+            }
+        });
+        closeThread.start();
+        assertTrue(closeStarted.await(5, TimeUnit.SECONDS));
+        Thread.sleep(40);
+
+        // Simulated FX callback executes dcsync0 while closeThread waits on ioLock_.writeLock()
+        assertTrue(wiredSoem.dcsync0(1, true, 1_000_000L, 0));
+        assertEquals(1, dcCalls.get());
+
+        wiredLock.endPo2soDelegation();
+        fxDone.countDown();
+        reconfigThread.join(5000);
+        assertTrue(closeFinished.await(5, TimeUnit.SECONDS));
+        assertNull(workerErr.get());
+        assertEquals(1, reconfigEntry.get());
+
+        // Listener deduplication and runtime exception isolation
+        AtomicInteger goodListenerCalls = new AtomicInteger();
+        SoemPluginListener bad = safeOpListenerProxy(() -> {
+            throw new IllegalStateException("listener boom");
+        });
+        SoemPluginListener good = safeOpListenerProxy(goodListenerCalls::incrementAndGet);
+        SoemEcatThread listenerThread = new SoemEcatThread(lib, parcel, context, lock);
+        listenerThread.addSoemEcatListener(bad);
+        listenerThread.addSoemEcatListener(good);
+        listenerThread.addSoemEcatListener(good);
+        SoemEtherCATMain.ecx_contextt ctx2 = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel2 = allocateParcel(runtime, ctx2);
+        ctx2.slavecount.set(1);
+        ctx2.slavelist[1].group.set((short) 0);
+        ctx2.slavelist[1].state.set(SoemEtherCATType.ec_state.EC_STATE_SAFE_OP.intValue());
+        parcel2.wkc.set(0);
+        java.util.concurrent.CopyOnWriteArrayList<SoemPluginListener> list = new java.util.concurrent.CopyOnWriteArrayList<>();
+        list.addIfAbsent(bad);
+        list.addIfAbsent(good);
+        list.addIfAbsent(good);
+        assertEquals(2, list.size());
+        SoemEcatCheck isolatedCheck = new SoemEcatCheck(list, lib, parcel2, ctx2, new Object());
+        isolatedCheck.setExpectedWKC(2);
+        isolatedCheck.setNotifyCheck(true);
+        isolatedCheck.init();
+        assertDoesNotThrow(isolatedCheck::checkSlaves);
+        assertEquals(1, goodListenerCalls.get());
+    }
+
+    private static SoemPluginListener safeOpListenerProxy(Runnable onWarningSafeOp) {
+        return (SoemPluginListener) Proxy.newProxyInstance(
+                SoemPluginListener.class.getClassLoader(),
+                new Class<?>[] { SoemPluginListener.class },
+                (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return switch (method.getName()) {
+                            case "equals" -> args != null && args.length == 1 && proxy == args[0];
+                            case "hashCode" -> System.identityHashCode(proxy);
+                            case "toString" -> "SoemPluginListenerProxy@"
+                                    + Integer.toHexString(System.identityHashCode(proxy));
+                            default -> null;
+                        };
+                    }
+                    if ("warningSafeOpSoemEcatCheck".equals(method.getName())) {
+                        onWarningSafeOp.run();
+                    }
+                    return defaultPrimitiveReturn(method.getReturnType());
+                });
     }
 }

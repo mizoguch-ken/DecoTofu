@@ -7,6 +7,7 @@ package ken.mizoguch.soem;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -24,6 +25,7 @@ import ken.mizoguch.console.Console;
 public class SoemEcatCheck extends Service<Void> {
 
     private final EventListenerList eventListenerList_;
+    private final CopyOnWriteArrayList<SoemPluginListener> listeners_;
 
     private final SoemLibrary soem_;
 
@@ -82,6 +84,7 @@ public class SoemEcatCheck extends Service<Void> {
     public SoemEcatCheck(EventListenerList eventListenerList, SoemLibrary soem, SoemEtherCAT.ecx_parcelt parcel,
             SoemEtherCATMain.ecx_contextt context, Object ecatLock) {
         eventListenerList_ = eventListenerList;
+        listeners_ = null;
         soem_ = soem;
         parcel_ = parcel;
         context_ = context;
@@ -90,6 +93,24 @@ public class SoemEcatCheck extends Service<Void> {
         isNotifyCheck_ = false;
         exit_ = true;
         runningTasks_ = new AtomicInteger();
+    }
+
+    SoemEcatCheck(CopyOnWriteArrayList<SoemPluginListener> listeners, SoemLibrary soem,
+            SoemEtherCAT.ecx_parcelt parcel, SoemEtherCATMain.ecx_contextt context, Object ecatLock) {
+        eventListenerList_ = null;
+        listeners_ = listeners;
+        soem_ = soem;
+        parcel_ = parcel;
+        context_ = context;
+        ecatLock_ = ecatLock;
+        expectedWKC_ = 0;
+        isNotifyCheck_ = false;
+        exit_ = true;
+        runningTasks_ = new AtomicInteger();
+    }
+
+    boolean isExiting() {
+        return exit_;
     }
 
     /**
@@ -229,8 +250,10 @@ public class SoemEcatCheck extends Service<Void> {
             int alCode = (sl.ALstatuscode != null) ? sl.ALstatuscode.get() : 0;
             String alText = (soem_ != null) ? soem_.ec_ALstatuscode2string(alCode) : null;
             notifyListeners(listener -> listener.errorSafeOpErrorSoemEcatCheck(slave, alCode, alText));
-            sl.state.set(STATE_SAFE_OP_ACK);
-            Soem.SoemContextLock.runWithLock(ecatLock_, () -> soem_.ecx_writestate(context_, slave));
+            Soem.SoemContextLock.runWithLock(ecatLock_, () -> {
+                sl.state.set(STATE_SAFE_OP_ACK);
+                soem_.ecx_writestate(context_, slave);
+            });
         } else if (currentState == STATE_SAFE_OP) {
             long now = nanoClock_.getAsLong();
             Long prevWarn = lastSafeOpWarnNanos_.get(slave);
@@ -241,8 +264,10 @@ public class SoemEcatCheck extends Service<Void> {
             Long prevWrite = lastSafeOpWriteNanos_.get(slave);
             if ((prevWrite == null) || ((now - prevWrite) >= SAFE_OP_RETRY_INTERVAL_NS)) {
                 lastSafeOpWriteNanos_.put(slave, now);
-                handleSlaveSafeOpRecovery(sl);
-                Soem.SoemContextLock.runWithLock(ecatLock_, () -> soem_.ecx_writestate(context_, slave));
+                Soem.SoemContextLock.runWithLock(ecatLock_, () -> {
+                    handleSlaveSafeOpRecovery(sl);
+                    soem_.ecx_writestate(context_, slave);
+                });
             }
         } else if (currentState > STATE_NONE) {
             clearSafeOpThrottle(slave);
@@ -254,10 +279,15 @@ public class SoemEcatCheck extends Service<Void> {
             }
         } else if (sl.islost.get() == SoemOsal.FALSE) {
             clearSafeOpThrottle(slave);
-            Soem.SoemContextLock.runWithLock(ecatLock_,
-                    () -> soem_.ecx_statecheck(context_, slave, STATE_OPERATIONAL, SoemEtherCATType.EC_TIMEOUTRET));
-            if (sl.state.get() == STATE_NONE) {
-                handleSlaveLost(sl);
+            boolean lost = Boolean.TRUE.equals(Soem.SoemContextLock.callWithLock(ecatLock_, () -> {
+                soem_.ecx_statecheck(context_, slave, STATE_OPERATIONAL, SoemEtherCATType.EC_TIMEOUTRET);
+                if (sl.state.get() == STATE_NONE) {
+                    handleSlaveLost(sl);
+                    return true;
+                }
+                return false;
+            }));
+            if (lost) {
                 notifyListeners(listener -> listener.errorLostSoemEcatCheck(slave));
             }
         }
@@ -332,9 +362,24 @@ public class SoemEcatCheck extends Service<Void> {
      * @param event the call to do on every listener
      */
     private void notifyListeners(Consumer<SoemPluginListener> event) {
-        if (isNotifyCheck_) {
+        if (!isNotifyCheck_) {
+            return;
+        }
+        if (listeners_ != null) {
+            for (SoemPluginListener listener : listeners_) {
+                try {
+                    event.accept(listener);
+                } catch (RuntimeException ex) {
+                    Console.writeStackTrace(SoemEcatCheck.class.getName(), ex);
+                }
+            }
+        } else if (eventListenerList_ != null) {
             for (SoemPluginListener listener : eventListenerList_.getListeners(SoemPluginListener.class)) {
-                event.accept(listener);
+                try {
+                    event.accept(listener);
+                } catch (RuntimeException ex) {
+                    Console.writeStackTrace(SoemEcatCheck.class.getName(), ex);
+                }
             }
         }
     }

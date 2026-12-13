@@ -55,7 +55,7 @@ public class Ladders extends Service<Void> {
     private Stage stage_;
     private List<Image> icons_;
     private LadderCommand ladderCommand_;
-    private int historyGeneration_;
+    private volatile int historyGeneration_;
     /**
      * the registrations of the ladders : the web page which runs the javascript of the scripts and
      * the addresses of the slaves of a soem bus
@@ -95,6 +95,7 @@ public class Ladders extends Service<Void> {
     private final AtomicBoolean resetCycleStatsRequested_ = new AtomicBoolean(false);
     private volatile Soem hostSoem_;
     private volatile LadderCycleTask activeCycleTask_;
+    private long runGeneration_ = 0L;
     private volatile long idealCycleTime_;
     private volatile long lastCycleTime_, minCycleTime_, maxCycleTime_;
     private volatile boolean isCycling_, isChanged_, hasStepped_;
@@ -131,10 +132,9 @@ public class Ladders extends Service<Void> {
         ladders_ = null;
         laddersSize_ = 0;
         ioStore_ = new LadderIoStore(lock_);
-        register_ = new LadderRegister(ioStore_, (address) -> {
-            treeTableIo_.getRoot().getChildren().get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).getChildren()
-                    .add(new TreeItem<>(new LadderTreeTableIo(address)));
-        }, this::reportError);
+        register_ = new LadderRegister(ioStore_,
+                address -> addTreeTableIoRow(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX, address, 0.0),
+                this::reportError);
         tabs_ = new LadderTabs(this);
         keyHandler_ = new LadderKeyHandler(this);
         fileActions_ = new LadderFileActions(this);
@@ -568,23 +568,30 @@ public class Ladders extends Service<Void> {
         }
     }
 
+    private synchronized void invalidateActiveCycleTask() {
+        activeCycleTask_ = null;
+        isCycling_ = false;
+        runGeneration_++;
+    }
+
     /**
      * clear the io, the tabs and the history of the editor : the cycle of the ladder is stopped
      * before the maps which the cycle reads are cleared
      */
     void allClear() {
         stopLadder();
+        invalidateActiveCycleTask();
 
         // wait the end of the current cycle and clear the io of the cycle
         synchronized (lock_) {
             register_.clearSoem();
             ioStore_.clear();
+            telemetry_.clearWritableBounds();
             ladders_ = null;
             laddersSize_ = 0;
         }
         hasStepped_ = false;
         telemetry_.resetCycleStats();
-        telemetry_.clearWritableBounds();
         updateCycleTimes(0L, 0L, 0L);
 
         tabLadder_.getTabs().clear();
@@ -1307,6 +1314,7 @@ public class Ladders extends Service<Void> {
         // not done yet : the cycle of the ladder would be started twice
         hasStepped_ = false;
         isCycling_ = true;
+        final long startGeneration = ++runGeneration_;
         notifyStatus(statusTracker_.onRunStarted());
         if (Platform.isFxApplicationThread()) {
             if (!startLadder()) {
@@ -1318,7 +1326,7 @@ public class Ladders extends Service<Void> {
             try {
                 Platform.runLater(() -> {
                     synchronized (this) {
-                        if (!isCycling_) {
+                        if (!isCycling_ || (runGeneration_ != startGeneration)) {
                             return;
                         }
                         if (!startLadder()) {
@@ -1359,19 +1367,32 @@ public class Ladders extends Service<Void> {
     }
 
     public void stopLadder() {
-        if (isCycling_) {
+        final boolean wasCycling;
+        final long stopGeneration;
+        synchronized (this) {
+            wasCycling = isCycling_;
+            if (!wasCycling) {
+                return;
+            }
             isCycling_ = false;
-            // wait the end of the current cycle : never block the javafx application thread
-            if (Platform.isFxApplicationThread()) {
-                cancel();
-            } else {
-                try {
-                    Platform.runLater(this::cancel);
-                } catch (IllegalStateException ignored) {
-                }
-                if (!awaitCycleStop(cycleStopTimeoutMillis())) {
-                    writeLog(I18n.get("log.ladder.cycleStillRunning"), true);
-                }
+            stopGeneration = ++runGeneration_;
+        }
+        // wait the end of the current cycle : never block the javafx application thread
+        if (Platform.isFxApplicationThread()) {
+            cancel();
+        } else {
+            try {
+                Platform.runLater(() -> {
+                    synchronized (this) {
+                        if (runGeneration_ == stopGeneration) {
+                            cancel();
+                        }
+                    }
+                });
+            } catch (IllegalStateException ignored) {
+            }
+            if (!awaitCycleStop(cycleStopTimeoutMillis())) {
+                writeLog(I18n.get("log.ladder.cycleStillRunning"), true);
             }
         }
     }
@@ -1538,9 +1559,12 @@ public class Ladders extends Service<Void> {
         if (ioStore_.isEmpty()) {
             throw new IllegalStateException(I18n.get("log.ladder.ioEmpty"));
         }
+        LadderTelemetry.ActionResult result;
         synchronized (lock_) {
-            return telemetry_.applySafeAction(actionJson, this::setGlobalValuesAtomic);
+            result = telemetry_.applySafeActionDeferredNotify(actionJson, this::setGlobalValuesAtomic);
         }
+        telemetry_.notifyListener(result.eventJson());
+        return result.responseJson();
     }
 
     public String startTrace(String optionsJson) {

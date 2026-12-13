@@ -769,6 +769,10 @@ public class SoemPlugin implements WebViewerPlugin, SoemPluginListener {
     @Override
     public void state(Worker.State state) {
         state_ = state;
+        if ((state == Worker.State.SCHEDULED) || (state == Worker.State.RUNNING)) {
+            func_.clear();
+            soem_.setNotifyCheck(false);
+        }
     }
 
     @Override

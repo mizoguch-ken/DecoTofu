@@ -354,4 +354,49 @@ class LadderIoStoreTest {
         assertFalse(store.io(g, "X0").isLdRising());
         assertFalse(store.getScriptIoMap().get(g).containsKey("X0"));
     }
+
+    @Test
+    void concurrentClearAndReadsOrWritesNeverThrowIndexOutOfBounds() throws Exception {
+        Object lock = new Object();
+        LadderIoStore store = new LadderIoStore(lock);
+        java.util.concurrent.atomic.AtomicReference<Throwable> error = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        Thread mutator = new Thread(() -> {
+            try {
+                for (int i = 0; i < 400; i++) {
+                    store.addGlobalRow();
+                    store.addLadderRow(LADDER_IDX);
+                    store.setScript(LADDER_IDX, "L0", i);
+                    store.removeLadderRow(LADDER_IDX);
+                    store.clear();
+                }
+            } catch (Throwable t) {
+                error.compareAndSet(null, t);
+            } finally {
+                stop.set(true);
+            }
+        });
+        Thread readerWriter = new Thread(() -> {
+            try {
+                while (!stop.get()) {
+                    store.createIo(LADDER_IDX, "L0");
+                    store.io(LADDER_IDX, "L0");
+                    store.globalIo("X0");
+                    store.value(LADDER_IDX, "L0");
+                    store.hasComment(LADDER_IDX, "L0");
+                    store.comment(LADDER_IDX, "L0");
+                    store.setDirect(LADDER_IDX, "L0", 1.0);
+                    store.setInitialValue(LADDER_IDX, "L0", 2.0);
+                }
+            } catch (Throwable t) {
+                error.compareAndSet(null, t);
+            }
+        });
+        mutator.start();
+        readerWriter.start();
+        mutator.join(5000);
+        readerWriter.join(5000);
+        assertNull(error.get());
+    }
 }

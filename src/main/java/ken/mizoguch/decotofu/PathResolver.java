@@ -200,6 +200,14 @@ public class PathResolver {
         return resolvePagePath(applicationClass, path, APPLICATION_MARKERS);
     }
 
+    /**
+     * Rejects UNC paths ({@code \\server\share} or {@code //server/share}) across all
+     * platforms so untrusted or page-supplied paths cannot trigger SMB/NTLM credential
+     * leakage or remote library/file loading.
+     *
+     * @param path raw path string
+     * @return {@code true} if the path starts with a UNC prefix
+     */
     private static boolean isUncPath(String path) {
         if (path.length() < 2) {
             return false;

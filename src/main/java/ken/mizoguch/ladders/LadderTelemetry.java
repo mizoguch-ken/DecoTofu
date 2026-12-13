@@ -53,6 +53,9 @@ class LadderTelemetry {
     private record BufferedEvent(long seq, String json, String observation) {
     }
 
+    record ActionResult(String responseJson, String eventJson) {
+    }
+
     private final Object lock_ = new Object();
     private final AtomicLong cycleCount_ = new AtomicLong(0L);
     private final Map<String, Double> lastValues_ = new HashMap<>();
@@ -378,13 +381,14 @@ class LadderTelemetry {
                     String comment = ((globalComments != null) && (globalComments.get(addr) != null))
                             ? globalComments.get(addr)
                             : io.getComment();
+                    LadderIo.Snapshot snap = io.readSnapshot();
                     JsonObject item = new JsonObject();
                     item.addProperty("address", addr);
                     item.addProperty("comment", (comment != null) ? comment : "");
-                    addFiniteNumber(item, "value", io.getValue());
-                    item.addProperty("ld", io.isLd());
-                    item.addProperty("rising", io.isLdRising());
-                    item.addProperty("falling", io.isLdFalling());
+                    addFiniteNumber(item, "value", snap.value());
+                    item.addProperty("ld", snap.ld());
+                    item.addProperty("rising", snap.rising());
+                    item.addProperty("falling", snap.falling());
                     ioArr.add(item);
                 }
             }
@@ -600,6 +604,12 @@ class LadderTelemetry {
     }
 
     String applySafeAction(String actionJson, Consumer<Map<String, Double>> batchWriter) {
+        ActionResult result = applySafeActionDeferredNotify(actionJson, batchWriter);
+        notifyListener(result.eventJson());
+        return result.responseJson();
+    }
+
+    ActionResult applySafeActionDeferredNotify(String actionJson, Consumer<Map<String, Double>> batchWriter) {
         if (batchWriter == null) {
             throw new IllegalStateException(I18n.get("log.telemetry.ioWriterUnavailable"));
         }
@@ -690,7 +700,6 @@ class LadderTelemetry {
                 rejectEv.addProperty("note", fullNote);
                 rejectEventJson = appendBufferedEventLocked(seq, rejectEv);
             }
-            notifyListener(rejectEventJson);
 
             JsonObject out = new JsonObject();
             out.addProperty("applied", false);
@@ -699,7 +708,7 @@ class LadderTelemetry {
             if (inferenceId != null) {
                 out.addProperty("inferenceId", inferenceId);
             }
-            return GSON.toJson(out);
+            return new ActionResult(GSON.toJson(out), rejectEventJson);
         }
 
         batchWriter.accept(validated);
@@ -733,7 +742,6 @@ class LadderTelemetry {
             lastActionInferenceId_ = inferenceId;
             actionEventJson = appendBufferedEventLocked(seq, ev);
         }
-        notifyListener(actionEventJson);
 
         JsonObject out = new JsonObject();
         out.addProperty("applied", true);
@@ -743,7 +751,7 @@ class LadderTelemetry {
         if (inferenceId != null) {
             out.addProperty("inferenceId", inferenceId);
         }
-        return GSON.toJson(out);
+        return new ActionResult(GSON.toJson(out), actionEventJson);
     }
 
     String setValues(String valuesJson, BiConsumer<String, Double> writer) {

@@ -392,6 +392,17 @@ public class LaddersPlugin implements WebViewerPlugin {
                 : null;
     }
 
+    private static void runOnFx(Runnable action) {
+        if (Platform.isFxApplicationThread()) {
+            action.run();
+        } else {
+            try {
+                Platform.runLater(action);
+            } catch (IllegalStateException ignored) {
+            }
+        }
+    }
+
     /**
      *
      * @return
@@ -405,7 +416,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void show() {
         if (stage_ != null) {
-            stage_.show();
+            runOnFx(stage_::show);
         }
     }
 
@@ -414,7 +425,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void hide() {
         if (stage_ != null) {
-            stage_.hide();
+            runOnFx(stage_::hide);
         }
     }
 
@@ -431,7 +442,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void requestFocus() {
         if (stage_ != null) {
-            stage_.requestFocus();
+            runOnFx(stage_::requestFocus);
         }
     }
 
@@ -445,7 +456,7 @@ public class LaddersPlugin implements WebViewerPlugin {
 
     public void setTitle(String title) {
         if (stage_ != null) {
-            stage_.setTitle(title);
+            runOnFx(() -> stage_.setTitle(title));
         }
     }
 
@@ -463,7 +474,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setWidth(double value) {
         if (stage_ != null) {
-            stage_.setWidth(value);
+            runOnFx(() -> stage_.setWidth(value));
         }
     }
 
@@ -481,7 +492,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setMinWidth(double value) {
         if (stage_ != null) {
-            stage_.setMinWidth(value);
+            runOnFx(() -> stage_.setMinWidth(value));
         }
     }
 
@@ -499,7 +510,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setMaxWidth(double value) {
         if (stage_ != null) {
-            stage_.setMaxWidth(value);
+            runOnFx(() -> stage_.setMaxWidth(value));
         }
     }
 
@@ -517,7 +528,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setHeight(double value) {
         if (stage_ != null) {
-            stage_.setHeight(value);
+            runOnFx(() -> stage_.setHeight(value));
         }
     }
 
@@ -535,7 +546,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setMinHeight(double value) {
         if (stage_ != null) {
-            stage_.setMinHeight(value);
+            runOnFx(() -> stage_.setMinHeight(value));
         }
     }
 
@@ -553,7 +564,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setMaxHeight(double value) {
         if (stage_ != null) {
-            stage_.setMaxHeight(value);
+            runOnFx(() -> stage_.setMaxHeight(value));
         }
     }
 
@@ -571,7 +582,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setOpacity(double value) {
         if (stage_ != null) {
-            stage_.setOpacity(value);
+            runOnFx(() -> stage_.setOpacity(value));
         }
     }
 
@@ -589,7 +600,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setAlwaysOnTop(boolean state) {
         if (stage_ != null) {
-            stage_.setAlwaysOnTop(state);
+            runOnFx(() -> stage_.setAlwaysOnTop(state));
         }
     }
 
@@ -607,7 +618,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setMaximized(boolean state) {
         if (stage_ != null) {
-            stage_.setMaximized(state);
+            runOnFx(() -> stage_.setMaximized(state));
         }
     }
 
@@ -625,7 +636,7 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setX(double value) {
         if (stage_ != null) {
-            stage_.setX(value);
+            runOnFx(() -> stage_.setX(value));
         }
     }
 
@@ -643,19 +654,19 @@ public class LaddersPlugin implements WebViewerPlugin {
      */
     public void setY(double value) {
         if (stage_ != null) {
-            stage_.setY(value);
+            runOnFx(() -> stage_.setY(value));
         }
     }
 
     public void toBack() {
         if (stage_ != null) {
-            stage_.toBack();
+            runOnFx(stage_::toBack);
         }
     }
 
     public void toFront() {
         if (stage_ != null) {
-            stage_.toFront();
+            runOnFx(stage_::toFront);
         }
     }
 
@@ -997,8 +1008,10 @@ public class LaddersPlugin implements WebViewerPlugin {
             synchronized (traceNotifyLock_) {
                 traceCallback_ = null;
                 pendingTraceEvents_.clear();
+                if (ladders_ != null) {
+                    ladders_.getTelemetry().setEventListener(null);
+                }
             }
-            ladders_.getTelemetry().setEventListener(null);
             return true;
         }
         String trimmed = callbackName.trim();
@@ -1012,8 +1025,10 @@ public class LaddersPlugin implements WebViewerPlugin {
         }
         synchronized (traceNotifyLock_) {
             traceCallback_ = trimmed;
+            if (ladders_ != null) {
+                ladders_.getTelemetry().setEventListener(this::enqueueTraceEvent);
+            }
         }
-        ladders_.getTelemetry().setEventListener(this::enqueueTraceEvent);
         return true;
     }
 
@@ -1063,6 +1078,13 @@ public class LaddersPlugin implements WebViewerPlugin {
         WebEngine engine = webEngine_;
         if ((engine != null) && (state_ == Worker.State.SUCCEEDED)) {
             for (String evJson : batch) {
+                String activeCallback;
+                synchronized (traceNotifyLock_) {
+                    activeCallback = traceCallback_;
+                }
+                if (!callback.equals(activeCallback) || (state_ != Worker.State.SUCCEEDED)) {
+                    break;
+                }
                 try {
                     engine.executeScript(callback + "(" + LadderTelemetry.GSON.toJson(evJson) + ");");
                 } catch (RuntimeException ex) {
@@ -1100,9 +1122,9 @@ public class LaddersPlugin implements WebViewerPlugin {
             synchronized (traceNotifyLock_) {
                 traceCallback_ = null;
                 pendingTraceEvents_.clear();
-            }
-            if (ladders_ != null) {
-                ladders_.getTelemetry().setEventListener(null);
+                if (ladders_ != null) {
+                    ladders_.getTelemetry().setEventListener(null);
+                }
             }
         }
         if (ladders_ != null) {
@@ -1117,9 +1139,11 @@ public class LaddersPlugin implements WebViewerPlugin {
         synchronized (traceNotifyLock_) {
             traceCallback_ = null;
             pendingTraceEvents_.clear();
+            if (ladders_ != null) {
+                ladders_.getTelemetry().setEventListener(null);
+            }
         }
         if (ladders_ != null) {
-            ladders_.getTelemetry().setEventListener(null);
             ladders_.unregister(webEngine_);
         }
     }

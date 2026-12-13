@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import ken.mizoguch.console.Console;
@@ -77,6 +78,8 @@ public class JavaLibrary {
     private static final String DEFAULT_LIBRARY_PATH = System.getProperty("java.library.path", "");
     private static final List<Path> PATHS = new ArrayList<>();
     private static final List<String> LIBS = new ArrayList<>();
+    private static final List<Path> EXTRACT_ROOTS = new ArrayList<>();
+    private static final AtomicBoolean SHUTDOWN_HOOK_REGISTERED = new AtomicBoolean(false);
     private static Path extractRoot;
 
     /**
@@ -124,7 +127,7 @@ public class JavaLibrary {
         return PATHS.stream().anyMatch((t) -> (t.equals(path)));
     }
 
-    private static synchronized Path getExtractRoot() throws IOException {
+    static synchronized Path getExtractRoot() throws IOException {
         if ((extractRoot == null) || !Files.isDirectory(extractRoot)) {
             if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
                 extractRoot = Files.createTempDirectory("decotofu-lib-",
@@ -132,10 +135,45 @@ public class JavaLibrary {
             } else {
                 extractRoot = Files.createTempDirectory("decotofu-lib-");
             }
-            final Path rootToClean = extractRoot;
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> deleteRecursivelyBestEffort(rootToClean)));
+            EXTRACT_ROOTS.add(extractRoot);
+            ensureShutdownHookRegistered();
         }
         return extractRoot;
+    }
+
+    private static void ensureShutdownHookRegistered() {
+        if (SHUTDOWN_HOOK_REGISTERED.compareAndSet(false, true)) {
+            try {
+                Runtime.getRuntime().addShutdownHook(
+                        new Thread(JavaLibrary::cleanupExtractRoots, "decotofu-lib-cleanup"));
+            } catch (IllegalStateException ignored) {
+                // VM shutdown already in progress
+            }
+        }
+    }
+
+    private static void cleanupExtractRoots() {
+        List<Path> roots;
+        synchronized (JavaLibrary.class) {
+            roots = new ArrayList<>(EXTRACT_ROOTS);
+            EXTRACT_ROOTS.clear();
+            extractRoot = null;
+        }
+        for (Path root : roots) {
+            deleteRecursivelyBestEffort(root);
+        }
+    }
+
+    static boolean isShutdownHookRegisteredForTest() {
+        return SHUTDOWN_HOOK_REGISTERED.get();
+    }
+
+    static synchronized int trackedExtractRootCountForTest() {
+        return EXTRACT_ROOTS.size();
+    }
+
+    static synchronized void resetExtractRootRefForTest() {
+        extractRoot = null;
     }
 
     private static void deleteRecursivelyBestEffort(Path root) {

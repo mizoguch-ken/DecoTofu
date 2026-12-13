@@ -19,8 +19,13 @@ import netscape.javascript.JSException;
  */
 public class LadderIo {
 
-    private volatile WebEngine webEngine_;
-    private volatile Worker.State state_;
+    private record WebEngineBinding(WebEngine engine, Worker.State state) {
+    }
+
+    record Snapshot(double value, boolean ld, boolean rising, boolean falling) {
+    }
+
+    private volatile WebEngineBinding webBinding_ = new WebEngineBinding(null, Worker.State.READY);
     private volatile Consumer<String> errorListener_;
 
     private volatile String address_, comment_;
@@ -53,8 +58,6 @@ public class LadderIo {
      * @param address
      */
     public LadderIo(String address) {
-        webEngine_ = null;
-        state_ = null;
         address_ = address;
         comment_ = "";
         errorListener_ = null;
@@ -85,8 +88,11 @@ public class LadderIo {
      * @param state
      */
     public void setWebEngineState(WebEngine webEngine, Worker.State state) {
-        webEngine_ = webEngine;
-        state_ = state;
+        webBinding_ = new WebEngineBinding(webEngine, state);
+    }
+
+    synchronized Snapshot readSnapshot() {
+        return new Snapshot(value_, isLd_, isLdRising_, isLdFalling_);
     }
 
     /**
@@ -751,7 +757,8 @@ public class LadderIo {
      * @return
      */
     public boolean setScript(String script) {
-        if ((webEngine_ == null) || (script == null) || script.isEmpty()) {
+        WebEngineBinding binding = webBinding_;
+        if ((binding.engine() == null) || (script == null) || script.isEmpty()) {
             return false;
         }
         clearDefaultLd();
@@ -782,8 +789,9 @@ public class LadderIo {
                         script_.setLength(0);
                     }
                     if (executeScript.length() > 0) {
-                        WebEngine webEngine = webEngine_;
-                        if ((webEngine != null) && (state_ == Worker.State.SUCCEEDED)) {
+                        WebEngineBinding activeBinding = webBinding_;
+                        WebEngine webEngine = activeBinding.engine();
+                        if ((webEngine != null) && (activeBinding.state() == Worker.State.SUCCEEDED)) {
                             try {
                                 Object scriptResult = webEngine.executeScript(executeScript);
                                 setScriptValue(scriptResult);

@@ -108,5 +108,10 @@ class SoemPluginTest {
         assertTrue(notifyState[0]);
         notifyPlugin.setNotifyErrorLost(null);
         assertFalse(notifyState[0]);
+
+        notifyPlugin.setNotifyErrorLost("onLost");
+        assertTrue(notifyState[0]);
+        notifyPlugin.state(javafx.concurrent.Worker.State.RUNNING);
+        assertFalse(notifyState[0]);
     }
 }

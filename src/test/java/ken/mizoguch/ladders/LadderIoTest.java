@@ -409,4 +409,22 @@ class LadderIoTest {
         assertTrue(lpf.setValueLowPassFilter(true, 55.0, 90.0, 10_000_000L));
         assertEquals(55.0, lpf.getValue(), 1e-6);
     }
+
+    @Test
+    void readSnapshotReturnsMutuallyConsistentValueAndFlags() {
+        LadderIo io = new LadderIo("SNAP0");
+        io.setValue(1.0);
+        LadderIo.Snapshot s1 = io.readSnapshot();
+        assertEquals(1.0, s1.value(), 1e-9);
+        assertTrue(s1.ld());
+        assertTrue(s1.rising());
+        assertFalse(s1.falling());
+
+        io.setValue(0.0);
+        LadderIo.Snapshot s2 = io.readSnapshot();
+        assertEquals(0.0, s2.value(), 1e-9);
+        assertFalse(s2.ld());
+        assertFalse(s2.rising());
+        assertTrue(s2.falling());
+    }
 }

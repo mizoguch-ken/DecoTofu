@@ -56,6 +56,10 @@ public final class WebSslTrust {
     /**
      * Installs the merged JVM + OS {@link SSLContext} as the JVM default once when enabled.
      *
+     * <p>Evaluation is intentionally one-shot at startup ({@code INITIALIZED} latches on the first
+     * call from {@code main()}/{@code start()}); subsequent calls return the cached
+     * {@code installed_} status without re-reading system properties.
+     *
      * @return {@code true} if the merged trust store is installed
      */
     public static synchronized boolean installDefaultIfEnabled() {
