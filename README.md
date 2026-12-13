@@ -180,7 +180,7 @@ Declared in [pom.xml](pom.xml) (JavaFX modules are resolved from the JDK via `mo
   * `ISOLATED`: Popup `WebViewer` creates a dedicated instance via `createPopupInstance()`, owns its lifecycle, and closes it when the popup closes.
   * `NONE`: Excluded from popup windows.
 * **Official Plug-ins ([WebPlugins](https://github.com/mizoguch-ken/WebPlugins))**:
-  * `SHARED`: `CapAiClient.jar` (`capaiclient`), `CapAiClient2.jar` (`capaiclient2`), `CapAiClient3.jar` (`capaiclient3`), `CapAiServer.jar` (`capaiserver`), `OnlineArt.jar` (`onlineArt`), `Serial.jar` (`serial`), `WebCam.jar` (`webcam`).
+  * `SHARED`: `CapAiClient.jar` (`capaiclient`), `CapAiServer.jar` (`capaiserver`), `OnlineArt.jar` (`onlineArt`), `Serial.jar` (`serial`), `WebCam.jar` (`webcam`) — `CapAiClient`, `CapAiServer`, and `Serial` support multiple independent instances via `create(id)` / `create()` / `get(id)` / `has(id)` / `list()` / `remove(id)` / `closeAll()`.
   * `ISOLATED`: `Db.jar` (`db`, local-origin gated), `Dbg.jar` (`dbg`), `File.jar` (`file`), `Ftp.jar` (`ftp`), `Jasper.jar` (`jasper`, local-origin gated), `Llm.jar` (`llm`), `Printer.jar` (`printer`), `WebAuto.jar` (`webauto`).
   * Every official plug-in exposes `<plugin>.licenses()` (and most expose `lastError()` / `status()`).
 
