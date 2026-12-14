@@ -12,11 +12,15 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 import java.util.stream.Collectors;
+import javafx.application.Platform;
 import javafx.concurrent.Worker;
 import javafx.scene.image.Image;
 import javafx.scene.web.WebEngine;
@@ -28,6 +32,8 @@ import ken.mizoguch.ladders.LadderTheme;
 import ken.mizoguch.ladders.LaddersPlugin;
 import ken.mizoguch.soem.Soem;
 import ken.mizoguch.soem.SoemPlugin;
+import ken.mizoguch.webviewer.dbg.Dbg;
+import ken.mizoguch.webviewer.plugin.WebViewerDebugHost;
 import ken.mizoguch.webviewer.plugin.WebViewerPlugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -44,9 +50,10 @@ class WebViewerTest {
     private static final List<String> INIT_ORDER = new ArrayList<>();
     private static final List<String> CLOSE_ORDER = new ArrayList<>();
     private static final List<Worker.State> FIRST_STATES = new ArrayList<>();
-    private static final List<String> FIRST_THEMES = new ArrayList<>();
+    private static final List<String> FIRST_THEMES = new CopyOnWriteArrayList<>();
     private static final List<Worker.State> SECOND_STATES = new ArrayList<>();
     private static int duplicateInitializeCalls;
+    private static int duplicateDbgInitializeCalls;
     private static int duplicateCloseCalls;
     private static ClassLoader capturedCtorTccl;
     private static ClassLoader capturedInitTccl;
@@ -59,6 +66,7 @@ class WebViewerTest {
         FIRST_THEMES.clear();
         SECOND_STATES.clear();
         duplicateInitializeCalls = 0;
+        duplicateDbgInitializeCalls = 0;
         duplicateCloseCalls = 0;
         capturedCtorTccl = null;
         capturedInitTccl = null;
@@ -149,6 +157,27 @@ class WebViewerTest {
         @Override
         public void close() {
             duplicateCloseCalls++;
+        }
+    }
+
+    public static final class DuplicateDbgJarPlugin extends AbstractStubPlugin {
+
+        @Override
+        public void initialize(WebViewerPlugin webViewer) {
+            duplicateDbgInitializeCalls++;
+        }
+
+        @Override
+        public String functionName() {
+            return "dbg";
+        }
+
+        @Override
+        public void state(Worker.State state) {
+        }
+
+        @Override
+        public void close() {
         }
     }
 
@@ -427,6 +456,8 @@ class WebViewerTest {
             assertEquals("dark", viewer.theme());
             assertEquals(LadderTheme.resolveStylesheetUrl(LadderTheme.DARK), viewer.themeStylesheetUrl());
 
+            flushFxIfRunning();
+            FIRST_THEMES.clear();
             viewer.dispatchPluginThemeChanged(viewer.theme());
             assertEquals(List.of("dark"), FIRST_THEMES);
             assertDoesNotThrow(() -> viewer.notifyPopupLanguageChanged(Locale.JAPANESE));
@@ -744,6 +775,68 @@ class WebViewerTest {
             assertFalse(viewer.isLocalOrigin(), "Untrusted remote origin must clear local origin flag");
         } finally {
             viewer.cleanUpNonUi();
+        }
+    }
+
+    @Test
+    void builtInDbgRegistersBeforeExternalJarsIsolatesPopupsAndStaysSafeWhenUntrusted(@TempDir Path tempDir)
+            throws Exception {
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        Path pluginsDir = Files.createDirectory(webRoot.resolve("plugins"));
+        writeManifestPluginJar(pluginsDir.resolve("01-dup-dbg.jar"), DuplicateDbgJarPlugin.class.getName());
+
+        Dbg builtInDbg = new Dbg();
+        WebViewer mainViewer = new WebViewer();
+        mainViewer.setDbg(builtInDbg);
+        try {
+            mainViewer.startUp(null, null, webRoot);
+            assertEquals(0, duplicateDbgInitializeCalls, "External JAR colliding with built-in dbg must be skipped");
+            assertSame(builtInDbg, mainViewer.findPlugin("dbg"));
+            assertInstanceOf(WebViewerDebugHost.class, mainViewer.findPlugin("dbg"));
+
+            List<WebPluginManager.PluginRecord> mainRecords = mainViewer.getPluginRecords();
+            assertTrue(mainRecords.stream().anyMatch(r -> r.builtIn()
+                    && "dbg".equals(r.functionName())
+                    && (r.status() == WebPluginManager.PluginStatus.LOADED)));
+            assertTrue(mainRecords.stream().anyMatch(r -> !r.builtIn()
+                    && "dbg".equals(r.functionName())
+                    && (r.status() == WebPluginManager.PluginStatus.SKIPPED_DUPLICATE)));
+
+            WebViewer popupViewer = new WebViewer();
+            try {
+                popupViewer.startUpPopup(null, List.of(), webRoot, List.of(mainViewer.findPlugin("dbg")));
+                WebViewerPlugin popupDbg = popupViewer.findPlugin("dbg");
+                assertInstanceOf(Dbg.class, popupDbg);
+                assertNotSame(builtInDbg, popupDbg);
+                assertTrue(popupViewer.getPluginRecords().stream().anyMatch(r -> r.builtIn()
+                        && "dbg".equals(r.functionName())
+                        && (r.status() == WebPluginManager.PluginStatus.LOADED)
+                        && "isolated".equals(r.detail())));
+            } finally {
+                popupViewer.cleanUpNonUi();
+            }
+
+            assertEquals(Worker.State.CANCELLED,
+                    WebViewer.effectivePluginState(Worker.State.SUCCEEDED, "https://untrusted.example/page", webRoot));
+            assertDoesNotThrow(builtInDbg::onUntrustedPageLoaded);
+            assertSame(builtInDbg, mainViewer.findPlugin("dbg"));
+        } finally {
+            mainViewer.cleanUpNonUi();
+        }
+    }
+
+    private static void flushFxIfRunning() {
+        if (Platform.isFxApplicationThread()) {
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        try {
+            Platform.runLater(latch::countDown);
+            latch.await(5, TimeUnit.SECONDS);
+        } catch (IllegalStateException ignored) {
+            // JavaFX toolkit not running in this test process
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
         }
     }
 }

@@ -579,4 +579,78 @@ class WebPluginManagerTest {
         popupManager.closeAll(popupHost);
         assertEquals(List.of("close:isoB-popup", "close:isoA-popup"), EVENTS);
     }
+
+    private static final class SameNameIsolatedPopupPlugin extends StubPlugin {
+
+        private final String fn_;
+        private WebViewerPlugin boundHost;
+
+        SameNameIsolatedPopupPlugin(String fn) {
+            fn_ = fn;
+        }
+
+        @Override
+        public PopupPolicy popupPolicy() {
+            return PopupPolicy.ISOLATED;
+        }
+
+        @Override
+        public WebViewerPlugin createPopupInstance() {
+            return new SameNameIsolatedPopupPlugin(fn_);
+        }
+
+        @Override
+        public void initialize(WebViewerPlugin webViewer) {
+            boundHost = webViewer;
+            EVENTS.add("init:" + fn_);
+        }
+
+        @Override
+        public String functionName() {
+            return fn_;
+        }
+
+        @Override
+        public void close() {
+            EVENTS.add("close:" + fn_);
+        }
+    }
+
+    @Test
+    void findPluginResolvesMainAndIsolatedPopupSiblingPlugins(@TempDir Path tempDir) throws Exception {
+        Path webRoot = Files.createDirectory(tempDir.resolve("web"));
+        Path pluginsDir = Files.createDirectory(webRoot.resolve("plugins"));
+        writeManifestJar(pluginsDir.resolve("01-gamma.jar"), ValidGammaJar.class.getName());
+
+        WebViewer mainHost = new WebViewer();
+        WebPluginManager mainManager = new WebPluginManager();
+        AtomicBoolean cleanedUp = new AtomicBoolean(false);
+        SameNameIsolatedPopupPlugin parentIso = new SameNameIsolatedPopupPlugin("webauto");
+        SharedPopupTestPlugin parentShared = new SharedPopupTestPlugin();
+        NonePopupTestPlugin parentNone = new NonePopupTestPlugin();
+
+        assertTrue(mainManager.registerBuiltIns(mainHost, List.of(parentIso, parentShared, parentNone), cleanedUp));
+        mainManager.loadExternalPlugins(mainHost, webRoot, cleanedUp);
+
+        assertSame(parentIso, mainManager.findPlugin("webauto"));
+        assertSame(parentShared, mainManager.findPlugin("sharedOne"));
+        assertNotNull(mainManager.findPlugin("gamma"));
+        assertNull(mainManager.findPlugin("unknown"));
+        assertNull(mainManager.findPlugin(""));
+        assertNull(mainManager.findPlugin("   "));
+        assertNull(mainManager.findPlugin(null));
+
+        WebViewer popupHost = new WebViewer();
+        popupHost.startUpPopup(null, List.of(), webRoot, mainManager.snapshotPlugins());
+        WebViewerPlugin popupWebAuto = popupHost.findPlugin("webauto");
+        assertNotNull(popupWebAuto);
+        assertNotSame(parentIso, popupWebAuto);
+        assertSame(popupHost, ((SameNameIsolatedPopupPlugin) popupWebAuto).boundHost);
+        assertSame(parentShared, popupHost.findPlugin("sharedOne"));
+        assertNull(popupHost.findPlugin("noneOne"));
+
+        cleanedUp.set(true);
+        popupHost.cleanUpNonUi();
+        mainManager.closeAll(mainHost);
+    }
 }

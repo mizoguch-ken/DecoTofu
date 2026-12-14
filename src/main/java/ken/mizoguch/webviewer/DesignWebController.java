@@ -68,6 +68,7 @@ import ken.mizoguch.ladders.Ladders;
 import ken.mizoguch.ladders.LaddersPlugin;
 import ken.mizoguch.soem.Soem;
 import ken.mizoguch.soem.SoemPlugin;
+import ken.mizoguch.webviewer.dbg.Dbg;
 
 /**
  * FXML Controller class
@@ -100,6 +101,8 @@ public class DesignWebController implements Initializable {
     @FXML
     private Button btnConsole;
     @FXML
+    private Button btnDevTools;
+    @FXML
     private Button btnPlugins;
     @FXML
     private Button btnZoomOut;
@@ -125,6 +128,8 @@ public class DesignWebController implements Initializable {
     private CheckMenuItem menuShowStatusBar;
     @FXML
     private MenuItem menuFindInPage;
+    @FXML
+    private MenuItem menuDevTools;
     @FXML
     private CheckMenuItem menuFullScreen;
     @FXML
@@ -178,6 +183,7 @@ public class DesignWebController implements Initializable {
     private volatile Ladders ladders_;
     private volatile DesignLaddersController laddersController_;
     private LaddersPlugin laddersPlugin_;
+    private Dbg dbgPlugin_;
 
     private Stage stage_;
     private volatile StageSettings stageSettings_;
@@ -258,7 +264,7 @@ public class DesignWebController implements Initializable {
                 \t\t\t<button onclick="if (window.stage) { stage.setLanguage('en'); syncLocale(); }">EN</button>
                 \t\t\t<button onclick="if (window.stage) { stage.setLanguage('ja'); syncLocale(); }">日本語</button>
                 \t\t</div>
-                \t\t<div id="hintText" class="hint">Shortcuts: F5 / Ctrl+R = Reload, Ctrl+F = Find, Ctrl+Shift+B = Toolbar, Ctrl+Shift+L = Ladders, Ctrl+Shift+M = SOEM, Ctrl+Shift+C = Console</div>
+                \t\t<div id="hintText" class="hint">Shortcuts: F5 / Ctrl+R = Reload, Ctrl+F = Find, F12 = DevTools, Ctrl+Shift+B = Toolbar, Ctrl+Shift+L = Ladders, Ctrl+Shift+M = SOEM, Ctrl+Shift+C = Console</div>
                 \t</div>
                 \t<script>
                 \t\tfunction syncLocale() {
@@ -503,6 +509,9 @@ public class DesignWebController implements Initializable {
                 stage_.setFullScreen(!stage_.isFullScreen());
                 event.consume();
             }
+        } else if (code == KeyCode.F12) {
+            toggleDevTools();
+            event.consume();
         } else if (code == KeyCode.ESCAPE) {
             if ((boxFindBar != null) && boxFindBar.isVisible()) {
                 hideFindBar();
@@ -539,6 +548,9 @@ public class DesignWebController implements Initializable {
                     event.consume();
                 } else if (code == KeyCode.B) {
                     setToolbarVisible(!toolbarVisible_, true);
+                    event.consume();
+                } else if (code == KeyCode.I) {
+                    toggleDevTools();
                     event.consume();
                 } else if ((code == KeyCode.EQUALS) || (code == KeyCode.PLUS)) {
                     zoomInShell();
@@ -662,6 +674,9 @@ public class DesignWebController implements Initializable {
         if (btnConsole != null) {
             btnConsole.setOnAction(e -> openConsoleViewer());
         }
+        if (btnDevTools != null) {
+            btnDevTools.setOnAction(e -> openDevTools());
+        }
         if (btnPlugins != null) {
             btnPlugins.setOnAction(e -> showPluginsWindow());
         }
@@ -689,6 +704,9 @@ public class DesignWebController implements Initializable {
         }
         if (menuFindInPage != null) {
             menuFindInPage.setOnAction(e -> showFindBar());
+        }
+        if (menuDevTools != null) {
+            menuDevTools.setOnAction(e -> openDevTools());
         }
         if (menuFullScreen != null) {
             menuFullScreen.setOnAction(e -> {
@@ -761,6 +779,32 @@ public class DesignWebController implements Initializable {
         String cssUrl = (lc != null) ? lc.getThemeStylesheetUrl()
                 : LadderTheme.resolveStylesheetUrl(currentTheme_);
         ConsoleViewerWindow.show(stage_, icons_, cssUrl);
+    }
+
+    private Dbg activeDbg() {
+        WebViewer viewer = webViewer_;
+        if ((viewer != null) && (viewer.findPlugin("dbg") instanceof Dbg registered)) {
+            return registered;
+        }
+        return dbgPlugin_;
+    }
+
+    private void openDevTools() {
+        Dbg dbg = activeDbg();
+        if (dbg != null) {
+            dbg.devtools();
+        }
+    }
+
+    private void toggleDevTools() {
+        Dbg dbg = activeDbg();
+        if (dbg != null) {
+            if (dbg.isDevtools()) {
+                dbg.devtoolsClose();
+            } else {
+                dbg.devtools();
+            }
+        }
     }
 
     private void showPluginsWindow() {
@@ -1305,6 +1349,10 @@ public class DesignWebController implements Initializable {
         }
         setTooltipText(btnConsole, I18n.get("web.toolbar.consoleTooltip"));
         updateConsoleButtonBadge();
+        if (btnDevTools != null) {
+            btnDevTools.setText(I18n.get("web.toolbar.devtools"));
+            setTooltipText(btnDevTools, I18n.get("web.toolbar.devtoolsTooltip"));
+        }
         if (btnPlugins != null) {
             btnPlugins.setText(I18n.get("web.toolbar.plugins"));
             setTooltipText(btnPlugins, I18n.get("web.toolbar.pluginsTooltip"));
@@ -1339,6 +1387,9 @@ public class DesignWebController implements Initializable {
         }
         if (menuFindInPage != null) {
             menuFindInPage.setText(I18n.get("web.menu.find"));
+        }
+        if (menuDevTools != null) {
+            menuDevTools.setText(I18n.get("web.menu.devtools"));
         }
         if (menuFullScreen != null) {
             menuFullScreen.setText(I18n.get("web.menu.fullScreen"));
@@ -1599,6 +1650,7 @@ public class DesignWebController implements Initializable {
         // stage settings
         stageSettingsPlugin_ = new StageSettingsPlugin();
         stageSettingsPlugin_.setShellHost(createShellHost());
+        dbgPlugin_ = new Dbg();
 
         // soem
         soem_ = new Soem();
@@ -1677,6 +1729,7 @@ public class DesignWebController implements Initializable {
         webViewer_.setStageSettings(stageSettingsPlugin_);
         webViewer_.setSoem(soemPlugin_);
         webViewer_.setLadders(laddersPlugin_);
+        webViewer_.setDbg(dbgPlugin_);
         webViewer_.setPdfHost(createMainPdfHost());
         webViewer_.setDownloadHost(downloadManager_);
         webViewer_.setNavigationStateListener(this::refreshShellState);
@@ -1785,6 +1838,7 @@ public class DesignWebController implements Initializable {
             if (webViewer != null) {
                 webViewer.cleanUp();
             }
+            dbgPlugin_ = null;
 
             // save properties
             persistCurrentProperties();
@@ -1853,6 +1907,7 @@ public class DesignWebController implements Initializable {
             if (webViewer != null) {
                 webViewer.cleanUpNonUi();
             }
+            dbgPlugin_ = null;
             persistCurrentProperties();
             Console.close();
             StageSettings settings = stageSettings_;

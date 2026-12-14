@@ -8,9 +8,11 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.jar.Attributes;
@@ -46,6 +48,7 @@ final class WebPluginManager {
 
     private final Object pluginLock_ = new Object();
     private final List<WebViewerPlugin> plugins_ = new ArrayList<>();
+    private final Map<String, WebViewerPlugin> pluginsByName_ = new HashMap<>();
     /**
      * Class loaders of the plugin jars: a loader has to stay open while its plugin is
      * used, because a plugin loads its own classes and resources lazily.
@@ -77,6 +80,12 @@ final class WebPluginManager {
             aborted = cleanedUp.get();
             if (!aborted) {
                 plugins_.addAll(initialized);
+                for (int i = 0, size = initialized.size(); i < size; i++) {
+                    String fn = builtInRecords.get(i).functionName();
+                    if (!fn.isEmpty()) {
+                        pluginsByName_.putIfAbsent(fn, initialized.get(i));
+                    }
+                }
                 records_.addAll(builtInRecords);
                 ownsPlugins_ = true;
             }
@@ -96,6 +105,7 @@ final class WebPluginManager {
             return;
         }
         List<WebViewerPlugin> popupPlugins = new ArrayList<>(parentPlugins.size());
+        List<String> popupPluginNames = new ArrayList<>(parentPlugins.size());
         List<WebViewerPlugin> createdPopupOwned = new ArrayList<>();
         List<PluginRecord> popupRecords = new ArrayList<>(parentPlugins.size());
         StageSettingsPlugin createdPopupSettings = null;
@@ -130,6 +140,7 @@ final class WebPluginManager {
                             popupHost, plugin, theme, isBuiltIn, popupRecords);
                     if (popupInstance != null) {
                         popupPlugins.add(popupInstance);
+                        popupPluginNames.add(safeFunctionName(popupInstance));
                         createdPopupOwned.add(popupInstance);
                         if (popupInstance instanceof StageSettingsPlugin popupStage) {
                             createdPopupSettings = popupStage;
@@ -137,10 +148,12 @@ final class WebPluginManager {
                     }
                 }
                 case SHARED -> {
+                    String fn = safeFunctionName(plugin);
                     popupPlugins.add(plugin);
+                    popupPluginNames.add(fn);
                     popupRecords.add(new PluginRecord(
                             plugin.getClass().getSimpleName(),
-                            safeFunctionName(plugin),
+                            fn,
                             "parent",
                             isBuiltIn,
                             PluginStatus.LOADED,
@@ -160,6 +173,12 @@ final class WebPluginManager {
             aborted = cleanedUp.get();
             if (!aborted) {
                 plugins_.addAll(popupPlugins);
+                for (int i = 0, size = popupPlugins.size(); i < size; i++) {
+                    String fn = popupPluginNames.get(i);
+                    if (!fn.isEmpty()) {
+                        pluginsByName_.putIfAbsent(fn, popupPlugins.get(i));
+                    }
+                }
                 popupOwnedPlugins_.addAll(createdPopupOwned);
                 records_.addAll(popupRecords);
                 if (createdPopupSettings != null) {
@@ -233,7 +252,8 @@ final class WebPluginManager {
     private static boolean isBuiltInPlugin(WebViewerPlugin plugin) {
         return (plugin instanceof StageSettingsPlugin)
                 || (plugin instanceof ken.mizoguch.soem.SoemPlugin)
-                || (plugin instanceof ken.mizoguch.ladders.LaddersPlugin);
+                || (plugin instanceof ken.mizoguch.ladders.LaddersPlugin)
+                || (plugin instanceof ken.mizoguch.webviewer.dbg.Dbg);
     }
 
     void loadExternalPlugins(WebViewerPlugin host, Path webPath, AtomicBoolean cleanedUp) throws IOException {
@@ -314,6 +334,9 @@ final class WebPluginManager {
                 synchronized (pluginLock_) {
                     if (!cleanedUp.get()) {
                         plugins_.add(webViewerPlugin);
+                        if ((fn != null) && !fn.isEmpty()) {
+                            pluginsByName_.putIfAbsent(fn, webViewerPlugin);
+                        }
                         pluginLoaders_.add(loader);
                         records_.add(new PluginRecord(
                                 mainClass, (fn != null) ? fn : "", jarName, false,
@@ -356,6 +379,16 @@ final class WebPluginManager {
     List<WebViewerPlugin> snapshotPlugins() {
         synchronized (pluginLock_) {
             return plugins_.isEmpty() ? List.of() : new ArrayList<>(plugins_);
+        }
+    }
+
+    WebViewerPlugin findPlugin(String functionName) {
+        if ((functionName == null) || functionName.isBlank()) {
+            return null;
+        }
+        String target = functionName.trim();
+        synchronized (pluginLock_) {
+            return pluginsByName_.get(target);
         }
     }
 
@@ -435,6 +468,7 @@ final class WebPluginManager {
             popupOwnedPlugins_.clear();
             popupStageSettings_ = null;
             plugins_.clear();
+            pluginsByName_.clear();
             loadersToClose = new ArrayList<>(pluginLoaders_);
             pluginLoaders_.clear();
             records_.clear();

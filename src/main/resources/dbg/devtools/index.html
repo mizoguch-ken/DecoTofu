@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title>DevTools</title>
+        <link rel="stylesheet" href="devtools.css">
+    </head>
+    <body class="theme-dark">
+        <div id="bar">
+            <div id="tabs">
+                <button class="tab on" id="tab-console" data-i18n="tab.console">Console</button>
+                <button class="tab" id="tab-elements" data-i18n="tab.elements">Elements</button>
+                <button class="tab" id="tab-sources" data-i18n="tab.sources">Sources</button>
+                <button class="tab" id="tab-network" data-i18n="tab.network">Network</button>
+                <button class="tab" id="tab-storage" data-i18n="tab.storage">Storage</button>
+                <button class="tab" id="tab-webauto" data-i18n="tab.webauto">WebAuto</button>
+                <button class="tab" id="tab-about" data-i18n="tab.about">About</button>
+            </div>
+            <div id="bar-right">
+                <select id="targetSelect" class="target-select hidden"></select>
+                <div id="metrics"></div>
+                <div id="state">...</div>
+                <button id="themeToggle" data-i18n="btn.theme">Theme</button>
+            </div>
+        </div>
+
+        <div class="panel" id="panel-console">
+            <div class="tools">
+                <input type="text" id="filter" class="grow" placeholder="filter" data-i18n-placeholder="ph.filter">
+                <select id="level">
+                    <option value="" data-i18n="level.all">all</option>
+                    <option value="log">log</option>
+                    <option value="info">info</option>
+                    <option value="warn">warn</option>
+                    <option value="error">error</option>
+                </select>
+                <label class="chk"><input type="checkbox" id="stamp"> <span data-i18n="console.time">time</span></label>
+                <button id="clear" data-i18n="btn.clear">Clear</button>
+                <button id="copyLog" data-i18n="btn.copy">Copy</button>
+                <button id="save" data-i18n="btn.save">Save</button>
+                <button id="exportLog" data-i18n="btn.export">Export...</button>
+                <span id="saved"></span>
+            </div>
+            <div class="list" id="log"></div>
+            <div id="repl">
+                <span class="prompt">&gt;</span>
+                <input type="text" id="ask" placeholder="an expression of the page" data-i18n-placeholder="ph.ask">
+            </div>
+        </div>
+
+        <div class="panel hidden" id="panel-elements">
+            <div class="tools">
+                <button id="point" data-i18n="btn.inspect">Inspect</button>
+                <button id="reload" data-i18n="btn.reload">Reload</button>
+                <input type="text" id="query" class="grow" placeholder="a selector of the page" data-i18n-placeholder="ph.query">
+                <button id="find" data-i18n="btn.find">Find</button>
+            </div>
+            <div id="crumbs"></div>
+            <div class="split" id="el-split">
+                <div class="list" id="tree"></div>
+                <div class="splitter" id="el-splitter"></div>
+                <div class="list" id="props"></div>
+            </div>
+        </div>
+
+        <div class="panel hidden" id="panel-sources">
+            <div class="tools">
+                <button id="srcReload" data-i18n="btn.reload">Reload</button>
+                <input type="text" id="srcFilter" class="grow" placeholder="filter" data-i18n-placeholder="ph.filter">
+                <input type="text" id="srcWord" class="grow" placeholder="a word of the sources" data-i18n-placeholder="ph.srcWord">
+                <button id="srcFind" data-i18n="btn.find">Find</button>
+            </div>
+            <div class="split" id="src-split">
+                <div class="list" id="srclist"></div>
+                <div class="splitter" id="src-splitter"></div>
+                <textarea id="srccode" spellcheck="false"></textarea>
+            </div>
+            <div class="tools">
+                <button id="srcApply" data-i18n="btn.srcApply">Write in the page</button>
+                <button id="srcRun" data-i18n="btn.srcRun">Run in the page</button>
+                <span id="srcNote" class="src grow"></span>
+            </div>
+            <div class="list half" id="srcfind"></div>
+        </div>
+
+        <div class="panel hidden" id="panel-network">
+            <div class="tools">
+                <input type="text" id="netFilter" class="grow" placeholder="filter" data-i18n-placeholder="ph.filter">
+                <select id="netKind">
+                    <option value="" data-i18n="net.kind.all">all kinds</option>
+                    <option value="xhr">xhr</option>
+                    <option value="fetch">fetch</option>
+                    <option value="js" data-i18n="net.kind.js">js of the page</option>
+                    <option value="css" data-i18n="net.kind.css">css of the page</option>
+                    <option value="img" data-i18n="net.kind.img">img of the page</option>
+                    <option value="iframe" data-i18n="net.kind.iframe">iframe of the page</option>
+                    <option value="media" data-i18n="net.kind.media">media of the page</option>
+                    <option value="file" data-i18n="net.kind.file">files of the engine</option>
+                </select>
+                <label class="chk"><input type="checkbox" id="netBad"> <span data-i18n="net.errorsOnly">errors only</span></label>
+                <button id="netFiles" data-i18n="btn.netFiles">Files of the page</button>
+                <button id="netClear" data-i18n="btn.clear">Clear</button>
+                <button id="netCopy" data-i18n="btn.copy">Copy</button>
+                <button id="netSave" data-i18n="btn.save">Save</button>
+                <button id="netExport" data-i18n="btn.export">Export...</button>
+            </div>
+            <div class="list" id="netlist">
+                <table class="grid">
+                    <thead>
+                        <tr><th data-i18n="net.col.time">Time</th><th data-i18n="net.col.method">Method</th><th data-i18n="net.col.url">URL</th><th data-i18n="net.col.status">Status</th><th data-i18n="net.col.kind">Kind</th><th data-i18n="net.col.ms">ms</th><th data-i18n="net.col.size">Size</th></tr>
+                    </thead>
+                    <tbody id="netbody"></tbody>
+                </table>
+            </div>
+            <div class="tools">
+                <span class="src" data-i18n="net.hint">the row of a request holds its answer when the user clicks it, and hides it again</span>
+            </div>
+        </div>
+
+        <div class="panel hidden" id="panel-storage">
+            <div class="tools">
+                <select id="area">
+                    <option value="local">localStorage</option>
+                    <option value="session">sessionStorage</option>
+                </select>
+                <button id="stReload" data-i18n="btn.reload">Reload</button>
+                <button id="stClear" data-i18n="btn.clear">Clear</button>
+                <span id="stNote"></span>
+            </div>
+            <div class="list" id="stlist">
+                <table class="grid">
+                    <thead>
+                        <tr><th data-i18n="storage.col.key">Key</th><th data-i18n="storage.col.value">Value</th><th></th></tr>
+                    </thead>
+                    <tbody id="stbody"></tbody>
+                </table>
+            </div>
+            <div class="tools">
+                <input type="text" id="stKey" class="grow" placeholder="key" data-i18n-placeholder="ph.key">
+                <input type="text" id="stValue" class="grow" placeholder="value" data-i18n-placeholder="ph.value">
+                <button id="stSet" data-i18n="btn.set">Set</button>
+            </div>
+
+            <div class="tools">
+                <span id="coNote"></span>
+                <button id="coReload" data-i18n="btn.cookies">Cookies</button>
+                <button id="coClear" data-i18n="btn.clear">Clear</button>
+            </div>
+            <div class="list half" id="colist">
+                <table class="grid">
+                    <thead>
+                        <tr><th data-i18n="storage.col.cookie">Cookie</th><th data-i18n="storage.col.value">Value</th><th></th></tr>
+                    </thead>
+                    <tbody id="cobody"></tbody>
+                </table>
+            </div>
+            <div class="tools">
+                <input type="text" id="coKey" class="grow" placeholder="cookie" data-i18n-placeholder="ph.cookie">
+                <input type="text" id="coValue" class="grow" placeholder="value" data-i18n-placeholder="ph.value">
+                <button id="coSet" data-i18n="btn.set">Set</button>
+            </div>
+        </div>
+
+        <div class="panel hidden" id="panel-webauto">
+            <div class="wa-banner hidden" id="waUnavailable" data-i18n="wa.unavailable">WebAuto plug-in is unavailable. Offline editing and JSON/JS export remain active.</div>
+            <div class="tools" id="waSessionBar">
+                <select id="waSession"></select>
+                <button id="waRefresh" data-i18n="wa.btn.refresh">Refresh</button>
+                <select id="waEngine">
+                    <option value="webview">WebView</option>
+                    <option value="cdp">Chrome/CDP</option>
+                </select>
+                <input type="text" id="waUrl" class="grow" placeholder="https://..." data-i18n-placeholder="wa.ph.url">
+                <button id="waGo" data-i18n="wa.btn.openGo">Open / Go</button>
+                <button id="waShow" data-i18n="wa.btn.show">Show</button>
+                <button id="waClose" data-i18n="wa.btn.close">Close</button>
+                <button id="waRecord" data-i18n="wa.btn.record">Record</button>
+                <button id="waPick" data-i18n="wa.btn.pick">Pick Element</button>
+                <button id="waSnapshot" data-i18n="wa.btn.snapshot">Snapshot</button>
+            </div>
+            <div class="tools" id="waRunBar">
+                <button id="waRunAll" data-i18n="wa.btn.runAll">Run All</button>
+                <button id="waRunFrom" data-i18n="wa.btn.runFrom">Run From</button>
+                <button id="waRunStep" data-i18n="wa.btn.runStep">Test Step</button>
+                <button id="waStop" data-i18n="wa.btn.stop">Stop</button>
+                <button id="waValidate" data-i18n="wa.btn.validate">Validate</button>
+                <button id="waImport" data-i18n="wa.btn.import">Import...</button>
+                <button id="waSaveJson" data-i18n="wa.btn.saveJson">Save JSON...</button>
+                <button id="waCopyJson" data-i18n="wa.btn.copyJson">Copy JSON</button>
+                <button id="waCopyJs" data-i18n="wa.btn.copyJs">Copy JS</button>
+                <span id="waStatus" class="src grow"></span>
+            </div>
+            <div class="wa-confirm hidden" id="waConfirmBar">
+                <span id="waConfirmText" class="grow"></span>
+                <button id="waConfirmYes" class="wa-yes" data-i18n="wa.btn.approve">Approve</button>
+                <button id="waConfirmNo" class="wa-no" data-i18n="wa.btn.deny">Deny</button>
+            </div>
+            <div class="split" id="wa-split">
+                <div id="waStepPane">
+                    <div class="tools">
+                        <input type="text" id="waName" class="grow" value="workflow" placeholder="workflow name" data-i18n-placeholder="wa.ph.workflowName">
+                        <label class="chk"><input type="checkbox" id="waAutoNav" checked> <span data-i18n="wa.autoNav">auto nav</span></label>
+                        <button id="waAddStep" data-i18n="wa.btn.addStep">+ Step</button>
+                        <button id="waClearSteps" data-i18n="btn.clear">Clear</button>
+                    </div>
+                    <div class="list" id="waStepList"></div>
+                </div>
+                <div class="splitter" id="wa-splitter"></div>
+                <div id="waEditorPane">
+                    <div class="wa-subtabs">
+                        <button class="wa-subtab on" id="waSubStep" data-i18n="wa.sub.step">Step</button>
+                        <button class="wa-subtab" id="waSubVars" data-i18n="wa.sub.vars">Vars</button>
+                        <button class="wa-subtab" id="waSubJson" data-i18n="wa.sub.json">JSON</button>
+                        <button class="wa-subtab" id="waSubJs" data-i18n="wa.sub.js">JS</button>
+                        <button class="wa-subtab" id="waSubOut" data-i18n="wa.sub.out">Output</button>
+                    </div>
+                    <div class="wa-subpane list" id="waPaneStep">
+                        <div id="waStepForm"></div>
+                        <div id="waCandidates"></div>
+                        <div id="waTestResult"></div>
+                    </div>
+                    <div class="wa-subpane hidden" id="waPaneVars">
+                        <div class="list">
+                            <table class="grid">
+                                <thead>
+                                    <tr><th data-i18n="storage.col.key">Key</th><th data-i18n="storage.col.value">Value</th><th></th></tr>
+                                </thead>
+                                <tbody id="waVarsBody"></tbody>
+                            </table>
+                        </div>
+                        <div class="tools">
+                            <input type="text" id="waVarKey" class="grow" placeholder="key" data-i18n-placeholder="ph.key">
+                            <input type="text" id="waVarVal" class="grow" placeholder="value" data-i18n-placeholder="ph.value">
+                            <button id="waVarAdd" data-i18n="wa.btn.addVar">Add Var</button>
+                        </div>
+                    </div>
+                    <div class="wa-subpane hidden" id="waPaneJson">
+                        <div class="tools">
+                            <button id="waApplyJson" data-i18n="wa.btn.applyJson">Apply JSON</button>
+                            <button id="waFormatJson" data-i18n="wa.btn.formatJson">Format</button>
+                            <span id="waJsonMsg" class="src grow"></span>
+                        </div>
+                        <textarea id="waJsonCode" spellcheck="false"></textarea>
+                    </div>
+                    <div class="wa-subpane hidden" id="waPaneJs">
+                        <div class="tools">
+                            <select id="waJsMode">
+                                <option value="workflow" data-i18n="wa.js.workflow">workflow().run (Workflow JSON)</option>
+                                <option value="page" data-i18n="wa.js.page">page().* (Sequential Actions)</option>
+                            </select>
+                            <button id="waJsCopyBtn" data-i18n="btn.copy">Copy</button>
+                        </div>
+                        <textarea id="waJsCode" readonly spellcheck="false"></textarea>
+                    </div>
+                    <div class="wa-subpane hidden" id="waPaneOut">
+                        <div class="tools">
+                            <button id="waOutClear" data-i18n="btn.clear">Clear</button>
+                        </div>
+                        <div class="list" id="waOutLog"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel hidden" id="panel-about">
+            <div class="list" id="about"></div>
+        </div>
+
+        <script src="devtools.js"></script>
+    </body>
+</html>

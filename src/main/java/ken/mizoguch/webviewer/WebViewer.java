@@ -41,6 +41,7 @@ import ken.mizoguch.decotofu.I18n;
 import ken.mizoguch.ladders.LadderTheme;
 import ken.mizoguch.ladders.LaddersPlugin;
 import ken.mizoguch.soem.SoemPlugin;
+import ken.mizoguch.webviewer.dbg.Dbg;
 import ken.mizoguch.webviewer.plugin.WebViewerPlugin;
 import netscape.javascript.JSException;
 import netscape.javascript.JSObject;
@@ -279,6 +280,7 @@ public final class WebViewer implements WebViewerPlugin {
     private volatile StageSettingsPlugin stageSettingsPlugin_;
     private volatile SoemPlugin soemPlugin_;
     private volatile LaddersPlugin laddersPlugin_;
+    private volatile Dbg dbgPlugin_;
     private final WebPluginManager pluginManager_ = new WebPluginManager();
     private final WebPopupManager popupManager_ = new WebPopupManager();
     private final JsErrorBridge jsErrorBridge_ = new JsErrorBridge();
@@ -414,6 +416,14 @@ public final class WebViewer implements WebViewerPlugin {
      */
     public void setLadders(LaddersPlugin laddersPlugin) {
         laddersPlugin_ = laddersPlugin;
+    }
+
+    /**
+     *
+     * @param dbgPlugin
+     */
+    public void setDbg(Dbg dbgPlugin) {
+        dbgPlugin_ = dbgPlugin;
     }
 
     public void setTheme(LadderTheme theme) {
@@ -644,7 +654,7 @@ public final class WebViewer implements WebViewerPlugin {
             homeLocation_ = webPath.resolve("index.html").toUri().toString();
         }
 
-        List<WebViewerPlugin> builtIns = new ArrayList<>(3);
+        List<WebViewerPlugin> builtIns = new ArrayList<>(4);
         StageSettingsPlugin stageSettings = stageSettingsPlugin_;
         if (stageSettings != null) {
             builtIns.add(stageSettings);
@@ -656,6 +666,10 @@ public final class WebViewer implements WebViewerPlugin {
         LaddersPlugin ladders = laddersPlugin_;
         if (ladders != null) {
             builtIns.add(ladders);
+        }
+        Dbg dbg = dbgPlugin_;
+        if (dbg != null) {
+            builtIns.add(dbg);
         }
 
         if (!pluginManager_.registerBuiltIns(this, builtIns, cleanedUp_)) {
@@ -935,6 +949,9 @@ public final class WebViewer implements WebViewerPlugin {
             }
             workerState_ = effectiveState;
             notifyPluginState(effectiveState);
+            if ((webEngine_ != null) && (findPlugin("dbg") instanceof Dbg dbg) && dbg.isDevtools()) {
+                dbg.onUntrustedPageLoaded();
+            }
             write(WebViewer.class.getName(), I18n.get("log.web.untrustedOrigin", location), false);
             notifyNavigationState();
             return;
@@ -1229,6 +1246,11 @@ public final class WebViewer implements WebViewerPlugin {
     @Override
     public boolean isLocalOrigin() {
         return pdfCoordinator_.isCurrentLocationLocal();
+    }
+
+    @Override
+    public WebViewerPlugin findPlugin(String functionName) {
+        return pluginManager_.findPlugin(functionName);
     }
 
     @Override

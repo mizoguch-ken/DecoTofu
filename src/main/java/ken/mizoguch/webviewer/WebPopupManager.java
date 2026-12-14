@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javafx.scene.Scene;
 import javafx.scene.control.Dialog;
 import javafx.scene.image.Image;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.web.PopupFeatures;
 import javafx.scene.web.WebEngine;
 import javafx.scene.web.WebView;
@@ -18,6 +20,7 @@ import javafx.stage.WindowEvent;
 import ken.mizoguch.console.Console;
 import ken.mizoguch.decotofu.I18n;
 import ken.mizoguch.ladders.LadderTheme;
+import ken.mizoguch.webviewer.dbg.Dbg;
 import ken.mizoguch.webviewer.plugin.WebViewerPlugin;
 
 /**
@@ -68,6 +71,19 @@ final class WebPopupManager {
 
         Scene popupScene = new Scene(view);
         LadderTheme.applyToScene(popupScene, theme);
+        popupScene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            KeyCode code = event.getCode();
+            boolean toggleShortcut = (code == KeyCode.F12)
+                    || (event.isShortcutDown() && event.isShiftDown() && !event.isAltDown() && (code == KeyCode.I));
+            if (toggleShortcut && (viewer.findPlugin("dbg") instanceof Dbg dbg)) {
+                if (dbg.isDevtools()) {
+                    dbg.devtoolsClose();
+                } else {
+                    dbg.devtools();
+                }
+                event.consume();
+            }
+        });
         stage.setScene(popupScene);
         if ((icons != null) && !icons.isEmpty()) {
             stage.getIcons().addAll(icons);

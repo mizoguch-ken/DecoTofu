@@ -21,6 +21,7 @@ Integrated industrial control, automation, ladder logic, EtherCAT master, and HM
   - [`window.stage` (`StageSettingsPlugin`)](#windowstage-stagesettingsplugin--main-window--メインウィンドウ制御)
   - [`window.ladders` (`LaddersPlugin`)](#windowladders-laddersplugin--ladder-window-plc-engine-telemetry--safe-actuation--ラダー制御)
   - [`window.soem` (`SoemPlugin`)](#windowsoem-soemplugin--ethercat-master--ethercat-マスタ制御)
+  - [`window.dbg` (`Dbg` DevTools)](#windowdbg-dbg-devtools--built-in-devtools--内蔵開発者ツール)
 - [Wiki & Examples / Wiki とサンプル](#wiki--examples--wiki-とサンプル)
 - [Licenses / ライセンス](#licenses--ライセンス)
 
@@ -89,8 +90,8 @@ java -jar target/DecoTofu.jar
   * **初期 HTML ページ (`web/index.html`)**: 起動時に自動読込されます。存在しない場合はテーマ連動の HTML5 初期画面が自動生成されます。
 * **WebViewer Shell & Keyboard Shortcuts**:
   * Navigation: Back (`Alt+Left`), Forward (`Alt+Right`), Smart Reload / Stop (`F5` / `Ctrl+R` / `Esc`), Home (`Alt+Home`), Open Local Page (`Open...`).
-  * Launchers & Tools: `Ladders` (`Ctrl+Shift+L`), `SOEM` (`Ctrl+Shift+M`), `Console` (`Ctrl+Shift+C` with unread error counter), `Plug-ins`, Find in Page (`Ctrl+F` with `Enter`/`Shift+Enter`/`Esc`), Zoom (`Ctrl+=` / `Ctrl+-` / `Ctrl+0` / `Ctrl+Scroll`, clamped `0.5`–`2.0`), Full Screen (`F11`), Toolbar toggle (`Ctrl+Shift+B`), Status Bar toggle, Light/Dark Theme toggle, Language (`Auto (System)` / `English` / `日本語`).
-  * **WebViewer シェルとショートカット**: 戻る (`Alt+Left`)、進む (`Alt+Right`)、再読込/停止 (`F5` / `Ctrl+R` / `Esc`)、ホーム (`Alt+Home`)、ラダー起動 (`Ctrl+Shift+L`)、SOEM モニタ起動 (`Ctrl+Shift+M`)、コンソール表示 (`Ctrl+Shift+C`、未読エラー件数バッジ付き)、プラグイン一覧、ページ内検索 (`Ctrl+F`)、ズーム (`0.5`〜`2.0`、`Ctrl+=`/`-`/`0`/ホイール)、全画面 (`F11`)、ツールバー表示切替 (`Ctrl+Shift+B`)、Light/Dark テーマおよび EN/JA 言語切替を提供します。
+  * Launchers & Tools: `Ladders` (`Ctrl+Shift+L`), `SOEM` (`Ctrl+Shift+M`), `Console` (`Ctrl+Shift+C` with unread error counter), `DevTools` (`F12` / `Ctrl+Shift+I`), `Plug-ins`, Find in Page (`Ctrl+F` with `Enter`/`Shift+Enter`/`Esc`), Zoom (`Ctrl+=` / `Ctrl+-` / `Ctrl+0` / `Ctrl+Scroll`, clamped `0.5`–`2.0`), Full Screen (`F11`), Toolbar toggle (`Ctrl+Shift+B`), Status Bar toggle, Light/Dark Theme toggle, Language (`Auto (System)` / `English` / `日本語`).
+  * **WebViewer シェルとショートカット**: 戻る (`Alt+Left`)、進む (`Alt+Right`)、再読込/停止 (`F5` / `Ctrl+R` / `Esc`)、ホーム (`Alt+Home`)、ラダー起動 (`Ctrl+Shift+L`)、SOEM モニタ起動 (`Ctrl+Shift+M`)、コンソール表示 (`Ctrl+Shift+C`、未読エラー件数バッジ付き)、開発者ツール (`F12` / `Ctrl+Shift+I`)、プラグイン一覧、ページ内検索 (`Ctrl+F`)、ズーム (`0.5`〜`2.0`、`Ctrl+=`/`-`/`0`/ホイール)、全画面 (`F11`)、ツールバー表示切替 (`Ctrl+Shift+B`)、Light/Dark テーマおよび EN/JA 言語切替を提供します。
 * **Built-in PDF Viewer (`WebPdfViewerWindow`)**: Opens PDF documents routed through WebViewer using Apache PDFBox 3.0.8 (`960×720` viewer with page navigation, zoom, text search, and save/download).
   * **内蔵 PDF ビューワ**: PDFBox 3.0.8 により WebViewer 内の PDF を専用ウィンドウで表示（ページ移動・ズーム・検索・保存）できます。
 * **Download Manager (`WebDownloadManager` & `WebDownloadBar`)**: Handles HTTP(S) downloads, `data:` URIs (up to `64 MiB` by default), and chunked JS `Blob` transfers (up to `128 MiB` per session, max `4` concurrent blob sessions). Default HTTP download limit is `512 MiB` (configurable via `-Ddecotofu.download.maxBytes` within `1 MiB`–`2 GiB`), with SSRF redirect validation and configurable prompt/auto-save modes (`DOWNLOAD_MODE`: `ASK` / `AUTO`, `DOWNLOAD_DIR` via `Download Settings...`).
@@ -116,13 +117,15 @@ java -jar target/DecoTofu.jar
 | :--- | :--- |
 | `src/main/java/ken/mizoguch/decotofu` | Entry point (`DecoTofu`), `I18n`, `PathResolver`, `ShutdownHook`, `JavaLibrary`<br>アプリ起動エントリ・i18n・パス解決・終了フック・ネイティブ読込 |
 | `src/main/java/ken/mizoguch/webviewer` | `WebViewer`, `DesignWebController`, `StageSettingsPlugin` (`stage`), `WebOriginPolicy`, `WebSettingsStore`, `WebPluginManager`, `WebPluginsDialog`, `WebPdfViewerWindow`/`Pane`/`Document`/`Loader`, `WebDownloadManager`/`Bar`/`Support`, `WebSslTrust`, `SharedPluginLibraries`, `WebEditorCompat`<br>WebViewer・ウィンドウ制御・オリジン/ダウンロード/PDF/プラグイン管理 |
-| `src/main/java/ken/mizoguch/webviewer/plugin` | `WebViewerPlugin` host-plugin contract (`PopupPolicy`, `jsApi`, `isLocalOrigin`, i18n/theme hooks)<br>ホスト・プラグイン共通インターフェース |
+| `src/main/java/ken/mizoguch/webviewer/dbg` | `Dbg` (`dbg`, `WebViewerDebugHost`), `DevTools`, `Agent`, `Bridge`, `Journal`, `Archive`, `Licenses`, `Harness`<br>内蔵 7 タブ DevTools・コンソール/通信記録・WebAuto Studio 連携・Firebug Lite |
+| `src/main/java/ken/mizoguch/webviewer/plugin` | `WebViewerPlugin`, `WebViewerDebugHost`, `WebAutoDebugBridge`<br>ホスト・プラグイン・デバッガ/WebAuto 連携インターフェース |
 | `src/main/java/ken/mizoguch/ladders` | `Ladders`, `DesignLaddersController`, `LadderGridPane`, `LadderBlueprint*` (Node Graph View), `LadderCommandCatalog` (153 instructions), `LadderDiagnostics`, `LadderDiffEngine`, `LadderPdfExporter`, `LadderTelemetry`, `SoemMonitorDialog`/`Formatter`/`TopologyCanvas`/`TrendChartCanvas`, `LaddersPlugin` (`ladders`)<br>ラダーエディタ（グリッド＆ブループリント）・周期エンジン・静的診断・PDF・SOEM モニタ |
 | `src/main/java/ken/mizoguch/soem` | JNR-FFI SOEM 2.0 binding (`Soem`, `SoemLibrary`, `SoemEtherCAT*`, `SoemEcatThread`, `SoemEcatCheck`, `SoemSlaveInfo`, `SoemDiagnostics`) and `SoemPlugin` (`soem`)<br>SOEM EtherCAT マスタバインディング・診断モデル・`soem` プラグイン |
 | `src/main/java/ken/mizoguch/console` | `Console` & `ConsoleViewerWindow` (`Ctrl+Shift+C`)<br>コンソール出力・ファイル保存・ログビューワ |
 | `src/main/java/module-info.java` | Java module descriptor (`module DecoTofu`)<br>Java モジュール定義 |
 | `src/main/resources/fxml` | `DesignWeb.fxml`, `DesignLadders.fxml`, `DesignLaddersDifference.fxml`<br>JavaFX FXML レイアウト定義 |
 | `src/main/resources/css` | `decotofu-light.css`, `decotofu-dark.css`<br>Light / Dark テーマ用スタイルシート |
+| `src/main/resources/dbg`, `firebug-lite` | Built-in DevTools UI (`devtools/`), ES5 page `agent.js`, sample/probe pages, and legacy `firebug-lite` assets<br>内蔵 DevTools UI・ページ監視エージェント・サンプル・Firebug Lite リソース |
 | `src/main/resources/ken/mizoguch/decotofu/i18n` | `messages.properties`, `messages_ja.properties`<br>英語・日本語 UI/ログリソースバンドル |
 | `src/main/resources/icons`, `font`, `LICENSES` | App icons (`icon_016.png`–`icon_512.png`), PDF fonts (`Myrica`, `MyricaM`), third-party `LICENSES`<br>アプリアイコン・PDF 埋込フォント・ライセンス全文 |
 | `src/test/java` | JUnit 5 test suite across `decotofu`, `webviewer`, `ladders`, `soem`, and `console`<br>各パッケージを網羅する JUnit 5 ユニットテスト |
@@ -181,7 +184,7 @@ Declared in [pom.xml](pom.xml) (JavaFX modules are resolved from the JDK via `mo
   * `NONE`: Excluded from popup windows.
 * **Official Plug-ins ([WebPlugins](https://github.com/mizoguch-ken/WebPlugins))**:
   * `SHARED`: `CapAiClient.jar` (`capaiclient`), `CapAiServer.jar` (`capaiserver`), `OnlineArt.jar` (`onlineArt`), `Serial.jar` (`serial`), `WebCam.jar` (`webcam`) — `CapAiClient`, `CapAiServer`, and `Serial` support multiple independent instances via `create(id)` / `create()` / `get(id)` / `has(id)` / `list()` / `remove(id)` / `closeAll()`.
-  * `ISOLATED`: `Db.jar` (`db`, local-origin gated), `Dbg.jar` (`dbg`), `File.jar` (`file`), `Ftp.jar` (`ftp`), `Jasper.jar` (`jasper`, local-origin gated), `Llm.jar` (`llm`), `Printer.jar` (`printer`), `WebAuto.jar` (`webauto`).
+  * `ISOLATED`: `Db.jar` (`db`, local-origin gated), `File.jar` (`file`), `Ftp.jar` (`ftp`), `Jasper.jar` (`jasper`, local-origin gated), `Llm.jar` (`llm`), `Printer.jar` (`printer`), `WebAuto.jar` (`webauto`). *(DevTools `Dbg` / `window.dbg` is now built directly into DecoTofu.)*
   * Every official plug-in exposes `<plugin>.licenses()` (and most expose `lastError()` / `status()`).
 
 ### Custom Plug-in Example / カスタムプラグイン実装例
@@ -288,11 +291,11 @@ Accessible from both the WebViewer toolbar (`SOEM`) and Ladder Editor (`Tools > 
 
 ## Built-in JavaScript API / 組み込み JavaScript API
 
-When page loading reaches `Worker.State.SUCCEEDED` on a **trusted origin**, DecoTofu binds three built-in objects—`stage`, `ladders`, and `soem`—to `window.<name>` (when `"undefined"`) and calls `setup()` if defined.
+When page loading reaches `Worker.State.SUCCEEDED` on a **trusted origin**, DecoTofu binds four built-in objects—`stage`, `ladders`, `soem`, and `dbg`—to `window.<name>` (when `"undefined"`) and calls `setup()` if defined.
 
 * **Path Resolution (`PathResolver`)**: Relative paths passed to `ladders.fileOpen(...)` or `soem.load(...)` check the current working directory first (if the file exists there), then `<appDir>` (if it exists there), defaulting to current directory.
 * **Callback Name Validation**: Callback names passed to `ladders.setOnTraceEvent(...)`, `soem.po2so(...)`, and `soem.setNotify*(...)` must match `^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*\z`.
-* **`JsApi` Isolation**: Host lifecycle methods (`initialize`, `state`, `close`) are never exposed on `window.stage`, `window.ladders`, or `window.soem`.
+* **`JsApi` Isolation**: Host lifecycle methods (`initialize`, `state`, `close`) are never exposed on `window.stage`, `window.ladders`, `window.soem`, or `window.dbg`.
 
 ---
 
@@ -517,6 +520,16 @@ function setup() {
 
 ---
 
+### `window.dbg` (`Dbg` DevTools — Built-in DevTools / 内蔵開発者ツール)
+
+Built-in 7-tab DevTools debugger & WebAuto authoring Studio (`PopupPolicy.ISOLATED`), accessible from the WebViewer toolbar/menu or `F12` / `Ctrl+Shift+I` (and programmatically on trusted pages via `window.dbg`, `PageJsApi` 29 methods).
+
+* **7 Tabs**: `Console` (with live ES5 REPL & `$0`), `Elements` (live DOM inspection, box model, inline/matched/computed styles, ranked `WebAuto` selectors & quick step insertion), `Sources` (inline/external search & hot edits), `Network` (`XHR`/`fetch` & resource timings), `Storage` (`localStorage` / `sessionStorage` / cookies), `WebAuto` (Studio tab connecting to `WebAutoDebugBridge` via `WebViewerDebugHost` for recording, selector picking, step editing, single-step & full replay, JSON/JS export), and `About`.
+* **Key Methods (`PageJsApi`)**: `devtools()`, `devtoolsClose()`, `isDevtools()`, `setConsoleHook(state)`, `isConsoleHook()`, `journal(kind, limit)`, `cmd(name, arguments)`, `clear()`, `clearConsole()`, `clearNetwork()`, `copyText(text)`, `save(kind, file)`, `exportJournal(kind)`, `setConsoleOut(state)`, `isConsoleOut()`, `debug(v)`/`info(v)`/`log(v)`/`warn(v)`/`error(v)`, `firebug()`, `attachWebAuto(sessionId)`/`detachWebAuto()`/`attachedSession()`, `status()`, `lastError()`, `version()`, `licenses()`.
+* **Standalone Harness**: Run `ken.mizoguch.webviewer.dbg.Dbg` directly (`java -cp target/DecoTofu.jar ken.mizoguch.webviewer.dbg.Dbg sample.html`) to test DevTools against bundled sample pages.
+
+---
+
 ## Wiki & Examples / Wiki とサンプル
 
 * **DecoTofu Wiki**: [https://github.com/mizoguch-ken/DecoTofu/wiki](https://github.com/mizoguch-ken/DecoTofu/wiki)
@@ -546,6 +559,7 @@ function setup() {
 | **ASM (`asm`, `asm-analysis`, `asm-commons`, `asm-tree`, `asm-util`)** | BSD-3-Clause |
 | **Myrica, MyricaM (based on M+ FONTS)** | SIL Open Font License 1.1 and M+ FONTS notice |
 | **Ace Editor (`web/`, ace-builds 1.44.0)** | BSD-3-Clause ([web/LICENSE](web/LICENSE)) |
+| **Firebug Lite (`firebug-lite/`)** | BSD-3-Clause ([licenses.txt](src/main/resources/ken/mizoguch/webviewer/dbg/licenses.txt)) |
 
 * **JavaFX**: Provided by the JDK (`OpenJFX`, GPL-2.0 with Classpath Exception).
 * **SOEM Shared Library**: Not bundled; built separately from [DecoTofu-SOEM](https://github.com/mizoguch-ken/DecoTofu-SOEM).
