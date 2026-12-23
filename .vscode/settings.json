@@ -1,0 +1,13 @@
+{
+    "java.configuration.updateBuildConfiguration": "automatic",
+    "java.import.maven.enabled": true,
+    "java.import.gradle.enabled": false,
+    "java.test.config": {
+        "vmArgs": [
+            "--add-modules",
+            "javafx.base,javafx.controls,javafx.graphics,javafx.web,javafx.fxml,javafx.swing",
+            "-Duser.language=en",
+            "-Duser.country=US"
+        ]
+    }
+}

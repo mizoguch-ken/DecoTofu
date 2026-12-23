@@ -1,0 +1,13 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "DecoTofu",
+            "request": "launch",
+            "mainClass": "DecoTofu/ken.mizoguch.decotofu.DecoTofu",
+            "projectName": "DecoTofu",
+            "cwd": "${workspaceFolder}"
+        }
+    ]
+}
