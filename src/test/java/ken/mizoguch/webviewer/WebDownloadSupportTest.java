@@ -157,4 +157,21 @@ class WebDownloadSupportTest {
 
         assertFalse(Set.of(WebDownloadSupport.defaultDownloadDirectory().toString()).isEmpty());
     }
+
+    @Test
+    void ssrfCheckBlocksUnresolvableHostCgnatAndUlaForUntrustedOrigins() {
+        java.net.URI unresolvable = java.net.URI.create("https://nonexistent.invalid.example/file.pdf");
+        assertTrue(WebDownloadSupport.isSsrfBlocked(unresolvable, "https://other.example/", true));
+        assertFalse(WebDownloadSupport.isSsrfBlocked(unresolvable, "https://other.example/", false));
+
+        java.net.URI loopback = java.net.URI.create("http://127.0.0.1:8080/secret.pdf");
+        assertTrue(WebDownloadSupport.isSsrfBlocked(loopback, "https://evil.example/", true));
+        assertFalse(WebDownloadSupport.isSsrfBlocked(loopback, "http://127.0.0.1:8080/app", true));
+
+        java.net.URI cgnat = java.net.URI.create("http://100.64.0.1/internal");
+        assertTrue(WebDownloadSupport.isSsrfBlocked(cgnat, "http://100.64.0.1/", true));
+
+        java.net.URI ula = java.net.URI.create("http://[fd00::1]/internal");
+        assertTrue(WebDownloadSupport.isSsrfBlocked(ula, "http://[fd00::1]/", true));
+    }
 }

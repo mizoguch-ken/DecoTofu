@@ -1,5 +1,6 @@
 package ken.mizoguch.webviewer.dbg;
 
+import java.time.DateTimeException;
 import java.util.ArrayDeque;
 
 /**
@@ -236,7 +237,13 @@ final class Journal {
         Long time = Json.fieldNumber(entry, "time");
         StringBuilder line = new StringBuilder();
 
-        line.append((time == null) ? "" : DATE.format(java.time.Instant.ofEpochMilli(time)));
+        if (time != null) {
+            try {
+                line.append(DATE.format(java.time.Instant.ofEpochMilli(time)));
+            } catch (DateTimeException ex) {
+                line.append(time);
+            }
+        }
         line.append(' ').append(String.valueOf(level == null ? "log" : level)).append(": ");
         String args = Json.texts(entry, "args");
 

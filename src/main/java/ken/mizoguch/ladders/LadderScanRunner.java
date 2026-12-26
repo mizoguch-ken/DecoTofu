@@ -39,6 +39,9 @@ final class LadderScanRunner {
                 LadderGrid grid = outGrids.get(index);
                 LadderBlock block = grid.getBlock();
                 int bidx = ladder.blockIndex(grid);
+                if ((bidx < 0) || (bidx >= state.visitedInScan_.length) || (bidx >= state.runConnectNumbers_.length)) {
+                    continue;
+                }
                 state.visitedInScan_[bidx] = true;
 
                 if (block == LadderBlock.MASTER_CONTROL_RESET) {
@@ -239,6 +242,10 @@ final class LadderScanRunner {
                 LadderBlock inBlock = inGrid.getBlock();
                 if ((inBlock == LadderBlock.PULSE_RISING) || (inBlock == LadderBlock.PULSE_FALLING)) {
                     int bidx = ladder.blockIndex(inGrid);
+                    if ((bidx < 0) || (bidx >= state.visitedInScan_.length)
+                            || (bidx >= state.runConnectNumbers_.length) || (bidx >= state.prevRungEdge_.length)) {
+                        continue;
+                    }
                     if (!state.visitedInScan_[bidx] && (state.runConnectNumbers_[bidx] == 0)
                             && (!endedEarly || (inGrid.getRowIndex() <= endedRow))) {
                         state.prevRungEdge_[bidx] = LadderRungEvaluator.runRouteBegin(ladder, state, ioMap, inGrid);

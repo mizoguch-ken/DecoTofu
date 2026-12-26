@@ -534,9 +534,11 @@ final class WebPdfNavigationCoordinator {
         String userAgent = (engine != null) ? engine.getUserAgent() : null;
         int maxBytes = WebPdfLoader.configuredMaxPdfBytes();
         BooleanSupplier cancelled = () -> isPdfTaskCancelled(navGen, pdfGen, fromWebNavigation);
+        boolean untrustedOrigin = (referer != null)
+                ? !host_.isLocationTrusted(referer)
+                : !host_.isLocationTrusted(url);
         WebViewer.DownloadHost dlHost = downloadHost_;
         if ((dlHost != null) && !alwaysShowPdfErrorOnNonPdf) {
-            boolean untrustedOrigin = !host_.isLocationTrusted(referer);
             dlHost.probeOrDownloadNavigation(
                     url,
                     referer,
@@ -556,6 +558,7 @@ final class WebPdfNavigationCoordinator {
                         referer,
                         userAgent,
                         maxBytes,
+                        untrustedOrigin,
                         cancelled);
                 host_.runOnFx(() -> handlePdfFetchResult(
                         navGen, pdfGen, url, result, showErrorOnMiss, originalLoadEx,

@@ -149,7 +149,11 @@ public class PathResolver {
      * is used as it is, a relative path is used from the current directory when the file
      * exists there to keep the behaviour of the previous versions, otherwise it is used
      * from the directory of the application because the launcher of the application does
-     * not always set the current directory
+     * not always set the current directory.
+     *
+     * <p>Callers are responsible for enforcing origin trust before forwarding untrusted
+     * page-supplied paths, as absolute paths are intentionally returned unchanged for trusted
+     * local pages.
      *
      * @param applicationClass class used to locate the directory of the application
      * @param path path given by the page

@@ -433,6 +433,9 @@ class LadderIoStore {
      * @param otherIdx
      */
     private static <T> void swapRow(CopyOnWriteArrayList<ConcurrentHashMap<String, T>> map, int idx, int otherIdx) {
+        if ((idx < 0) || (otherIdx < 0) || (idx >= map.size()) || (otherIdx >= map.size())) {
+            return;
+        }
         ConcurrentHashMap<String, T> row;
 
         row = map.get(idx);
@@ -455,7 +458,7 @@ class LadderIoStore {
         LadderIo io;
         int index;
 
-        for (index = 0; index < scriptIoMap_.size(); index++) {
+        for (index = 0; (index < scriptIoMap_.size()) && (index < ioMap_.size()); index++) {
             scriptIoMap = scriptIoMap_.get(index);
             if (!scriptIoMap.isEmpty()) {
                 for (iterator = scriptIoMap.entrySet().iterator(); iterator.hasNext();) {
@@ -490,6 +493,9 @@ class LadderIoStore {
      * @param isCycled true when the io of the script is consumed by the next cycle
      */
     private void setScriptIo(int idx, String address, double value, boolean isCycled) {
+        if ((idx < 0) || (idx >= scriptIoMap_.size())) {
+            return;
+        }
         LadderIo scriptIo = scriptIoMap_.get(idx).computeIfAbsent(address, LadderIo::new);
         scriptIo.setValue(value);
         scriptIo.setCycled(isCycled);

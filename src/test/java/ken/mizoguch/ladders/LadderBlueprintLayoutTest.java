@@ -135,4 +135,32 @@ class LadderBlueprintLayoutTest {
         assertEquals(1, restored.size());
         assertEquals(new LadderBlueprintLayout.Position(120.0, 140.0), restored.get(2, 3));
     }
+
+    @Test
+    void copyFromSelfAndConcurrentCrossCopyDoNotDeadlock() throws Exception {
+        LadderBlueprintLayout a = new LadderBlueprintLayout();
+        LadderBlueprintLayout b = new LadderBlueprintLayout();
+        a.put(1, 1, 10.0, 20.0);
+        b.put(2, 2, 30.0, 40.0);
+
+        a.copyFrom(a);
+        assertEquals(new LadderBlueprintLayout.Position(10.0, 20.0), a.get(1, 1));
+
+        Thread t1 = new Thread(() -> {
+            for (int i = 0; i < 200; i++) {
+                a.copyFrom(b);
+            }
+        });
+        Thread t2 = new Thread(() -> {
+            for (int i = 0; i < 200; i++) {
+                b.copyFrom(a);
+            }
+        });
+        t1.start();
+        t2.start();
+        t1.join(5000);
+        t2.join(5000);
+        assertFalse(t1.isAlive(), "t1 deadlocked in copyFrom");
+        assertFalse(t2.isAlive(), "t2 deadlocked in copyFrom");
+    }
 }

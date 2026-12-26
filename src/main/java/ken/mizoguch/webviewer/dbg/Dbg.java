@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -40,6 +41,13 @@ import netscape.javascript.JSObject;
 public final class Dbg implements WebViewerPlugin, WebViewerDebugHost {
 
     private static final String FUNCTION_NAME = "dbg";
+    private static final Set<String> ALLOWED_WORKS = Set.of(
+            "page", "children", "node", "styles", "setAttr", "delAttr", "setText", "removeNode",
+            "setStyle", "setHtml", "insertChild", "html", "search", "scripts", "scriptText",
+            "sheets", "sheetText", "storage", "writeStorage", "readValue", "writeSource",
+            "find", "cookies", "writeCookie", "highlight", "unhighlight", "inspect",
+            "scrollIntoView", "exec", "netText", "netFiles", "info", "probe", "unhook",
+            "selectors", "testSelector", "record");
     private static final long MAX_WORKFLOW_IMPORT_BYTES = 8L * 1024L * 1024L;
     private static final Pattern UNSAFE_FILENAME_CHARS = Pattern.compile("[\\\\/:*?\"<>|]+");
 
@@ -583,7 +591,10 @@ public final class Dbg implements WebViewerPlugin, WebViewerDebugHost {
     public String cmd(String name, String arguments) {
         String work = scriptFunction(name);
 
-        if (work == null) {
+        if ((work == null) || !ALLOWED_WORKS.contains(work)) {
+            if (work != null) {
+                write(FUNCTION_NAME, DbgSupport.msg(this, "dbg.script.invalidFunctionName"), true);
+            }
             return "{\"error\":" + Json.string(DbgSupport.msg(this, "dbg.cmd.incorrectWorkName")) + "}";
         }
         return bridge_.command(work, arguments);
@@ -1765,7 +1776,15 @@ public final class Dbg implements WebViewerPlugin, WebViewerDebugHost {
      * @throws java.io.IOException when the files of the plug-in can not be written
      */
     String pageUri(String file) throws IOException {
-        return files().resolve(DBG_TREE).resolve(file).toUri().toString();
+        if ((file == null) || file.isBlank()) {
+            throw new IllegalArgumentException("Invalid dbg resource path: " + file);
+        }
+        Path root = files().toAbsolutePath().normalize().resolve(DBG_TREE);
+        Path target = root.resolve(file).normalize();
+        if (!target.startsWith(root)) {
+            throw new IllegalArgumentException("Invalid dbg resource path: " + file);
+        }
+        return target.toUri().toString();
     }
 
     /**

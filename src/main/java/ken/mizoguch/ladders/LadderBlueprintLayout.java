@@ -81,16 +81,24 @@ public final class LadderBlueprintLayout {
         return positions_.size();
     }
 
-    synchronized void copyFrom(LadderBlueprintLayout other) {
-        positions_.clear();
-        if (other == null) {
+    void copyFrom(LadderBlueprintLayout other) {
+        if (other == this) {
             return;
         }
         Map<String, Position> snapshot;
-        synchronized (other) {
-            snapshot = new LinkedHashMap<>(other.positions_);
+        if (other == null) {
+            snapshot = null;
+        } else {
+            synchronized (other) {
+                snapshot = new LinkedHashMap<>(other.positions_);
+            }
         }
-        fromJsonMap(snapshot);
+        synchronized (this) {
+            positions_.clear();
+            if (snapshot != null) {
+                fromJsonMap(snapshot);
+            }
+        }
     }
 
     synchronized Map<String, Position> toJsonMap() {

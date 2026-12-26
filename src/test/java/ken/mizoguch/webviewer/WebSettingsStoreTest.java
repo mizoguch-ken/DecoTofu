@@ -110,4 +110,21 @@ class WebSettingsStoreTest {
         assertFalse(WebSettingsStore.save(null, new WebSettingsStore.Settings()));
         assertFalse(WebSettingsStore.save(Path.of("properties.xml"), null));
     }
+
+    @Test
+    void loadRejectsEntityDeclarationsAndOversizedXml(@TempDir Path tempDir) throws Exception {
+        Path entityFile = tempDir.resolve("entity.xml");
+        Files.writeString(entityFile, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE properties [
+                  <!ENTITY xxe "boom">
+                ]>
+                <properties><entry key="LANGUAGE">ja</entry></properties>
+                """);
+        assertFalse(WebSettingsStore.load(entityFile).loaded());
+
+        Path oversized = tempDir.resolve("big.xml");
+        Files.write(oversized, new byte[(int) WebSettingsStore.MAX_SETTINGS_XML_BYTES + 1]);
+        assertFalse(WebSettingsStore.load(oversized).loaded());
+    }
 }

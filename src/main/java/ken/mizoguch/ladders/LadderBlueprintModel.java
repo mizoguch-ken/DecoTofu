@@ -611,16 +611,25 @@ final class LadderBlueprintModel {
     }
 
     private static void detectCycles(
-            int u,
+            int start,
             List<List<Integer>> adjOut,
             int[] color,
             Deque<Integer> stack,
             List<AnalyzedBlock> blocks,
             Set<String> cycleCells,
             Set<String> cycleEdgeKeys) {
-        color[u] = 1;
-        stack.push(u);
-        for (int v : adjOut.get(u)) {
+        int[] nextEdge = new int[color.length];
+        color[start] = 1;
+        stack.push(start);
+        while (!stack.isEmpty()) {
+            int u = stack.peek();
+            List<Integer> outs = adjOut.get(u);
+            if (nextEdge[u] >= outs.size()) {
+                stack.pop();
+                color[u] = 2;
+                continue;
+            }
+            int v = outs.get(nextEdge[u]++);
             if (color[v] == 1) {
                 cycleEdgeKeys.add(blocks.get(u).cellKey + "->" + blocks.get(v).cellKey);
                 cycleCells.add(blocks.get(u).cellKey);
@@ -632,11 +641,10 @@ final class LadderBlueprintModel {
                     }
                 }
             } else if (color[v] == 0) {
-                detectCycles(v, adjOut, color, stack, blocks, cycleCells, cycleEdgeKeys);
+                color[v] = 1;
+                stack.push(v);
             }
         }
-        stack.pop();
-        color[u] = 2;
     }
 
     private static void computeDepthsForRung(

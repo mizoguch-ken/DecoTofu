@@ -12,6 +12,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.StringReader;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -19,6 +20,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.Consumer;
@@ -209,10 +211,18 @@ class LadderFileStore {
                 try (OutputStreamWriter outputStreamWriter = new OutputStreamWriter(
                         Files.newOutputStream(tmp), StandardCharsets.UTF_8)) {
                     outputStreamWriter.write(formatted.toString());
+                    outputStreamWriter.flush();
+                }
+                try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.WRITE)) {
+                    channel.force(true);
+                } catch (IOException ignored) {
+                    // Best-effort fsync on filesystems that support it
                 }
                 try {
                     Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                 } catch (AtomicMoveNotSupportedException ex) {
+                    Console.write(Ladders.class.getName(),
+                            "Atomic move not supported for " + target + "; falling back to replace move.", false);
                     Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
                 }
                 tmp = null;

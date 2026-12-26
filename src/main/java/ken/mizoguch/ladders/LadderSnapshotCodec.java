@@ -269,12 +269,52 @@ final class LadderSnapshotCodec {
             tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[block]"), true);
             return false;
         }
-        mutator.blockChangeBlock(pane.getLadder(), grid, gridPane, blockType);
-
         if (jsonBlock.isVertical() == null) {
             tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[vertical]"), true);
             return false;
         }
+        if (jsonBlock.isVerticalOr() == null) {
+            tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[verticalOr]"), true);
+            return false;
+        }
+        if (blockType == LadderBlock.BLOCK_COMMENT) {
+            if (jsonBlock.getComment() == null) {
+                tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[comment]"), true);
+                return false;
+            }
+        } else if (blockType == LadderBlock.SCRIPT) {
+            if (jsonBlock.getAddress() == null) {
+                tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[address]"), true);
+                return false;
+            }
+        } else if (blockType.isContact() || blockType.isOutput()) {
+            if (blockType.hasAddress() && (jsonBlock.getAddress() == null)) {
+                tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[address]"), true);
+                return false;
+            }
+            if (blockType.operandCount() > 0) {
+                List<LadderJsonBlock.JsonBlockFunction> blockFunctions = jsonBlock.getBlockFunctions();
+                if (blockFunctions == null) {
+                    tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat",
+                            "[blockFunctionAddress][blockFunctionValue][blockFunctionValueRadix]"), true);
+                    return false;
+                }
+                int fnCount = Math.min(blockFunctions.size(), LadderGrid.LADDER_BLOCK_FUNCTIONS);
+                for (int i = 0; i < fnCount; i++) {
+                    LadderJsonBlock.JsonBlockFunction jsonFn = blockFunctions.get(i);
+                    if ((jsonFn == null)
+                            || ((jsonFn.address() == null)
+                                    && ((jsonFn.value() == null) || (jsonFn.radix() == null)))) {
+                        tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat",
+                                "[blockFunctionAddress][blockFunctionValue][blockFunctionValueRadix]"), true);
+                        return false;
+                    }
+                }
+            }
+        }
+
+        mutator.blockChangeBlock(pane.getLadder(), grid, gridPane, blockType);
+
         mutator.blockChangeVertical(pane.getLadder(), grid, gridPane, jsonBlock.isVertical());
         if (isVerticalCheck && (grid.getUpLadderGrid() != null)) {
             grid.getUpLadderGrid().setVerticalOr(jsonBlock.isVertical());
@@ -284,10 +324,6 @@ final class LadderSnapshotCodec {
             }
         }
 
-        if (jsonBlock.isVerticalOr() == null) {
-            tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[verticalOr]"), true);
-            return false;
-        }
         mutator.blockChangeVerticalOr(pane.getLadder(), grid, gridPane, jsonBlock.isVerticalOr());
         if (isVerticalCheck && (grid.getDownLadderGrid() != null)) {
             grid.getDownLadderGrid().setVertical(jsonBlock.isVerticalOr());
@@ -301,17 +337,9 @@ final class LadderSnapshotCodec {
         if ((restoredBlock == LadderBlock.EMPTY) || (restoredBlock == LadderBlock.CONNECT_LINE)) {
             clearCellFields(grid);
         } else if (restoredBlock == LadderBlock.BLOCK_COMMENT) {
-            if (jsonBlock.getComment() == null) {
-                tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[comment]"), true);
-                return false;
-            }
             mutator.blockChangeComment(pane.getLadder(), grid, gridPane, jsonBlock.getComment());
             clearCellFields(grid);
         } else if (restoredBlock == LadderBlock.SCRIPT) {
-            if (jsonBlock.getAddress() == null) {
-                tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[address]"), true);
-                return false;
-            }
             mutator.blockChangeAddress(pane.getLadder(), grid, gridPane, jsonBlock.getAddress(), commentMap);
             for (int i = 0; i < LadderGrid.LADDER_BLOCK_FUNCTIONS; i++) {
                 grid.getBlockFunctions()[i].clear();
@@ -319,10 +347,6 @@ final class LadderSnapshotCodec {
             mutator.blockChangeScript(pane.getLadder(), grid, gridPane, jsonBlock.getBlockScript());
         } else if ((restoredBlock != null) && (restoredBlock.isContact() || restoredBlock.isOutput())) {
             if (restoredBlock.hasAddress()) {
-                if (jsonBlock.getAddress() == null) {
-                    tx.writeLog(I18n.get("log.ladder.unexpectedDataFormat", "[address]"), true);
-                    return false;
-                }
                 mutator.blockChangeAddress(pane.getLadder(), grid, gridPane, jsonBlock.getAddress(),
                         restoredBlock.usesIoAddress() ? commentMap : null);
             } else {

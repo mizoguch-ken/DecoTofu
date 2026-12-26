@@ -145,4 +145,17 @@ class JournalTest {
         assertEquals(1, journal.size(Journal.CONSOLE));
         assertEquals(0, journal.size(Journal.NETWORK));
     }
+
+    @Test
+    public void outOfRangeEpochMillisDoNotThrowDateTimeException() {
+        String maxLine = Journal.renderConsole(
+                "{\"level\":\"log\",\"time\":" + Long.MAX_VALUE + ",\"args\":[{\"t\":\"string\",\"v\":\"ok\"}]}",
+                "log");
+        assertTrue(maxLine.contains("ok"));
+
+        String minLine = Journal.renderConsole(
+                "{\"level\":\"error\",\"time\":" + Long.MIN_VALUE + ",\"args\":[{\"t\":\"string\",\"v\":\"err\"}]}",
+                "error");
+        assertTrue(minLine.contains("err"));
+    }
 }

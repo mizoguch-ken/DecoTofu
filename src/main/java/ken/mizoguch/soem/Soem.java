@@ -117,9 +117,12 @@ public class Soem {
         }
 
         void endPo2soDelegation() {
-            po2soActive_.set(false);
             po2soCallLock_.lock();
-            po2soCallLock_.unlock();
+            try {
+                po2soActive_.set(false);
+            } finally {
+                po2soCallLock_.unlock();
+            }
         }
 
         void lockRaw() {
@@ -650,8 +653,9 @@ public class Soem {
      * thread and the context it uses have to live until the thread is really out
      * of ecatthread().
      *
-     * @return true when the thread is known to be out of ecatthread() or when
-     * one cycle was waited on a platform that can not join it
+     * @return true when the thread is known to be out of ecatthread(); false on
+     * timeout, interrupt, or when the native library cannot join the thread so
+     * {@link #close} preserves native memory instead of risking use-after-free
      */
     private boolean waitEcatThread(SoemLibrary soem, SoemEtherCAT.ecx_parcelt parcel) {
         if ((soem == null) || (parcel == null)) {
@@ -675,7 +679,7 @@ public class Soem {
             Console.write(Soem.class.getName(), I18n.get("log.soem.ecatThreadNotJoinable"), true);
         } catch (UnsatisfiedLinkError ex) {
             // the shared library has no ec_wait_thread() : the worst time of one
-            // cycle is waited instead of the end of the thread
+            // cycle is waited, then we fail closed rather than risking use-after-free
             Console.write(Soem.class.getName(), I18n.get("log.soem.waitThreadNotExported"), true);
         }
         try {
@@ -683,9 +687,8 @@ public class Soem {
                     + (SoemEtherCATType.EC_TIMEOUTRET / 1000) + ECAT_CYCLE_WAIT_MARGIN_MILLIS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            return false;
         }
-        return true;
+        return false;
     }
 
     private static boolean isPortOpen(SoemEcatThread ecatThread) {

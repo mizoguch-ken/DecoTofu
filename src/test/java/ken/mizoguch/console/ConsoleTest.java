@@ -128,4 +128,21 @@ class ConsoleTest {
         }
         assertTrue(Console.getRecentEntries().isEmpty());
     }
+
+    @Test
+    void setPrintStreamAppendsInsteadOfTruncatingExistingLog() throws Exception {
+        Path file = tempDir.resolve("append.log");
+        assertTrue(Console.setPrintStream(file));
+        Console.write("ConsoleTest", "first-line", false);
+        Console.close();
+
+        assertTrue(Console.setPrintStream(file));
+        Console.write("ConsoleTest", "second-line", false);
+        Console.close();
+
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        assertEquals(2, lines.size());
+        assertTrue(lines.get(0).endsWith("first-line"));
+        assertTrue(lines.get(1).endsWith("second-line"));
+    }
 }

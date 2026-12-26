@@ -479,10 +479,17 @@ public class JavaLibrary {
     }
 
     /**
+     * Loads and/or registers a native library name.
      *
-     * @param libraryName
-     * @param systemLoad
-     * @return
+     * <p>When {@code systemLoad} is {@code false}, the library name is intentionally registered
+     * without calling {@link System#load} or {@link System#loadLibrary} (register-only mode for
+     * libraries loaded externally by JNR-FFI or other loaders).
+     *
+     * @param libraryName native library name
+     * @param systemLoad {@code true} to invoke {@link System#load}/{@link System#loadLibrary};
+     *     {@code false} to register the library name without loading it via the JVM
+     * @return {@code true} if the library was loaded/registered, {@code false} if already registered
+     *     or loading failed
      */
     public static synchronized boolean loadLibrary(String libraryName, boolean systemLoad) {
         if ((libraryName == null) || libraryName.isEmpty()) {

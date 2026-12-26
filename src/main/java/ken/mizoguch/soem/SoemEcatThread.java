@@ -16,6 +16,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.RunnableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import javafx.application.Platform;
@@ -194,10 +195,16 @@ public class SoemEcatThread extends Service<Void> {
                 }
 
                 if (soem_.ecx_config_init(context_) > 0) {
-                    context_.slavelist[0].state.set(SoemEtherCATType.ec_state.EC_STATE_PRE_OP.intValue());
+                    int preOpState = SoemEtherCATType.ec_state.EC_STATE_PRE_OP.intValue();
+                    context_.slavelist[0].state.set(preOpState);
                     soem_.ecx_writestate(context_, 0);
-                    soem_.ecx_statecheck(context_, 0, SoemEtherCATType.ec_state.EC_STATE_PRE_OP.intValue(),
+                    state = soem_.ecx_statecheck(context_, 0, preOpState,
                             SoemEtherCATType.EC_TIMEOUTSTATE);
+                    if (state != preOpState) {
+                        writeLog("Slaves did not reach PRE_OP state: " + state, true);
+                        initFail();
+                        return false;
+                    }
                     if (context_.slavecount.get() > 0) {
                         for (index = 1, size = context_.slavecount.get(); (index < context_.slavelist.length)
                                 && (index <= size); index++) {
@@ -239,6 +246,8 @@ public class SoemEcatThread extends Service<Void> {
                             SoemEtherCATType.EC_TIMEOUTSTATE * 4);
                     if (state != SoemEtherCATType.ec_state.EC_STATE_SAFE_OP.intValue()) {
                         writeLog(I18n.get("log.soem.notSafeOp", state), true);
+                        initFail();
+                        return false;
                     }
                     ecatCheck_ = new SoemEcatCheck(listeners_, soem_, parcel_, context_, ecatLock_);
                     ecatCheck_.setNotifyCheck(notifyCheck_);
@@ -336,7 +345,13 @@ public class SoemEcatThread extends Service<Void> {
             // the callback was removed while the slaves are configured
             return 0;
         }
-        RunnableFuture<Integer> future = new FutureTask<>(po2so.func);
+        AtomicBoolean timedOut = new AtomicBoolean(false);
+        RunnableFuture<Integer> future = new FutureTask<>(() -> {
+            if (timedOut.get()) {
+                return 0;
+            }
+            return po2so.func.call();
+        });
 
         if (Platform.isFxApplicationThread()) {
             try {
@@ -344,9 +359,11 @@ public class SoemEcatThread extends Service<Void> {
                 Integer result = future.get(PO2SO_WAIT_MILLIS, TimeUnit.MILLISECONDS);
                 return (result != null) ? result : 0;
             } catch (InterruptedException ex) {
+                timedOut.set(true);
                 Thread.currentThread().interrupt();
                 Console.writeStackTrace(SoemEcatThread.class.getName(), ex);
             } catch (ExecutionException | TimeoutException ex) {
+                timedOut.set(true);
                 future.cancel(false);
                 Console.writeStackTrace(SoemEcatThread.class.getName(), ex);
             }
@@ -364,13 +381,17 @@ public class SoemEcatThread extends Service<Void> {
                 Integer result = future.get(PO2SO_WAIT_MILLIS, TimeUnit.MILLISECONDS);
                 return (result != null) ? result : 0;
             } catch (IllegalStateException ex) {
+                timedOut.set(true);
                 Console.writeStackTrace(SoemEcatThread.class.getName(), ex);
             } catch (InterruptedException ex) {
+                timedOut.set(true);
                 Thread.currentThread().interrupt();
                 Console.writeStackTrace(SoemEcatThread.class.getName(), ex);
             } catch (ExecutionException ex) {
+                timedOut.set(true);
                 Console.writeStackTrace(SoemEcatThread.class.getName(), ex);
             } catch (TimeoutException ex) {
+                timedOut.set(true);
                 future.cancel(false);
                 writeLog(I18n.get("log.soem.po2soNoAnswer", slave), true);
             } finally {
@@ -515,6 +536,10 @@ public class SoemEcatThread extends Service<Void> {
      * @return
      */
     public Long out(int slave, long bitsOffset, long bitsMask, long value) {
+        if ((context_ == null) || (slave < 0) || (slave >= context_.slavelist.length)
+                || (slave > context_.slavecount.get())) {
+            return null;
+        }
         SoemEtherCATMain.ec_slavet sl = context_.slavelist[slave];
         Pointer group = context_.slavelist[0].outputs.get();
         Pointer outputs = sl.outputs.get();

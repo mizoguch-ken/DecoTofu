@@ -2,6 +2,7 @@ module DecoTofu {
     requires transitive java.desktop;
     requires java.logging;
     requires jdk.jsobject;
+    requires transitive javafx.controls;
     requires transitive javafx.fxml;
     requires transitive javafx.graphics;
     requires transitive javafx.web;

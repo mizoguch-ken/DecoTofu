@@ -399,4 +399,12 @@ class LadderIoStoreTest {
         readerWriter.join(5000);
         assertNull(error.get());
     }
+
+    @Test
+    void applyScriptIoToleratesSizeMismatchBetweenMaps() {
+        LadderIoStore store = store("OUT");
+        store.getScriptIoMap().add(new ConcurrentHashMap<>());
+        store.getScriptIoMap().get(store.getScriptIoMap().size() - 1).put("EXTRA", new LadderIo("EXTRA"));
+        assertDoesNotThrow(store::applyScriptIo);
+    }
 }

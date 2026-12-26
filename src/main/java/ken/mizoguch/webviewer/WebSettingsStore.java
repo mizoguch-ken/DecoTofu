@@ -1,8 +1,10 @@
 package ken.mizoguch.webviewer;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +12,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
 import javafx.geometry.Rectangle2D;
@@ -28,6 +31,7 @@ final class WebSettingsStore {
     static final String KEY_DOWNLOAD_MODE = "DOWNLOAD_MODE";
     static final String KEY_DOWNLOAD_DIR = "DOWNLOAD_DIR";
     static final double DEFAULT_STAGE_WIDTH = 960.0;
+    static final long MAX_SETTINGS_XML_BYTES = 1024L * 1024L;
     static final double DEFAULT_STAGE_HEIGHT = 640.0;
     static final double MIN_ZOOM = 0.5;
     static final double MAX_ZOOM = 2.0;
@@ -95,8 +99,22 @@ final class WebSettingsStore {
         }
 
         Properties properties = new Properties();
-        try (InputStream inputStream = Files.newInputStream(propertyFile)) {
-            properties.loadFromXML(inputStream);
+        try {
+            if (Files.size(propertyFile) > MAX_SETTINGS_XML_BYTES) {
+                Console.write(DesignWebController.class.getName(),
+                        "Settings XML exceeds maximum allowed size: " + propertyFile, true);
+                return new LoadResult(false, s);
+            }
+            byte[] xmlBytes = Files.readAllBytes(propertyFile);
+            String xmlUpper = new String(xmlBytes, StandardCharsets.UTF_8).toUpperCase(Locale.ROOT);
+            if (xmlUpper.contains("<!ENTITY")) {
+                Console.write(DesignWebController.class.getName(),
+                        "Rejected settings XML containing entity declarations: " + propertyFile, true);
+                return new LoadResult(false, s);
+            }
+            try (InputStream inputStream = new ByteArrayInputStream(xmlBytes)) {
+                properties.loadFromXML(inputStream);
+            }
 
             String normalizedLang = I18n.normalizeLanguageSetting(properties.getProperty("LANGUAGE", I18n.LANG_AUTO));
             s.language = (normalizedLang != null) ? normalizedLang : I18n.LANG_AUTO;

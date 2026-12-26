@@ -1,6 +1,7 @@
 package ken.mizoguch.webviewer.dbg;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -194,14 +195,33 @@ final class DevTools {
      *
      * @param panel engine of the panel
      */
+    static boolean isTrustedPanelLocation(String location, Path dbgDir) {
+        if ((location == null) || location.isBlank() || (dbgDir == null)) {
+            return false;
+        }
+        URI uri;
+        try {
+            uri = URI.create(location).normalize();
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        if (!"file".equalsIgnoreCase(uri.getScheme())) {
+            return false;
+        }
+        String expectedPrefix = dbgDir.toAbsolutePath().normalize().toUri().toString();
+        if (!expectedPrefix.endsWith("/")) {
+            expectedPrefix += "/";
+        }
+        return uri.toString().startsWith(expectedPrefix);
+    }
+
     private void ready(WebEngine panel) {
         if (engine_ != panel) {
             return;
         }
         String loc = panel.getLocation();
         try {
-            String expectedPrefix = host_.files().toAbsolutePath().normalize().resolve(Dbg.DBG_TREE).toUri().toString();
-            if ((loc == null) || !loc.startsWith(expectedPrefix)) {
+            if (!isTrustedPanelLocation(loc, host_.files().resolve(Dbg.DBG_TREE))) {
                 return;
             }
         } catch (IOException | RuntimeException ex) {

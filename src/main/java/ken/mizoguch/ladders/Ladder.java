@@ -37,7 +37,19 @@ public class Ladder {
      * @param gridColumn
      * @param gridRow
      */
+    static void validateDimensions(int column, int row) {
+        if ((column <= 0) || (row <= 0)) {
+            throw new IllegalArgumentException(
+                    "Ladder dimensions must be positive: column=" + column + ", row=" + row);
+        }
+        if (((long) column * (long) row) > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(
+                    "Ladder dimensions overflow array capacity: column=" + column + ", row=" + row);
+        }
+    }
+
     public Ladder(int idx, String name, int gridColumn, int gridRow) {
+        validateDimensions(gridColumn, gridRow);
         ladderGrids_ = new ArrayList<>();
         inGrids_ = new ArrayList<>();
         outGrids_ = new ArrayList<>();
@@ -156,6 +168,7 @@ public class Ladder {
      * @param column
      */
     public void setColumn(int column) {
+        validateDimensions(column, row_);
         if (column_ != column) {
             column_ = column;
             state_.resize(column_, row_);
@@ -175,6 +188,7 @@ public class Ladder {
      * @param row
      */
     public void setRow(int row) {
+        validateDimensions(column_, row);
         if (row_ != row) {
             row_ = row;
             state_.resize(column_, row_);

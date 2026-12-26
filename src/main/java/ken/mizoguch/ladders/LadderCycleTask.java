@@ -63,34 +63,34 @@ class LadderCycleTask extends Task<Void> {
         LadderCycleStatistics statistics;
         LadderCycleErrors errors;
 
+        boolean stoppedByError = false;
         try {
-            LadderRegisterSoemIo registerSoemIo;
-            LadderIo cycleIo;
-            Soem soem;
-            Long registerSoemValue;
-            long cycleStartTime;
-            int index;
-
-            controller = ladders_.getDesignController();
-            lock = ladders_.getLock();
-            ioStore = ladders_.getIoStore();
-            ioMap = ioStore.getIoMap();
-            registerSoemIn = ladders_.getRegisterSoemIn();
-            registerSoemOut = ladders_.getRegisterSoemOut();
-            LadderTelemetry telemetry = ladders_.getTelemetry();
-
-            controller.runViewRunning(true);
-
-            cycleStartTime = System.nanoTime();
-            statistics = new LadderCycleStatistics(cycleStartTime);
-            ladders_.updateCycleTimes(0L, 0L, 0L);
-            errors = new LadderCycleErrors(LADDER_CYCLE_ERROR_LIMIT);
-            LadderCyclePacer pacer = new LadderCyclePacer();
-            LongSupplier idealCycleTimeSupplier = ladders_::getIdealCycleTime;
-            BooleanSupplier keepWaiting = () -> ladders_.isCycling() && !isCancelled();
-
-            boolean stoppedByError = false;
             try {
+                LadderRegisterSoemIo registerSoemIo;
+                LadderIo cycleIo;
+                Soem soem;
+                Long registerSoemValue;
+                long cycleStartTime;
+                int index;
+
+                controller = ladders_.getDesignController();
+                lock = ladders_.getLock();
+                ioStore = ladders_.getIoStore();
+                ioMap = ioStore.getIoMap();
+                registerSoemIn = ladders_.getRegisterSoemIn();
+                registerSoemOut = ladders_.getRegisterSoemOut();
+                LadderTelemetry telemetry = ladders_.getTelemetry();
+
+                controller.runViewRunning(true);
+
+                cycleStartTime = System.nanoTime();
+                statistics = new LadderCycleStatistics(cycleStartTime);
+                ladders_.updateCycleTimes(0L, 0L, 0L);
+                errors = new LadderCycleErrors(LADDER_CYCLE_ERROR_LIMIT);
+                LadderCyclePacer pacer = new LadderCyclePacer();
+                LongSupplier idealCycleTimeSupplier = ladders_::getIdealCycleTime;
+                BooleanSupplier keepWaiting = () -> ladders_.isCycling() && !isCancelled();
+
                 while (ladders_.isCycling() && !isCancelled()) {
                     boolean refreshView = false;
                     String traceEvent = null;

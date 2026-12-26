@@ -12,6 +12,7 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
@@ -109,7 +110,12 @@ public class Console {
                 Path parent = file.getParent();
                 if ((parent != null) && Files.exists(parent)) {
                     try {
-                        PrintStream printStream = new PrintStream(Files.newOutputStream(file), true,
+                        PrintStream printStream = new PrintStream(
+                                Files.newOutputStream(file,
+                                        StandardOpenOption.CREATE,
+                                        StandardOpenOption.APPEND,
+                                        StandardOpenOption.WRITE),
+                                true,
                                 StandardCharsets.UTF_8);
                         if (printStream_ != null) {
                             printStream_.close();

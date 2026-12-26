@@ -345,4 +345,23 @@ class DbgTest {
             plugin.close();
         }
     }
+
+    @Test
+    public void cmdAllowlistPageUriTraversalAndDevToolsPrefixBoundaryAreEnforced() throws Exception {
+        Dbg plugin = new Dbg();
+        try {
+            assertTrue(plugin.cmd("unknownValidIdent", "{}").contains("incorrect name"));
+            assertTrue(plugin.cmd("toString", "{}").contains("incorrect name"));
+            assertTrue(plugin.cmd("page", "{}").contains("\"id\":"));
+            assertThrows(IllegalArgumentException.class, () -> plugin.pageUri("../secret.txt"));
+
+            java.nio.file.Path dbgDir = plugin.files().toAbsolutePath().normalize().resolve(Dbg.DBG_TREE);
+            java.nio.file.Path siblingDir = dbgDir.resolveSibling(Dbg.DBG_TREE + "2");
+            assertTrue(DevTools.isTrustedPanelLocation(dbgDir.resolve("devtools/index.html").toUri().toString(), dbgDir));
+            assertFalse(DevTools.isTrustedPanelLocation(siblingDir.resolve("index.html").toUri().toString(), dbgDir));
+            assertFalse(DevTools.isTrustedPanelLocation(dbgDir.resolve("../other.html").toUri().toString(), dbgDir));
+        } finally {
+            plugin.close();
+        }
+    }
 }

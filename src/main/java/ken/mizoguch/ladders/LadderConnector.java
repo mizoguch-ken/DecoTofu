@@ -1,6 +1,8 @@
 package ken.mizoguch.ladders;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,8 +21,14 @@ final class LadderConnector {
     }
 
     static void connectGrids(Ladder ladder) {
+        if (ladder == null) {
+            return;
+        }
         int column = ladder.getColumn();
         int row = ladder.getRow();
+        if ((column <= 0) || (row <= 0)) {
+            return;
+        }
         LadderGrid[] gridUps = new LadderGrid[column];
         LadderGrid grid, gridLeft;
         int columnIndex, rowIndex;
@@ -29,6 +37,11 @@ final class LadderConnector {
             gridLeft = null;
             for (columnIndex = 1; columnIndex < column; columnIndex++) {
                 grid = ladder.findGrid(columnIndex, rowIndex);
+                if (grid == null) {
+                    gridUps[columnIndex] = null;
+                    gridLeft = null;
+                    continue;
+                }
                 grid.setLeftLadderGrid(gridLeft);
                 grid.setUpLadderGrid(gridUps[columnIndex]);
                 if (gridLeft != null) {
@@ -129,131 +142,208 @@ final class LadderConnector {
         }
     }
 
-    private static void detectCycleFrom(Ladder ladder, LadderExecutionState state, LadderGrid grid, int[] color) {
-        if (grid == null) {
+    private static final class CycleFrame {
+        final int idx;
+        final LadderGrid[] upstreams;
+        int nextPos;
+
+        CycleFrame(int idx, LadderGrid[] upstreams) {
+            this.idx = idx;
+            this.upstreams = upstreams;
+            this.nextPos = 0;
+        }
+    }
+
+    private static void detectCycleFrom(Ladder ladder, LadderExecutionState state, LadderGrid startGrid, int[] color) {
+        if (startGrid == null) {
             return;
         }
-        int idx = ladder.blockIndex(grid);
-        if (color[idx] == 2) {
+        int startIdx = ladder.blockIndex(startGrid);
+        if ((startIdx < 0) || (startIdx >= color.length) || (color[startIdx] == 2)) {
             return;
         }
-        if (color[idx] == 1) {
-            state.writeCycleError(ladder, grid);
+        if (color[startIdx] == 1) {
+            state.writeCycleError(ladder, startGrid);
             return;
         }
-        color[idx] = 1;
-        int connectNumber = grid.getInConnectNumber();
-        if ((connectNumber > 1) && (connectNumber < state.outConnectGridArray_.length)) {
-            LadderGrid[] upstreams = state.outConnectGridArray_[connectNumber];
-            if (upstreams != null) {
-                for (LadderGrid upstream : upstreams) {
-                    int upIdx = ladder.blockIndex(upstream);
-                    if (color[upIdx] == 1) {
-                        state.writeCycleError(ladder, upstream);
-                    } else if (color[upIdx] == 0) {
-                        detectCycleFrom(ladder, state, upstream, color);
-                    }
-                }
+        Deque<CycleFrame> stack = new ArrayDeque<>();
+        color[startIdx] = 1;
+        stack.push(new CycleFrame(startIdx, upstreamsFor(state, startGrid)));
+
+        while (!stack.isEmpty()) {
+            CycleFrame frame = stack.peek();
+            if ((frame.upstreams == null) || (frame.nextPos >= frame.upstreams.length)) {
+                color[frame.idx] = 2;
+                stack.pop();
+                continue;
+            }
+            LadderGrid upstream = frame.upstreams[frame.nextPos++];
+            if (upstream == null) {
+                continue;
+            }
+            int upIdx = ladder.blockIndex(upstream);
+            if ((upIdx < 0) || (upIdx >= color.length)) {
+                continue;
+            }
+            if (color[upIdx] == 1) {
+                state.writeCycleError(ladder, upstream);
+            } else if (color[upIdx] == 0) {
+                color[upIdx] = 1;
+                stack.push(new CycleFrame(upIdx, upstreamsFor(state, upstream)));
             }
         }
-        color[idx] = 2;
+    }
+
+    private static LadderGrid[] upstreamsFor(LadderExecutionState state, LadderGrid grid) {
+        int connectNumber = grid.getInConnectNumber();
+        if ((connectNumber > 1) && (state.outConnectGridArray_ != null)
+                && (connectNumber < state.outConnectGridArray_.length)) {
+            return state.outConnectGridArray_[connectNumber];
+        }
+        return null;
+    }
+
+    private static final class ConnectFrame {
+        final LadderGrid grid;
+        final int connectNumber;
+        int phase;
+
+        ConnectFrame(LadderGrid grid, int connectNumber) {
+            this.grid = grid;
+            this.connectNumber = connectNumber;
+            this.phase = 0;
+        }
     }
 
     private static int connectRoute(Ladder ladder, LadderExecutionState state,
             CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> ioMap,
-            TreeTableView<LadderTreeTableIo> ioTreeTable, LadderGrid grid, int connectNumber, int connectNumberLast) {
-        if (grid != null) {
-            LadderGrid lgrid = grid.getLeftLadderGrid();
-            LadderGrid ugrid = grid.getUpLadderGrid();
-            LadderGrid rgrid = grid.getRightLadderGrid();
-            LadderGrid dgrid = grid.getDownLadderGrid();
-            int bidx = ladder.blockIndex(grid);
+            TreeTableView<LadderTreeTableIo> ioTreeTable, LadderGrid startGrid, int startConnectNumber,
+            int connectNumberLast) {
+        if (startGrid == null) {
+            return connectNumberLast;
+        }
+        Deque<ConnectFrame> stack = new ArrayDeque<>();
+        stack.push(new ConnectFrame(startGrid, startConnectNumber));
 
-            if (state.connectNumbers_[bidx] == 0) {
-                LadderBlock block = grid.getBlock();
-                if ((block != null) && (block != LadderBlock.EMPTY) && (block != LadderBlock.CONTENTS)
-                        && (block != LadderBlock.BLOCK_COMMENT) && (block != LadderBlock.CONNECT_LINE)) {
-                    boolean valid = validateAndRegisterBlockIo(ladder, state, ioMap, ioTreeTable, grid, block);
-                    if (valid) {
-                        int ops = Math.min(block.operandCount(), grid.getBlockFunctions().length);
-                        for (int op = 0; op < ops; op++) {
-                            if (block.requiresAddressOperand(op) && grid.getBlockFunctions()[op].isNumber()) {
-                                state.writeNumericAddressError(ladder, grid);
-                            } else {
-                                registerFunctionIo(ladder, state, ioMap, ioTreeTable, grid, op);
+        while (!stack.isEmpty()) {
+            ConnectFrame frame = stack.peek();
+            LadderGrid grid = frame.grid;
+            int connectNumber = frame.connectNumber;
+            switch (frame.phase) {
+                case 0 -> {
+                    frame.phase = 1;
+                    int bidx = ladder.blockIndex(grid);
+                    if ((bidx < 0) || (bidx >= state.connectNumbers_.length)) {
+                        stack.pop();
+                        continue;
+                    }
+                    if (state.connectNumbers_[bidx] == 0) {
+                        LadderBlock block = grid.getBlock();
+                        if ((block != null) && (block != LadderBlock.EMPTY) && (block != LadderBlock.CONTENTS)
+                                && (block != LadderBlock.BLOCK_COMMENT) && (block != LadderBlock.CONNECT_LINE)) {
+                            boolean valid = validateAndRegisterBlockIo(ladder, state, ioMap, ioTreeTable, grid, block);
+                            if (valid) {
+                                int ops = Math.min(block.operandCount(), grid.getBlockFunctions().length);
+                                for (int op = 0; op < ops; op++) {
+                                    if (block.requiresAddressOperand(op) && grid.getBlockFunctions()[op].isNumber()) {
+                                        state.writeNumericAddressError(ladder, grid);
+                                    } else {
+                                        registerFunctionIo(ladder, state, ioMap, ioTreeTable, grid, op);
+                                    }
+                                }
+                                preRegisterRangeIos(ladder, ioMap, ioTreeTable, grid, block);
+                                grid.setInConnectNumber(connectNumber);
+                                grid.setOutConnectNumber(0);
+                                if (block.isContact()) {
+                                    ladder.getInGrids().add(grid);
+                                } else {
+                                    ladder.getOutGrids().add(grid);
+                                }
+                                state.inConnectGrids_.computeIfAbsent(connectNumber, k -> new ArrayList<>()).add(grid);
                             }
                         }
-                        preRegisterRangeIos(ladder, ioMap, ioTreeTable, grid, block);
-                        grid.setInConnectNumber(connectNumber);
-                        grid.setOutConnectNumber(0);
-                        if (block.isContact()) {
-                            ladder.getInGrids().add(grid);
-                        } else {
-                            ladder.getOutGrids().add(grid);
-                        }
-                        state.inConnectGrids_.computeIfAbsent(connectNumber, k -> new ArrayList<>()).add(grid);
+                        state.connectNumbers_[bidx] = connectNumber;
+                    } else {
+                        state.writeConnectError(ladder, grid);
                     }
                 }
-                state.connectNumbers_[bidx] = connectNumber;
-            } else {
-                state.writeConnectError(ladder, grid);
-            }
-
-            if ((lgrid != null) && (lgrid.getBlock() == LadderBlock.CONNECT_LINE)) {
-                int lidx = ladder.blockIndex(lgrid);
-                if (state.connectNumbers_[lidx] == 0) {
-                    connectNumberLast = connectRoute(ladder, state, ioMap, ioTreeTable, lgrid, connectNumber,
-                            connectNumberLast);
-                } else if (state.connectNumbers_[lidx] != connectNumber) {
-                    state.writeConnectError(ladder, grid, lgrid);
-                }
-            }
-
-            if ((ugrid != null) && grid.isVertical()) {
-                int uidx = ladder.blockIndex(ugrid);
-                if (state.connectNumbers_[uidx] == 0) {
-                    connectNumberLast = connectRoute(ladder, state, ioMap, ioTreeTable, ugrid, connectNumber,
-                            connectNumberLast);
-                } else if (state.connectNumbers_[uidx] != connectNumber) {
-                    state.writeConnectError(ladder, grid, ugrid);
-                }
-            }
-
-            if (rgrid != null) {
-                int ridx = ladder.blockIndex(rgrid);
-                if (grid.getBlock() == LadderBlock.CONNECT_LINE) {
-                    if (state.connectNumbers_[ridx] == 0) {
-                        connectNumberLast = connectRoute(ladder, state, ioMap, ioTreeTable, rgrid, connectNumber,
-                                connectNumberLast);
-                    } else if (state.connectNumbers_[ridx] != connectNumber) {
-                        state.writeConnectError(ladder, grid, rgrid);
-                    }
-                } else if (grid.getBlock().isContact()) {
-                    if (state.connectNumbers_[ridx] == 0) {
-                        grid.setOutConnectNumber(connectNumberLast + 1);
-                        state.outConnectGrids_.computeIfAbsent(connectNumberLast + 1, k -> new ArrayList<>()).add(grid);
-                        connectNumberLast = connectRoute(ladder, state, ioMap, ioTreeTable, rgrid,
-                                connectNumberLast + 1, connectNumberLast + 1);
-                    } else if (grid.getOutConnectNumber() == 0) {
-                        int targetConnect = state.connectNumbers_[ridx];
-                        if (targetConnect == connectNumber) {
-                            state.writeConnectError(ladder, grid, rgrid);
-                        } else {
-                            grid.setOutConnectNumber(targetConnect);
-                            state.outConnectGrids_.computeIfAbsent(targetConnect, k -> new ArrayList<>()).add(grid);
+                case 1 -> {
+                    frame.phase = 2;
+                    LadderGrid lgrid = grid.getLeftLadderGrid();
+                    if ((lgrid != null) && (lgrid.getBlock() == LadderBlock.CONNECT_LINE)) {
+                        int lidx = ladder.blockIndex(lgrid);
+                        if ((lidx >= 0) && (lidx < state.connectNumbers_.length)) {
+                            if (state.connectNumbers_[lidx] == 0) {
+                                stack.push(new ConnectFrame(lgrid, connectNumber));
+                            } else if (state.connectNumbers_[lidx] != connectNumber) {
+                                state.writeConnectError(ladder, grid, lgrid);
+                            }
                         }
                     }
                 }
-            }
-
-            if ((dgrid != null) && grid.isVerticalOr()) {
-                int didx = ladder.blockIndex(dgrid);
-                if (state.connectNumbers_[didx] == 0) {
-                    connectNumberLast = connectRoute(ladder, state, ioMap, ioTreeTable, dgrid, connectNumber,
-                            connectNumberLast);
-                } else if (state.connectNumbers_[didx] != connectNumber) {
-                    state.writeConnectError(ladder, grid, dgrid);
+                case 2 -> {
+                    frame.phase = 3;
+                    LadderGrid ugrid = grid.getUpLadderGrid();
+                    if ((ugrid != null) && grid.isVertical()) {
+                        int uidx = ladder.blockIndex(ugrid);
+                        if ((uidx >= 0) && (uidx < state.connectNumbers_.length)) {
+                            if (state.connectNumbers_[uidx] == 0) {
+                                stack.push(new ConnectFrame(ugrid, connectNumber));
+                            } else if (state.connectNumbers_[uidx] != connectNumber) {
+                                state.writeConnectError(ladder, grid, ugrid);
+                            }
+                        }
+                    }
                 }
+                case 3 -> {
+                    frame.phase = 4;
+                    LadderGrid rgrid = grid.getRightLadderGrid();
+                    if (rgrid != null) {
+                        int ridx = ladder.blockIndex(rgrid);
+                        if ((ridx >= 0) && (ridx < state.connectNumbers_.length)) {
+                            if (grid.getBlock() == LadderBlock.CONNECT_LINE) {
+                                if (state.connectNumbers_[ridx] == 0) {
+                                    stack.push(new ConnectFrame(rgrid, connectNumber));
+                                } else if (state.connectNumbers_[ridx] != connectNumber) {
+                                    state.writeConnectError(ladder, grid, rgrid);
+                                }
+                            } else if ((grid.getBlock() != null) && grid.getBlock().isContact()) {
+                                if (state.connectNumbers_[ridx] == 0) {
+                                    int nextConnect = connectNumberLast + 1;
+                                    connectNumberLast = nextConnect;
+                                    grid.setOutConnectNumber(nextConnect);
+                                    state.outConnectGrids_.computeIfAbsent(nextConnect, k -> new ArrayList<>())
+                                            .add(grid);
+                                    stack.push(new ConnectFrame(rgrid, nextConnect));
+                                } else if (grid.getOutConnectNumber() == 0) {
+                                    int targetConnect = state.connectNumbers_[ridx];
+                                    if (targetConnect == connectNumber) {
+                                        state.writeConnectError(ladder, grid, rgrid);
+                                    } else {
+                                        grid.setOutConnectNumber(targetConnect);
+                                        state.outConnectGrids_.computeIfAbsent(targetConnect, k -> new ArrayList<>())
+                                                .add(grid);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                case 4 -> {
+                    frame.phase = 5;
+                    LadderGrid dgrid = grid.getDownLadderGrid();
+                    if ((dgrid != null) && grid.isVerticalOr()) {
+                        int didx = ladder.blockIndex(dgrid);
+                        if ((didx >= 0) && (didx < state.connectNumbers_.length)) {
+                            if (state.connectNumbers_[didx] == 0) {
+                                stack.push(new ConnectFrame(dgrid, connectNumber));
+                            } else if (state.connectNumbers_[didx] != connectNumber) {
+                                state.writeConnectError(ladder, grid, dgrid);
+                            }
+                        }
+                    }
+                }
+                default -> stack.pop();
             }
         }
         return connectNumberLast;

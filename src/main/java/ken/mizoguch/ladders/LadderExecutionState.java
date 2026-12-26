@@ -66,7 +66,8 @@ final class LadderExecutionState {
     }
 
     void resize(int column, int row) {
-        int size = column * row;
+        Ladder.validateDimensions(column, row);
+        int size = Math.multiplyExact(column, row);
         connectNumbers_ = new int[size];
         runConnectNumbers_ = new int[size];
         prevRungEdge_ = new boolean[size];

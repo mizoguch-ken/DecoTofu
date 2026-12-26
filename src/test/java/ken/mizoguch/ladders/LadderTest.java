@@ -1933,4 +1933,64 @@ class LadderTest {
         assertEquals(-1.0, globals.get("R_ZCP").getValue(), 1e-6);
         assertTrue(globals.get("R_LPF").getValue() < 25.0);
     }
+
+    @Test
+    void invalidDimensionsAreRejectedAndSparseGridsDoNotThrowNpe() {
+        assertThrows(IllegalArgumentException.class, () -> new Ladder(1, "bad", 0, 5));
+        assertThrows(IllegalArgumentException.class, () -> new Ladder(1, "bad", -1, 5));
+        assertThrows(IllegalArgumentException.class, () -> new Ladder(1, "bad", 5, 0));
+        assertThrows(IllegalArgumentException.class, () -> new Ladder(1, "bad", 5, -2));
+        assertThrows(IllegalArgumentException.class, () -> new Ladder(1, "bad", 50_000, 50_000));
+
+        Ladder ladder = new Ladder(1, "ok", 4, 3);
+        assertThrows(IllegalArgumentException.class, () -> ladder.setColumn(0));
+        assertThrows(IllegalArgumentException.class, () -> ladder.setColumn(-3));
+        assertThrows(IllegalArgumentException.class, () -> ladder.setRow(0));
+        assertThrows(IllegalArgumentException.class, () -> ladder.setRow(-1));
+        assertThrows(IllegalArgumentException.class, () -> ladder.setColumn(1_000_000_000));
+        assertEquals(4, ladder.getColumn());
+        assertEquals(3, ladder.getRow());
+
+        // Missing grids do not trigger NPE during connectGrids
+        LadderGrid onlyOne = new LadderGrid(1, 1);
+        ladder.addLadderGrid(onlyOne);
+        assertDoesNotThrow(ladder::connectGrids);
+    }
+
+    @Test
+    void scanRunnerIgnoresOutOfBoundsGridAfterDimensionShrink() {
+        Ladder ladder = new Ladder(1, "shrink", 6, 4);
+        LadderGrid staleOut = outGrid(5, 3, LadderBlock.OUT, "OUT");
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap("OUT");
+        ladder.addLadderGrid(staleOut);
+        ladder.setOutGrids(grids(staleOut));
+
+        ladder.setColumn(3);
+        ladder.setRow(2);
+        assertDoesNotThrow(() -> ladder.run(map, CYCLE_TIME));
+    }
+
+    @Test
+    void deepLadderChainConnectsAndEvaluatesWithoutStackOverflow() {
+        int cols = 5005;
+        Ladder ladder = new Ladder(1, "deep", cols, 2);
+        CopyOnWriteArrayList<ConcurrentHashMap<String, LadderIo>> map = ioMap("X0", "Y0");
+        map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("X0").setValue(1.0);
+
+        for (int c = 1; c < cols - 1; c++) {
+            LadderGrid contact = new LadderGrid(c, 1);
+            contact.setBlock(LadderBlock.LOAD);
+            contact.setAddress("X0");
+            ladder.addLadderGrid(contact);
+        }
+        LadderGrid coil = new LadderGrid(cols - 1, 1);
+        coil.setBlock(LadderBlock.OUT);
+        coil.setAddress("Y0");
+        ladder.addLadderGrid(coil);
+
+        ladder.connectGrids();
+        assertTrue(ladder.connectLadder(map, null));
+        ladder.run(map, CYCLE_TIME);
+        assertEquals(1.0, map.get(LadderDefaults.LADDER_GLOBAL_ADDRESS_INDEX).get("Y0").getValue());
+    }
 }

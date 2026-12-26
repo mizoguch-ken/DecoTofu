@@ -656,14 +656,15 @@ final class WebDownloadSupport {
         try {
             addrs = InetAddress.getAllByName(cleanHost);
         } catch (UnknownHostException ex) {
-            return false;
+            // Fail closed when host cannot be resolved for an untrusted origin
+            return true;
         }
         boolean isLoopbackOrPrivate = false;
         for (InetAddress addr : addrs) {
-            if (addr.isAnyLocalAddress() || addr.isLinkLocalAddress() || addr.isMulticastAddress()) {
+            if (isAlwaysBlockedAddress(addr)) {
                 return true;
             }
-            if (addr.isLoopbackAddress() || addr.isSiteLocalAddress()) {
+            if (isLoopbackOrPrivateAddress(addr)) {
                 isLoopbackOrPrivate = true;
             }
         }
@@ -673,6 +674,34 @@ final class WebDownloadSupport {
         String refOrigin = WebOriginPolicy.normalizeOrigin(referer);
         String targetOrigin = WebOriginPolicy.normalizeOrigin(targetUri.toString());
         return (refOrigin == null) || !refOrigin.equals(targetOrigin);
+    }
+
+    static boolean isAlwaysBlockedAddress(InetAddress addr) {
+        if (addr == null) {
+            return true;
+        }
+        if (addr.isAnyLocalAddress() || addr.isLinkLocalAddress() || addr.isMulticastAddress()) {
+            return true;
+        }
+        byte[] raw = addr.getAddress();
+        if (raw.length == 4) {
+            int b0 = raw[0] & 0xff;
+            int b1 = raw[1] & 0xff;
+            // IPv4 CGNAT 100.64.0.0/10
+            if ((b0 == 100) && ((b1 & 0xc0) == 64)) {
+                return true;
+            }
+        } else if (raw.length == 16) {
+            // IPv6 Unique Local Address fc00::/7
+            if ((raw[0] & 0xfe) == 0xfc) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isLoopbackOrPrivateAddress(InetAddress addr) {
+        return (addr != null) && (addr.isLoopbackAddress() || addr.isSiteLocalAddress());
     }
 
     private static ProbeResult readInlinePdfFromPrefix(

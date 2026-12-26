@@ -256,4 +256,16 @@ class WebPdfLoaderTest {
         assertFalse(WebPdfLoader.isPossiblePdfFailure("https://llama.mizog.net/a.pdf",
                 new Throwable("Unknown host")));
     }
+
+    @Test
+    void fetchHttpPdfBlocksLoopbackForUntrustedOrigin() {
+        WebPdfLoader.FetchResult blocked = WebPdfLoader.fetchHttpPdf(
+                "http://127.0.0.1:8080/secret.pdf",
+                "https://untrusted.example/",
+                null,
+                1024 * 1024,
+                true,
+                () -> false);
+        assertEquals(WebPdfLoader.FetchStatus.ERROR, blocked.status());
+    }
 }

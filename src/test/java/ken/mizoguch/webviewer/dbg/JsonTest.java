@@ -50,4 +50,12 @@ class JsonTest {
         assertEquals("a\u0007b\u2028c", Json.fieldText("{\"v\":" + Json.string("a\u0007b\u2028c") + "}", "v"));
         assertEquals("\"k\\\"n\":-7", Json.field("k\"n", -7));
     }
+
+    @Test
+    public void fieldAndTextsIgnoreFakeKeysInStringsAndPastArrayEnd() {
+        String json = "{\"msg\":\"{\\\"level\\\":\\\"fake\\\"}\",\"level\":\"error\","
+                + "\"args\":[{\"t\":\"string\",\"v\":\"hello\"}],\"extra\":{\"v\":\"shouldNotLeak\"}}";
+        assertEquals("error", Json.fieldText(json, "level"));
+        assertEquals("hello", Json.texts(json, "args"));
+    }
 }

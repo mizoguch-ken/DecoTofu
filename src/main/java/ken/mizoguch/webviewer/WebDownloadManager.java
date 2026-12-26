@@ -422,6 +422,14 @@ final class WebDownloadManager implements WebViewer.DownloadHost {
                         });
                         return;
                     }
+                    if (!WebPdfLoader.containsPdfMagic(payload.bytes(), payload.bytes().length)) {
+                        runOnFx(() -> {
+                            if (!disposed_.get()) {
+                                pdfHost.onPdfLoadFailed(dataUri, I18n.get("web.pdf.loadFailed.invalid"));
+                            }
+                        });
+                        return;
+                    }
                     WebPdfLoader.PdfDocument pdfDoc = new WebPdfLoader.PdfDocument(
                             dataUri, null, payload.suggestedFileName(), 1, payload.bytes());
                     runOnFx(() -> {

@@ -3717,7 +3717,7 @@
          */
         exec: function (id, name, args) {
             var ask;
-            var task = work[name];
+            var task = Object.prototype.hasOwnProperty.call(work, name) ? work[name] : null;
 
             try {
                 ask = args ? JSON.parse(args) : {};

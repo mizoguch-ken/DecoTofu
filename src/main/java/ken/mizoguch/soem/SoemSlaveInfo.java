@@ -841,18 +841,21 @@ public class SoemSlaveInfo {
                 od.ObjectCode = ODlist.ObjectCode[i].get();
                 od.DataTypeName = SoemNames.otype2string(od.ObjectCode);
                 od.Name = ODlist.Name[i].toString();
-                soem_.ecx_readOE(context, i, ODlist, OElist);
+                int oeRet = soem_.ecx_readOE(context, i, ODlist, OElist);
                 if (context.ecaterror.get() > 0) {
                     od.EcatError = drainEcatErrors(context);
                 }
                 if (od.ObjectCode != SoemNames.ec_objecttype.OTYPE_VAR.intValue()) {
                     l.set(Struct.size(maxSub));
                     maxSub.set(0);
-                    soem_.ecx_SDOread(context, cnt, od.Index, 0, SoemOsal.FALSE, pL, pMaxSub,
+                    int maxSubRet = soem_.ecx_SDOread(context, cnt, od.Index, 0, SoemOsal.FALSE, pL, pMaxSub,
                             SoemEtherCATType.EC_TIMEOUTRXM);
-                    od.MaxSub = maxSub.get();
+                    od.MaxSub = (maxSubRet > 0) ? maxSub.get() : ODlist.MaxSub[i].get();
                 } else {
                     od.MaxSub = ODlist.MaxSub[i].get();
+                }
+                if (oeRet <= 0) {
+                    continue;
                 }
                 int oeCount = Math.clamp(od.MaxSub + 1, 0, SoemEtherCATCoE.EC_MAXOELIST);
                 for (j = 0; j < oeCount; j++) {

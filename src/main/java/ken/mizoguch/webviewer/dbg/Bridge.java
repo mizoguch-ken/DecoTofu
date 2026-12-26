@@ -162,7 +162,8 @@ final class Bridge {
      */
     void send(String function, String json) {
         WebEngine engine = panel_;
-        if ((engine == null) || (json == null) || json.isEmpty()) {
+        if ((engine == null) || (json == null) || json.isEmpty()
+                || (function == null) || !DbgSupport.isValidScriptFunction(function)) {
             return;
         }
         final String script;

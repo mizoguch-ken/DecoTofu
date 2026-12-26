@@ -198,38 +198,57 @@ public class SoemEcatCheck extends Service<Void> {
      * not operational is put back in the operational state
      */
     void checkSlaves() {
-        int docheckstate = context_.grouplist[0].docheckstate.get();
+        int docheckstate = Soem.SoemContextLock.callWithLock(ecatLock_,
+                () -> context_.grouplist[0].docheckstate.get());
 
         if ((parcel_.wkc.get() < expectedWKC_) || (docheckstate == SoemOsal.TRUE)) {
-            context_.grouplist[0].docheckstate.set(SoemOsal.FALSE);
             // the state of the slaves is read : the sdo calls of the java
             // side and the leave of the ecat thread use the same context
-            Soem.SoemContextLock.runWithLock(ecatLock_, () -> soem_.ecx_readstate(context_));
-            for (int slave = 1; (slave < context_.slavelist.length) && (slave <= context_.slavecount.get()); slave++) {
+            int slaveCount = Soem.SoemContextLock.callWithLock(ecatLock_, () -> {
+                context_.grouplist[0].docheckstate.set(SoemOsal.FALSE);
+                soem_.ecx_readstate(context_);
+                return Math.min(context_.slavecount.get(), context_.slavelist.length - 1);
+            });
+            for (int slave = 1; slave <= slaveCount; slave++) {
                 if (exit_) {
                     break;
                 }
+                final int currentSlave = slave;
                 SoemEtherCATMain.ec_slavet sl = context_.slavelist[slave];
-
-                if (sl.group.get() == 0) {
+                int[] snap = Soem.SoemContextLock.callWithLock(ecatLock_, () -> {
+                    if (sl.group.get() != 0) {
+                        return null;
+                    }
                     int st = sl.state.get();
+                    boolean found = false;
                     if ((sl.islost.get() == SoemOsal.TRUE)
                             && ((st == STATE_SAFE_OP_ERROR) || (st == STATE_SAFE_OP) || (st == STATE_OPERATIONAL))) {
-                        final int foundSlave = slave;
                         sl.islost.set(SoemOsal.FALSE);
-                        notifyListeners(listener -> listener.messageFoundSoemEcatCheck(foundSlave));
+                        found = true;
                     }
                     if (st != STATE_OPERATIONAL) {
                         context_.grouplist[0].docheckstate.set(SoemOsal.TRUE);
-                        checkSlaveState(slave, sl);
-                    } else {
-                        clearSafeOpThrottle(slave);
                     }
-                    checkLostSlave(slave, sl);
+                    return new int[] { st, found ? 1 : 0 };
+                });
+                if (snap == null) {
+                    continue;
                 }
+                if (snap[1] != 0) {
+                    notifyListeners(listener -> listener.messageFoundSoemEcatCheck(currentSlave));
+                }
+                if (snap[0] != STATE_OPERATIONAL) {
+                    checkSlaveState(currentSlave, sl);
+                } else {
+                    clearSafeOpThrottle(currentSlave);
+                }
+                checkLostSlave(currentSlave, sl);
             }
             // no slave of the group is missing any more : the group resumed
-            if ((docheckstate == SoemOsal.TRUE) && (context_.grouplist[0].docheckstate.get() == SoemOsal.FALSE)) {
+            boolean allResumed = (docheckstate == SoemOsal.TRUE) && Boolean.TRUE.equals(
+                    Soem.SoemContextLock.callWithLock(ecatLock_,
+                            () -> context_.grouplist[0].docheckstate.get() == SoemOsal.FALSE));
+            if (allResumed) {
                 notifyListeners(listener -> listener.messageAllSlavesResumedOperationalSoemEcatCheck());
             }
         }
@@ -244,7 +263,10 @@ public class SoemEcatCheck extends Service<Void> {
      * @param sl that slave of the context of SOEM
      */
     private void checkSlaveState(int slave, SoemEtherCATMain.ec_slavet sl) {
-        int currentState = sl.state.get();
+        int[] stateSnap = Soem.SoemContextLock.callWithLock(ecatLock_,
+                () -> new int[] { sl.state.get(), sl.islost.get() });
+        int currentState = stateSnap[0];
+        boolean isLost = (stateSnap[1] != SoemOsal.FALSE);
         if (currentState == STATE_SAFE_OP_ERROR) {
             clearSafeOpThrottle(slave);
             int alCode = (sl.ALstatuscode != null) ? sl.ALstatuscode.get() : 0;
@@ -271,13 +293,17 @@ public class SoemEcatCheck extends Service<Void> {
             }
         } else if (currentState > STATE_NONE) {
             clearSafeOpThrottle(slave);
-            boolean reconfigured = Soem.SoemContextLock.callWithLock(ecatLock_,
-                    () -> soem_.ecx_reconfig_slave(context_, slave, SoemEtherCAT.EC_TIMEOUTMON)) >= STATE_PRE_OP;
+            boolean reconfigured = Boolean.TRUE.equals(Soem.SoemContextLock.callWithLock(ecatLock_, () -> {
+                if (soem_.ecx_reconfig_slave(context_, slave, SoemEtherCAT.EC_TIMEOUTMON) >= STATE_PRE_OP) {
+                    sl.islost.set(SoemOsal.FALSE);
+                    return true;
+                }
+                return false;
+            }));
             if (reconfigured) {
-                sl.islost.set(SoemOsal.FALSE);
                 notifyListeners(listener -> listener.messageReconfiguredSoemEcatCheck(slave));
             }
-        } else if (sl.islost.get() == SoemOsal.FALSE) {
+        } else if (!isLost) {
             clearSafeOpThrottle(slave);
             boolean lost = Boolean.TRUE.equals(Soem.SoemContextLock.callWithLock(ecatLock_, () -> {
                 soem_.ecx_statecheck(context_, slave, STATE_OPERATIONAL, SoemEtherCATType.EC_TIMEOUTRET);
@@ -339,19 +365,24 @@ public class SoemEcatCheck extends Service<Void> {
      * @param sl that slave of the context of SOEM
      */
     private void checkLostSlave(int slave, SoemEtherCATMain.ec_slavet sl) {
-        if (sl.islost.get() != SoemOsal.TRUE) {
-            return;
-        }
-        if (sl.state.get() > STATE_INIT) {
-            sl.islost.set(SoemOsal.FALSE);
-            notifyListeners(listener -> listener.messageFoundSoemEcatCheck(slave));
-        } else {
-            boolean recovered = Soem.SoemContextLock.callWithLock(ecatLock_,
-                    () -> soem_.ecx_recover_slave(context_, slave, SoemEtherCAT.EC_TIMEOUTMON)) > 0;
-            if (recovered) {
-                sl.islost.set(SoemOsal.FALSE);
-                notifyListeners(listener -> listener.messageRecoveredSoemEcatCheck(slave));
+        int outcome = Soem.SoemContextLock.callWithLock(ecatLock_, () -> {
+            if (sl.islost.get() != SoemOsal.TRUE) {
+                return 0;
             }
+            if (sl.state.get() > STATE_INIT) {
+                sl.islost.set(SoemOsal.FALSE);
+                return 1;
+            }
+            if (soem_.ecx_recover_slave(context_, slave, SoemEtherCAT.EC_TIMEOUTMON) > 0) {
+                sl.islost.set(SoemOsal.FALSE);
+                return 2;
+            }
+            return 0;
+        });
+        if (outcome == 1) {
+            notifyListeners(listener -> listener.messageFoundSoemEcatCheck(slave));
+        } else if (outcome == 2) {
+            notifyListeners(listener -> listener.messageRecoveredSoemEcatCheck(slave));
         }
     }
 

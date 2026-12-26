@@ -287,32 +287,67 @@ final class Json {
             return null;
         }
         StringBuilder out = new StringBuilder();
-        String field = "\"v\":";
-        int index = at;
+        int size = json.length();
+        int arrayDepth = 0;
+        int objDepth = 0;
+        boolean inString = false;
+        boolean escaped = false;
 
-        for (;;) {
-            int held = json.indexOf(field, index);
-
-            if (held < 0) {
-                break;
-            }
-            index = held + field.length();
-            String value = valueText(json, index);
-
-            if ((value == null) || value.isEmpty()) {
+        for (int index = at; index < size; index++) {
+            char ch = json.charAt(index);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (ch == '\\') {
+                    escaped = true;
+                } else if (ch == '"') {
+                    inString = false;
+                }
                 continue;
             }
-            if (out.length() > 0) {
-                out.append(' ');
+            if (ch == '"') {
+                if ((arrayDepth == 1) && (objDepth == 1)) {
+                    int endQuote = findStringEnd(json, index);
+                    if (endQuote < 0) {
+                        break;
+                    }
+                    String key = json.substring(index + 1, endQuote);
+                    int after = skipWhitespace(json, endQuote + 1);
+                    if ((after < size) && (json.charAt(after) == ':') && "v".equals(key)) {
+                        int valStart = skipWhitespace(json, after + 1);
+                        String value = valueText(json, valStart);
+                        if ((value != null) && !value.isEmpty()) {
+                            if (out.length() > 0) {
+                                out.append(' ');
+                            }
+                            out.append(value);
+                        }
+                        index = after;
+                        continue;
+                    }
+                    index = endQuote;
+                    continue;
+                }
+                inString = true;
+            } else if (ch == '[') {
+                arrayDepth++;
+            } else if (ch == ']') {
+                arrayDepth--;
+                if (arrayDepth == 0) {
+                    break;
+                }
+            } else if (ch == '{') {
+                objDepth++;
+            } else if (ch == '}') {
+                objDepth--;
             }
-            out.append(value);
         }
         return out.toString();
     }
 
     /**
-     * the place of the value of a field of json, just after the column of the field, -1 when the
-     * message is not json or holds no field
+     * the place of the value of a top-level field of json, just after the colon of the field,
+     * -1 when the message is not json or holds no such top-level field
      *
      * @param json the message, written in json by the agent of the page
      * @param name name of the field
@@ -322,18 +357,78 @@ final class Json {
         if ((json == null) || (name == null) || name.isEmpty()) {
             return -1;
         }
-        String field = "\"" + name + "\":";
-        int at = json.indexOf(field);
+        int size = json.length();
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
 
-        if (at < 0) {
-            return -1;
+        for (int index = 0; index < size; index++) {
+            char ch = json.charAt(index);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (ch == '\\') {
+                    escaped = true;
+                } else if (ch == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (ch == '"') {
+                if (depth == 1) {
+                    int endQuote = findStringEnd(json, index);
+                    if (endQuote < 0) {
+                        return -1;
+                    }
+                    String key = json.substring(index + 1, endQuote);
+                    int after = skipWhitespace(json, endQuote + 1);
+                    if ((after < size) && (json.charAt(after) == ':')) {
+                        if (name.equals(key)) {
+                            int value = skipWhitespace(json, after + 1);
+                            return (value < size) ? value : -1;
+                        }
+                        index = after;
+                        continue;
+                    }
+                    index = endQuote;
+                    continue;
+                }
+                inString = true;
+            } else if ((ch == '{') || (ch == '[')) {
+                depth++;
+            } else if ((ch == '}') || (ch == ']')) {
+                depth--;
+            }
         }
-        int value = at + field.length();
+        return -1;
+    }
 
-        while ((value < json.length()) && (json.charAt(value) == ' ')) {
-            value++;
+    private static int findStringEnd(String json, int openQuote) {
+        boolean escaped = false;
+        for (int i = openQuote + 1, size = json.length(); i < size; i++) {
+            char ch = json.charAt(i);
+            if (escaped) {
+                escaped = false;
+            } else if (ch == '\\') {
+                escaped = true;
+            } else if (ch == '"') {
+                return i;
+            }
         }
-        return (value < json.length()) ? value : -1;
+        return -1;
+    }
+
+    private static int skipWhitespace(String json, int index) {
+        int size = json.length();
+        while (index < size) {
+            char ch = json.charAt(index);
+            if ((ch == ' ') || (ch == '\t') || (ch == '\r') || (ch == '\n')) {
+                index++;
+            } else {
+                break;
+            }
+        }
+        return index;
     }
 
     private Json() {

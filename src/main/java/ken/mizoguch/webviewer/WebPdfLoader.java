@@ -502,6 +502,16 @@ final class WebPdfLoader {
             String userAgent,
             int maxBytes,
             BooleanSupplier cancelled) {
+        return fetchHttpPdf(rawUrl, referer, userAgent, maxBytes, true, cancelled);
+    }
+
+    static FetchResult fetchHttpPdf(
+            String rawUrl,
+            String referer,
+            String userAgent,
+            int maxBytes,
+            boolean untrustedOrigin,
+            BooleanSupplier cancelled) {
         if ((rawUrl == null) || rawUrl.isBlank()) {
             return new FetchResult(FetchStatus.ERROR, null, I18n.get("web.pdf.loadFailed.invalid"));
         }
@@ -511,7 +521,8 @@ final class WebPdfLoader {
         } catch (IllegalArgumentException ex) {
             return new FetchResult(FetchStatus.ERROR, null, ex.getMessage());
         }
-        if (!isAllowedHttpUri(initialUri)) {
+        if (!isAllowedHttpUri(initialUri)
+                || WebDownloadSupport.isSsrfBlocked(initialUri, referer, untrustedOrigin)) {
             return new FetchResult(FetchStatus.ERROR, null, I18n.get("web.pdf.loadFailed.invalid"));
         }
 
@@ -552,7 +563,8 @@ final class WebPdfLoader {
                     } catch (IllegalArgumentException ex) {
                         return new FetchResult(FetchStatus.ERROR, null, ex.getMessage());
                     }
-                    if (!isAllowedHttpUri(nextUri)) {
+                    if (!isAllowedHttpUri(nextUri)
+                            || WebDownloadSupport.isSsrfBlocked(nextUri, currentReferer, untrustedOrigin)) {
                         return new FetchResult(FetchStatus.ERROR, null, I18n.get("web.pdf.loadFailed.invalid"));
                     }
                     if (!isSafeReferer(currentReferer, nextUri)) {

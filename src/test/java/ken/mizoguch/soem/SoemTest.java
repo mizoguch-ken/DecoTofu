@@ -1159,4 +1159,78 @@ class SoemTest {
                     return defaultPrimitiveReturn(method.getReturnType());
                 });
     }
+
+    @Test
+    void closeFailsClosedAndPreservesNativeMemoryWhenEcStopCannotJoin() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt ctx = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, ctx);
+        parcel.cycletime.set(1_000_000L);
+        AtomicInteger freeParcelCalls = new AtomicInteger();
+        AtomicInteger freeContextCalls = new AtomicInteger();
+        SoemLibrary unjoinable = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ec_stop" -> -1;
+                    case "ec_free_parcel" -> {
+                        freeParcelCalls.incrementAndGet();
+                        yield null;
+                    }
+                    case "ec_free_context" -> {
+                        freeContextCalls.incrementAndGet();
+                        yield null;
+                    }
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+        Soem soem = new Soem(unjoinable, runtime, ctx, parcel,
+                new SoemEcatThread(unjoinable, parcel, ctx, new Object()));
+        assertFalse(soem.close(null));
+        assertEquals(0, freeParcelCalls.get());
+        assertEquals(0, freeContextCalls.get());
+    }
+
+    @Test
+    void ecatThreadOutRejectsOutOfBoundsSlavesAndInitFailsOnPreOpOrSafeOpFailure() {
+        jnr.ffi.Runtime runtime = systemRuntime();
+        SoemEtherCATMain.ecx_contextt ctx = allocateContext(runtime);
+        SoemEtherCAT.ecx_parcelt parcel = allocateParcel(runtime, ctx);
+        ctx.slavecount.set(1);
+
+        int[] stateToReturn = { SoemEtherCATType.ec_state.EC_STATE_INIT.intValue() };
+        SoemLibrary lib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ecx_init", "ecx_config_init", "ecx_config_map_group" -> 1;
+                    case "ecx_statecheck" -> stateToReturn[0];
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+
+        SoemEcatThread thread = new SoemEcatThread(lib, parcel, ctx, new Object());
+        assertNull(thread.out(-1, 0, 1, 1));
+        assertNull(thread.out(2, 0, 1, 1));
+        assertNull(thread.out(ctx.slavelist.length, 0, 1, 1));
+
+        Pointer ioMap = Memory.allocateDirect(runtime, 64, true);
+        // PRE_OP failure aborts init
+        assertFalse(thread.init("eth0", null, ioMap, 64));
+        assertFalse(thread.isPortOpen());
+
+        // SAFE_OP failure aborts init
+        int preOp = SoemEtherCATType.ec_state.EC_STATE_PRE_OP.intValue();
+        SoemLibrary safeOpFailLib = (SoemLibrary) Proxy.newProxyInstance(
+                SoemLibrary.class.getClassLoader(),
+                new Class<?>[] { SoemLibrary.class },
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "ecx_init", "ecx_config_init", "ecx_config_map_group" -> 1;
+                    case "ecx_statecheck" -> ((Number) args[2]).intValue() == preOp
+                            ? preOp
+                            : SoemEtherCATType.ec_state.EC_STATE_INIT.intValue();
+                    default -> defaultPrimitiveReturn(method.getReturnType());
+                });
+        SoemEcatThread thread2 = new SoemEcatThread(safeOpFailLib, parcel, ctx, new Object());
+        assertFalse(thread2.init("eth0", null, ioMap, 64));
+        assertFalse(thread2.isPortOpen());
+    }
 }

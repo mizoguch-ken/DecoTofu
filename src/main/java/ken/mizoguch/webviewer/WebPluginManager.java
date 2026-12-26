@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -256,14 +257,19 @@ final class WebPluginManager {
                 || (plugin instanceof ken.mizoguch.webviewer.dbg.Dbg);
     }
 
+    /**
+     * Loads trusted local external plugin JARs from {@code web/plugins/}. Code signing is not
+     * enforced; symbolic links and paths escaping the plugin directory are ignored.
+     */
     void loadExternalPlugins(WebViewerPlugin host, Path webPath, AtomicBoolean cleanedUp) throws IOException {
         if (webPath == null) {
             return;
         }
         Path pluginPath = webPath.resolve("plugins");
-        if (!Files.isDirectory(pluginPath)) {
+        if (!Files.isDirectory(pluginPath, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
+        Path canonicalPluginDir = pluginPath.toRealPath();
         Set<String> registeredNames = new HashSet<>();
         for (WebViewerPlugin plugin : snapshotPlugins()) {
             String fn = plugin.functionName();
@@ -273,8 +279,16 @@ final class WebPluginManager {
         }
         try (Stream<Path> pluginFiles = Files.list(pluginPath)) {
             pluginFiles
-                    .filter(Files::isRegularFile)
+                    .filter((Path p) -> !Files.isSymbolicLink(p)
+                            && Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
                     .filter((Path p) -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
+                    .filter((Path p) -> {
+                        try {
+                            return p.toRealPath().startsWith(canonicalPluginDir);
+                        } catch (IOException ex) {
+                            return false;
+                        }
+                    })
                     .sorted()
                     .forEach((Path p) -> loadExternalPluginJar(host, p, registeredNames, cleanedUp));
         }
